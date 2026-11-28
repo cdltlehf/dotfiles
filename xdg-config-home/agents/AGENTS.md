@@ -54,6 +54,9 @@ condition does not hold.
 *   Defect fixes SHOULD address the root cause rather than symptoms or
     workarounds, and strengthen existing tests or checks rather than adding
     redundant ones.
+*   Investigations of defects, regressions, or recurring issues SHOULD trace
+    introducing commits with `git log` or `git blame` to identify the root
+    cause before proposing fixes.
 
 ## Guardrails
 
