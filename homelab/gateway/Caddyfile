@@ -44,14 +44,20 @@
 		reverse_proxy llama-speech-server:9931
 	}
 
-	handle /v1/audio/* {
+	handle /v1/audio/transcriptions {
 		import allow-api-cors
 		import protect
 		rewrite /v1/audio/transcriptions /inference
 		reverse_proxy whisper-server:8080
 	}
 
-	handle /v1/images/* {
+	handle /v1/images/edits {
+		import allow-api-cors
+		import protect
+		reverse_proxy sd-edit-server:1234
+	}
+
+	handle /v1/images/generations {
 		import allow-api-cors
 		import protect
 		reverse_proxy sd-server:1234

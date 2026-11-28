@@ -28,8 +28,9 @@ endif
 responses_files  := $(wildcard $(SELFHOST_RESPONSES_DIR)/*)
 embeddings_files := $(wildcard $(XDG_DATA_HOME)/models/embeddings/*)
 speech_files     := $(wildcard $(XDG_DATA_HOME)/models/speech/*)
-audio_file := $(notdir $(firstword $(wildcard $(XDG_DATA_HOME)/models/audio/*.bin)))
-image_file := $(notdir $(firstword $(wildcard $(XDG_DATA_HOME)/models/images/*.gguf)))
+transcriptions_file    := $(notdir $(firstword $(wildcard $(XDG_DATA_HOME)/models/transcriptions/*.bin)))
+image_generations_file := $(notdir $(firstword $(wildcard $(XDG_DATA_HOME)/models/image-generations/*.gguf)))
+image_edits_dir        := $(notdir $(patsubst %/,%,$(firstword $(wildcard $(XDG_DATA_HOME)/models/image-edits/*/))))
 
 detected_profiles :=
 compose_env :=
@@ -54,20 +55,28 @@ ifneq ($(strip $(speech_files)),)
   compose_env += SELFHOST_SPEECH_MODEL="$(SELFHOST_SPEECH_MODEL)"
 endif
 
-ifneq ($(audio_file),)
-  detected_profiles += audio
-  ifeq ($(strip $(SELFHOST_AUDIO_MODEL)),)
-    SELFHOST_AUDIO_MODEL := $(audio_file)
+ifneq ($(transcriptions_file),)
+  detected_profiles += transcriptions
+  ifeq ($(strip $(SELFHOST_TRANSCRIPTIONS_MODEL)),)
+    SELFHOST_TRANSCRIPTIONS_MODEL := $(transcriptions_file)
   endif
-  compose_env += SELFHOST_AUDIO_MODEL="$(SELFHOST_AUDIO_MODEL)"
+  compose_env += SELFHOST_TRANSCRIPTIONS_MODEL="$(SELFHOST_TRANSCRIPTIONS_MODEL)"
 endif
 
-ifneq ($(image_file),)
-  detected_profiles += images
-  ifeq ($(strip $(SELFHOST_IMAGE_MODEL)),)
-    SELFHOST_IMAGE_MODEL := $(image_file)
+ifneq ($(image_generations_file),)
+  detected_profiles += image-generations
+  ifeq ($(strip $(SELFHOST_IMAGE_GENERATIONS_MODEL)),)
+    SELFHOST_IMAGE_GENERATIONS_MODEL := $(image_generations_file)
   endif
-  compose_env += SELFHOST_IMAGE_MODEL="$(SELFHOST_IMAGE_MODEL)"
+  compose_env += SELFHOST_IMAGE_GENERATIONS_MODEL="$(SELFHOST_IMAGE_GENERATIONS_MODEL)"
+endif
+
+ifneq ($(image_edits_dir),)
+  detected_profiles += image-edits
+  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_MODEL)),)
+    SELFHOST_IMAGE_EDITS_MODEL := $(image_edits_dir)
+  endif
+  compose_env += SELFHOST_IMAGE_EDITS_MODEL="$(SELFHOST_IMAGE_EDITS_MODEL)"
 endif
 
 # Compose reads COMPOSE_PROFILES itself; set it in the shell or on the command
@@ -104,8 +113,8 @@ ps: ## Status of services
 logs: ## Follow service logs
 	@$(compose_env) $(COMPOSE) logs -f
 
-MODAL ?= text
+MODAL ?= responses
 
 .PHONY: models-download
-models-download: ## Download model from Hugging Face (REPO=... [MODAL=text|audio|image|embedding] [FILE=...])
+models-download: ## Download model from Hugging Face (REPO=... [MODAL=<capability>] [FILE=...])
 	@./scripts/models-download "$(REPO)" "$(MODAL)" "$(FILE)" "$(PATTERN)"
