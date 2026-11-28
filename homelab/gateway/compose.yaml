@@ -28,6 +28,9 @@ services:
       sd-server:
         condition: service_started
         required: false
+      sd-edit-server:
+        condition: service_started
+        required: false
       mcp-server:
         condition: service_started
         required: false

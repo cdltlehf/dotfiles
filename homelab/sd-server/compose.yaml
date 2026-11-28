@@ -7,15 +7,37 @@ services:
     container_name: sd-server
     restart: unless-stopped
     profiles:
-      - images
+      - image-generations
       - sd
     devices:
       - /dev/dri:/dev/dri
     volumes:
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/images:/models:ro
+      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/image-generations:/models:ro
     command: [
-      "--model", "/models/${SELFHOST_IMAGE_MODEL:-image.gguf}",
+      "--model", "/models/${SELFHOST_IMAGE_GENERATIONS_MODEL:-image.gguf}",
       "--vae-tiling",
+      "--seed", "-1",
+      "--listen-ip", "0.0.0.0"
+    ]
+
+  sd-edit-server:
+    image: local/sd-server-krunkit:latest
+    container_name: sd-edit-server
+    restart: unless-stopped
+    profiles:
+      - image-edits
+    devices:
+      - /dev/dri:/dev/dri
+    volumes:
+      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/image-edits/${SELFHOST_IMAGE_EDITS_MODEL:-default}:/models:ro
+    command: [
+      "--diffusion-model", "/models/diffusion.gguf",
+      "--llm", "/models/llm.gguf",
+      "--vae", "/models/vae.safetensors",
+      "--mmap",
+      "--vae-tiling",
+      "--steps", "4",
+      "--cfg-scale", "1.0",
       "--seed", "-1",
       "--listen-ip", "0.0.0.0"
     ]
