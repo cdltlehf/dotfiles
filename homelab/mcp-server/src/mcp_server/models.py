@@ -69,6 +69,21 @@ class HiresOptions(pydantic.BaseModel):
     )
 
 
+class LoraOption(pydantic.BaseModel):
+    """LoRA adapter name and weight to apply during image generation."""
+
+    name: str = pydantic.Field(
+        min_length=1,
+        description="LoRA model filename without extension.",
+    )
+    weight: float = pydantic.Field(
+        default=1.0,
+        ge=-2.0,
+        le=2.0,
+        description="LoRA strength weight.",
+    )
+
+
 @dataclasses.dataclass
 class ImageJob:
     """Represents an asynchronous image generation or editing job."""

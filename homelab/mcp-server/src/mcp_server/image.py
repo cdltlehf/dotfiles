@@ -5,7 +5,6 @@ import asyncio
 import base64
 import contextlib
 import io
-import json
 import pathlib
 from typing import Annotated, Any, cast, Final
 import uuid
@@ -20,6 +19,7 @@ from starlette import responses
 
 from mcp_server import models
 from mcp_server import net
+from mcp_server import sd_cpp
 
 _MAX_JOBS: Final[int] = 4
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
@@ -115,40 +115,14 @@ def _combine_prompt(user_val: str, default_val: str) -> str:
     return stripped or default_val
 
 
-def _snap_dim(value: int, scale: float) -> int:
-    return max(round(value / scale / 8) * 8, 8)
-
-
-def _with_extra_args(
+def _append_loras(
     prompt: str,
-    *,
-    negative_prompt: str = "",
-    strength: float | None = None,
-    seed: int | None = None,
-    hires: models.HiresOptions | None = None,
+    loras: list[models.LoraOption] | None,
 ) -> str:
-    extra: dict[str, pydantic.JsonValue] = {}
-    if negative_prompt:
-        extra["negative_prompt"] = negative_prompt
-    if strength is not None:
-        extra["strength"] = strength
-    if seed is not None:
-        extra["seed"] = seed
-    if hires is not None:
-        extra["enable_hr"] = True
-        if hires.scale is not None:
-            extra["hr_scale"] = hires.scale
-        if hires.hr_steps is not None:
-            extra["hr_steps"] = hires.hr_steps
-        if hires.denoising_strength is not None:
-            extra["denoising_strength"] = hires.denoising_strength
-        if hires.upscaler is not None:
-            extra["hr_upscaler"] = hires.upscaler
-    if not extra:
+    if not loras:
         return prompt
-    return (
-        f"{prompt} <sd_cpp_extra_args>{json.dumps(extra)}</sd_cpp_extra_args>"
-    )
+    tags = ", ".join(f"<lora:{lora.name}:{lora.weight}>" for lora in loras)
+    return f"{prompt}, {tags}" if prompt else tags
 
 
 def _format_prompt(
@@ -158,16 +132,17 @@ def _format_prompt(
     negative_prompt: str,
     strength: float | None = None,
     seed: int | None = None,
-    hires: models.HiresOptions | None = None,
+    loras: list[models.LoraOption] | None = None,
 ) -> str:
-    pos = _combine_prompt(prompt, state.default_positive_prompt)
+    pos = _append_loras(
+        _combine_prompt(prompt, state.default_positive_prompt), loras
+    )
     neg = _combine_prompt(negative_prompt, state.default_negative_prompt)
-    return _with_extra_args(
+    return sd_cpp.with_extra_args(
         pos,
         negative_prompt=neg,
         strength=strength,
         seed=seed,
-        hires=hires,
     )
 
 
@@ -191,11 +166,13 @@ def _decode_image_response(response: object) -> bytes:
 
 async def _generate_image_bytes(
     state: models.AppState,
-    prompt: str,
-    size: str,
+    spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> bytes:
+    if isinstance(spec, sd_cpp.HiresRequest):
+        return await sd_cpp.generate_hires(state, spec)
+    formatted, size = spec
     response = await state.image_client.images.generate(
-        prompt=prompt,
+        prompt=formatted,
         size=cast("Any", size),
         response_format="b64_json",
     )
@@ -205,12 +182,11 @@ async def _generate_image_bytes(
 async def _run_generation(
     job: models.ImageJob,
     state: models.AppState,
-    prompt: str,
-    size: str,
+    spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> None:
     job.status = models.JobState.PROCESSING
     try:
-        image_bytes = await _generate_image_bytes(state, prompt, size)
+        image_bytes = await _generate_image_bytes(state, spec)
         await _write_image(state.image_dir, job.job_id, image_bytes)
         job.status = models.JobState.COMPLETED
     except (OSError, httpx.HTTPError, openai.OpenAIError, ValueError) as error:
@@ -290,7 +266,7 @@ async def _settle(job: models.ImageJob, wait_seconds: float) -> None:
 
 def _register_jobs(server: models.AppServer) -> None:
     @server.tool()
-    async def start_image_generation(
+    async def start_image_generation(  # ruff: ignore[too-many-arguments] - MCP tool flat parameters
         prompt: ImagePrompt,
         *,
         negative_prompt: NegativePrompt = "",
@@ -298,26 +274,40 @@ def _register_jobs(server: models.AppServer) -> None:
         height: models.ImageDimension = 1024,
         seed: Seed | None = None,
         hires: models.HiresOptions | None = None,
+        loras: list[models.LoraOption] | None = None,
     ) -> models.JobStatus:
         """Start an asynchronous image generation job."""
         state = server.state
         await asyncio.sleep(0)
         job_id = uuid.uuid4().hex
         job = _create_job(state.jobs, job_id)
-        gen_width, gen_height = width, height
-        if hires is not None and hires.scale is not None:
-            gen_width = _snap_dim(width, hires.scale)
-            gen_height = _snap_dim(height, hires.scale)
-        formatted = _format_prompt(
-            state,
-            prompt,
-            negative_prompt=negative_prompt,
-            seed=seed,
-            hires=hires,
-        )
-        task = asyncio.create_task(
-            _run_generation(job, state, formatted, f"{gen_width}x{gen_height}")
-        )
+        spec: sd_cpp.HiresRequest | tuple[str, str]
+        if hires is not None:
+            spec = sd_cpp.HiresRequest(
+                prompt=_append_loras(
+                    _combine_prompt(prompt, state.default_positive_prompt),
+                    loras,
+                ),
+                negative_prompt=_combine_prompt(
+                    negative_prompt, state.default_negative_prompt
+                ),
+                width=width,
+                height=height,
+                hires=hires,
+                seed=seed,
+            )
+        else:
+            spec = (
+                _format_prompt(
+                    state,
+                    prompt,
+                    negative_prompt=negative_prompt,
+                    seed=seed,
+                    loras=loras,
+                ),
+                f"{width}x{height}",
+            )
+        task = asyncio.create_task(_run_generation(job, state, spec))
         state.running_tasks.add(task)
         task.add_done_callback(state.running_tasks.discard)
         return models.JobStatus(job_id=job_id, status=job.status)
@@ -332,6 +322,7 @@ def _register_jobs(server: models.AppServer) -> None:
         width: models.ImageDimension = 1024,
         height: models.ImageDimension = 1024,
         seed: Seed | None = None,
+        loras: list[models.LoraOption] | None = None,
     ) -> models.JobStatus:
         """Start an asynchronous image editing job from a job ID or URL."""
         state = server.state
@@ -344,6 +335,7 @@ def _register_jobs(server: models.AppServer) -> None:
             negative_prompt=negative_prompt,
             strength=strength,
             seed=seed,
+            loras=loras,
         )
         task = asyncio.create_task(
             _run_edit(

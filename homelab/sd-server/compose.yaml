@@ -14,9 +14,11 @@ services:
     volumes:
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/image-generations:/models:ro
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/upscalers:/upscalers:ro
+      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/loras:/loras:ro
     command: [
       "--model", "/models/${SELFHOST_IMAGE_GENERATIONS_MODEL:-image.gguf}",
       "--hires-upscalers-dir", "/upscalers",
+      "--lora-model-dir", "/loras",
       "--vae-tiling",
       "--seed", "-1",
       "--listen-ip", "0.0.0.0"
