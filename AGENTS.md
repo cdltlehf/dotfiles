@@ -109,6 +109,9 @@ names a rule. Everything before this section MUST stay identical to
     comment or a `REFERENCES` entry, unless the user explicitly requested it.
 *   Links in `AGENTS.md` files SHOULD point to the public Markdown version of a
     document when one exists.
+*   Every `SELFHOST_*` environment variable read by `homelab/Makefile`,
+    `homelab/*/compose.yaml`, or `homelab/scripts/` MUST be listed in
+    `profile.local.example` with its default value.
 
 [deb822]: https://manpages.debian.org/trixie/dpkg-dev/deb822.5.en.html
 [gitignore]: https://git-scm.com/docs/gitignore#_pattern_format

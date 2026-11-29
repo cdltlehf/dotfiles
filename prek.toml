@@ -93,6 +93,22 @@ language = "system"
 name = "taplo fmt"
 types = ["toml"]
 
+[[repos.hooks]]
+entry = '''bash -c 'n=$(grep -n "^## This repository$" AGENTS.md | cut -d: -f1); diff -u <(head -n "$((n - 2))" AGENTS.md) xdg-templates-dir/AGENTS.md''''
+files = '^(AGENTS\.md|xdg-templates-dir/AGENTS\.md)$'
+id = "agents-template-sync"
+language = "system"
+name = "AGENTS.md template sync"
+pass_filenames = false
+
+[[repos.hooks]]
+entry = '''bash -c 'missing=$(comm -23 <(rg -o --no-filename "SELFHOST_[A-Z0-9_]+" homelab/Makefile homelab/*/compose.yaml homelab/scripts/ | sort -u) <(rg -o --no-filename "SELFHOST_[A-Z0-9_]+" profile.local.example | sort -u)); if [ -n "$missing" ]; then echo "Missing in profile.local.example:"; echo "$missing"; exit 1; fi''''
+files = '^(homelab/|profile\.local\.example$)'
+id = "selfhost-env-sync"
+language = "system"
+name = "SELFHOST_* env sync"
+pass_filenames = false
+
 [[repos]]
 repo = "https://github.com/biomejs/pre-commit"
 rev = "v2.6.9"

@@ -14,6 +14,10 @@ export SELFHOST_API_KEY="your-secret-api-key"
 # export SELFHOST_SPEECH_MODEL=""
 # export SELFHOST_IMAGE_GENERATIONS_MODEL=""
 # export SELFHOST_IMAGE_EDITS_MODEL=""
+# export SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL=""
+# export SELFHOST_IMAGE_EDITS_LLM_MODEL=""
+# export SELFHOST_IMAGE_EDITS_VAE_MODEL=""
+# export SELFHOST_MODELS_FILE=""  # default: $XDG_CONFIG_HOME/homelab/models.toml
 
 # mcp-server (homelab/mcp-server/compose.yaml)
 # export SELFHOST_MCP_PUBLIC_URL=""  # default: each request's host
