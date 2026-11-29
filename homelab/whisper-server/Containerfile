@@ -12,7 +12,7 @@ RUN cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON \
     && cmake --build build -j 2 --config Release --target whisper-server
 
 FROM base
-RUN dnf -y install vulkan-loader && dnf clean all
+RUN dnf -y install vulkan-loader ffmpeg-free && dnf clean all
 COPY --from=builder /src/build/bin/ /usr/local/bin/
 COPY --from=builder /src/build/src/ /usr/local/lib/
 COPY --from=builder /src/build/ggml/src/ /usr/local/lib/

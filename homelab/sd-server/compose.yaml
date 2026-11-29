@@ -13,8 +13,10 @@ services:
       - /dev/dri:/dev/dri
     volumes:
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/image-generations:/models:ro
+      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/upscalers:/upscalers:ro
     command: [
       "--model", "/models/${SELFHOST_IMAGE_GENERATIONS_MODEL:-image.gguf}",
+      "--hires-upscalers-dir", "/upscalers",
       "--vae-tiling",
       "--seed", "-1",
       "--listen-ip", "0.0.0.0"
