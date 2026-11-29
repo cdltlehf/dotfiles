@@ -98,7 +98,10 @@ async def lifespan(
 mcp = models.AppServer("local-ai-tools", lifespan=lifespan)
 web.register(mcp)
 if _env_enabled("MCP_ENABLE_IMAGE", default=True):
-    image.register(mcp)
+    image.register(
+        mcp,
+        enable_edit=_env_enabled("MCP_ENABLE_IMAGE_EDIT", default=True),
+    )
 audio.register(
     mcp,
     enable_transcribe=_env_enabled("MCP_ENABLE_AUDIO", default=True),

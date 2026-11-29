@@ -81,7 +81,10 @@ ifneq ($(image_edits_dir),)
     SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/diffusion/*.gguf)))
   endif
   ifeq ($(strip $(SELFHOST_IMAGE_EDITS_LLM_MODEL)),)
-    SELFHOST_IMAGE_EDITS_LLM_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/llm/*.gguf)))
+    SELFHOST_IMAGE_EDITS_LLM_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(filter-out $(image_edits_root)/llm/mmproj%,$(wildcard $(image_edits_root)/llm/*.gguf))))
+  endif
+  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL)),)
+    SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/llm/mmproj*.gguf)))
   endif
   ifeq ($(strip $(SELFHOST_IMAGE_EDITS_VAE_MODEL)),)
     SELFHOST_IMAGE_EDITS_VAE_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/vae/*.safetensors $(image_edits_root)/*.safetensors)))
@@ -89,6 +92,7 @@ ifneq ($(image_edits_dir),)
   compose_env += SELFHOST_IMAGE_EDITS_MODEL="$(SELFHOST_IMAGE_EDITS_MODEL)"
   compose_env += SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL="$(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL)"
   compose_env += SELFHOST_IMAGE_EDITS_LLM_MODEL="$(SELFHOST_IMAGE_EDITS_LLM_MODEL)"
+  compose_env += SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL="$(SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL)"
   compose_env += SELFHOST_IMAGE_EDITS_VAE_MODEL="$(SELFHOST_IMAGE_EDITS_VAE_MODEL)"
 endif
 

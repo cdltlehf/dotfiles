@@ -32,8 +32,11 @@ services:
       - image-edits
     devices:
       - /dev/dri:/dev/dri
+    environment:
+      - SD_LLM_VISION=${SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL:+/models/${SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL}}
     volumes:
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/image-edits/${SELFHOST_IMAGE_EDITS_MODEL:-default}:/models:ro
+      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/loras:/loras:ro
     command: [
       "--diffusion-model",
       "/models/${SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL:-diffusion.gguf}",
@@ -41,6 +44,7 @@ services:
       "/models/${SELFHOST_IMAGE_EDITS_LLM_MODEL:-llm.gguf}",
       "--vae",
       "/models/${SELFHOST_IMAGE_EDITS_VAE_MODEL:-vae.safetensors}",
+      "--lora-model-dir", "/loras",
       "--mmap",
       "--vae-tiling",
       "--steps", "4",
