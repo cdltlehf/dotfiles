@@ -37,6 +37,20 @@ SpeechVoice = Annotated[
 ]
 
 
+async def _fetch_audio_upload(
+    state: models.AppState,
+    audio_url: str,
+) -> tuple[str, bytes, str]:
+    audio_bytes, final_url, content_type, _ = await net.fetch_limited(
+        state.http_client, audio_url, max_bytes=_MAX_AUDIO_BYTES
+    )
+    filename = (
+        pathlib.PurePosixPath(urllib.parse.urlsplit(final_url).path).name
+        or "audio.wav"
+    )
+    return filename, audio_bytes, content_type or "application/octet-stream"
+
+
 def _register_transcribe(server: models.AppServer) -> None:
     @server.tool()
     async def transcribe_audio(
@@ -46,23 +60,13 @@ def _register_transcribe(server: models.AppServer) -> None:
     ) -> str:
         """Transcribe an audio file from a URL into text or subtitles."""
         state = server.state
-        audio_bytes, final_url, content_type, _ = await net.fetch_limited(
-            state.http_client, audio_url, max_bytes=_MAX_AUDIO_BYTES
-        )
-        filename = (
-            pathlib.PurePosixPath(urllib.parse.urlsplit(final_url).path).name
-            or "audio.wav"
-        )
+        file_tuple = await _fetch_audio_upload(state, audio_url)
         optional_args: dict[str, str] = {}
         if language is not None:
             optional_args["language"] = language
         transcription = await state.openai_client.audio.transcriptions.create(
             model=state.transcribe_model,
-            file=(
-                filename,
-                audio_bytes,
-                content_type or "application/octet-stream",
-            ),
+            file=file_tuple,
             response_format=response_format,
             **optional_args,
         )
@@ -71,6 +75,21 @@ def _register_transcribe(server: models.AppServer) -> None:
             if isinstance(transcription, str)
             else transcription.text
         )
+
+    @server.tool()
+    async def translate_audio(
+        audio_url: AudioUrl,
+        response_format: models.AudioResponseFormat = "json",
+    ) -> str:
+        """Translate a spoken audio file from a URL into English text."""
+        state = server.state
+        file_tuple = await _fetch_audio_upload(state, audio_url)
+        translation = await state.openai_client.audio.translations.create(
+            model=state.transcribe_model,
+            file=file_tuple,
+            response_format=response_format,
+        )
+        return translation if isinstance(translation, str) else translation.text
 
 
 def _register_speech(server: models.AppServer) -> None:
