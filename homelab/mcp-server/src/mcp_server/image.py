@@ -264,9 +264,7 @@ async def _settle(job: models.ImageJob, wait_seconds: float) -> None:
             await asyncio.wait_for(job.event.wait(), timeout=wait_seconds)
 
 
-def _register_jobs(
-    server: models.AppServer, *, enable_edit: bool = True
-) -> None:
+def _register_generation(server: models.AppServer) -> None:
     @server.tool()
     async def start_image_generation(  # ruff: ignore[too-many-arguments] - MCP tool flat parameters
         prompt: ImagePrompt,
@@ -314,9 +312,8 @@ def _register_jobs(
         task.add_done_callback(state.running_tasks.discard)
         return models.JobStatus(job_id=job_id, status=job.status)
 
-    if not enable_edit:
-        return
 
+def _register_edit(server: models.AppServer) -> None:
     @server.tool()
     async def start_image_edit(  # ruff: ignore[too-many-arguments] - MCP tool flat parameters
         prompt: EditPrompt,
@@ -474,8 +471,18 @@ def _register_routes(server: models.AppServer) -> None:
         )
 
 
-def register(server: models.AppServer, *, enable_edit: bool = True) -> None:
-    """Register image tools and HTTP routes on server."""
-    _register_jobs(server, enable_edit=enable_edit)
+def register(
+    server: models.AppServer,
+    *,
+    enable_generate: bool = True,
+    enable_edit: bool = True,
+) -> None:
+    """Register enabled image tools and HTTP routes on server."""
+    if not (enable_generate or enable_edit):
+        return
+    if enable_generate:
+        _register_generation(server)
+    if enable_edit:
+        _register_edit(server)
     _register_retrieval(server)
     _register_routes(server)
