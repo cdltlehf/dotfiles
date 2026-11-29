@@ -32,9 +32,15 @@ symlink "{}.h.tmpl" "${BASE_DIR}/xdg-templates-dir/c/include/{}.hpp.tmpl"
 
 # The commit template comes from commitizen, so it shows the format that
 # the commit-msg hook checks.
-schema="$(cd "${BASE_DIR}" && mise exec -- cz schema)"
-mkdir -p "${BASE_DIR}/xdg-templates-dir/git"
-printf '%s\n' "${schema}" | sed 's/^/# /' >"${BASE_DIR}/xdg-templates-dir/git/gitmessage"
+if command -v mise >/dev/null 2>&1 && (cd "${BASE_DIR}" && mise which cz >/dev/null 2>&1); then
+  schema="$(cd "${BASE_DIR}" && mise exec -- cz schema)"
+  info="$(cd "${BASE_DIR}" && mise exec -- cz info)"
+  mkdir -p "${BASE_DIR}/xdg-templates-dir/git"
+  {
+    printf '\n'
+    printf '%s\n\n%s\n' "${schema}" "${info}" | sed 's/^/# /; s/^# $//'
+  } >"${BASE_DIR}/xdg-templates-dir/git/gitmessage"
+fi
 
 [ -L "${XDG_TEMPLATES_DIR}" ] && rm "${XDG_TEMPLATES_DIR}"
 mkdir -p "${XDG_TEMPLATES_DIR}"
