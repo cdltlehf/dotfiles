@@ -18,7 +18,7 @@ class HiresRequest:
     negative_prompt: str
     width: int
     height: int
-    hires_scale: float
+    hires: models.HiresOptions
     seed: int | None = None
 
 
@@ -57,14 +57,16 @@ async def generate_hires(
     spec: HiresRequest,
 ) -> bytes:
     """Generate an image via sd-server's /sdapi/v1/txt2img hires fix."""
-    width = _snap_dim(spec.width, spec.hires_scale)
-    height = _snap_dim(spec.height, spec.hires_scale)
+    width = _snap_dim(spec.width, spec.hires.scale)
+    height = _snap_dim(spec.height, spec.hires.scale)
     payload: dict[str, pydantic.JsonValue] = {
         "prompt": spec.prompt,
         "width": width,
         "height": height,
         "enable_hr": True,
-        "hr_scale": spec.hires_scale,
+        "hr_scale": spec.hires.scale,
+        "hr_steps": spec.hires.hr_steps,
+        "denoising_strength": spec.hires.denoising_strength,
     }
     if spec.negative_prompt:
         payload["negative_prompt"] = spec.negative_prompt

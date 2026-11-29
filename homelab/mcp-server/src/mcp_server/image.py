@@ -86,17 +86,6 @@ Seed = Annotated[
         description="Optional random seed for reproducible generation.",
     ),
 ]
-HiresScale = Annotated[
-    float,
-    pydantic.Field(
-        gt=1.0,
-        le=4.0,
-        description=(
-            "Optional hires fix scale (1.0 < scale <= 4.0); generates at "
-            "size / scale and upscales back to size."
-        ),
-    ),
-]
 
 
 def _create_job(
@@ -272,7 +261,7 @@ def _register_jobs(server: models.AppServer) -> None:
         width: models.ImageDimension = 1024,
         height: models.ImageDimension = 1024,
         seed: Seed | None = None,
-        hires_scale: HiresScale | None = None,
+        hires: models.HiresOptions | None = None,
     ) -> models.JobStatus:
         """Start an asynchronous image generation job."""
         state = server.state
@@ -280,7 +269,7 @@ def _register_jobs(server: models.AppServer) -> None:
         job_id = uuid.uuid4().hex
         job = _create_job(state.jobs, job_id)
         spec: sd_cpp.HiresRequest | tuple[str, str]
-        if hires_scale is not None:
+        if hires is not None:
             spec = sd_cpp.HiresRequest(
                 prompt=_combine_prompt(prompt, state.default_positive_prompt),
                 negative_prompt=_combine_prompt(
@@ -288,7 +277,7 @@ def _register_jobs(server: models.AppServer) -> None:
                 ),
                 width=width,
                 height=height,
-                hires_scale=hires_scale,
+                hires=hires,
                 seed=seed,
             )
         else:
