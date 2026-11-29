@@ -33,9 +33,12 @@ services:
     volumes:
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/image-edits/${SELFHOST_IMAGE_EDITS_MODEL:-default}:/models:ro
     command: [
-      "--diffusion-model", "/models/diffusion.gguf",
-      "--llm", "/models/llm.gguf",
-      "--vae", "/models/vae.safetensors",
+      "--diffusion-model",
+      "/models/${SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL:-diffusion.gguf}",
+      "--llm",
+      "/models/${SELFHOST_IMAGE_EDITS_LLM_MODEL:-llm.gguf}",
+      "--vae",
+      "/models/${SELFHOST_IMAGE_EDITS_VAE_MODEL:-vae.safetensors}",
       "--mmap",
       "--vae-tiling",
       "--steps", "4",

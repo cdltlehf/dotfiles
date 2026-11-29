@@ -76,7 +76,21 @@ ifneq ($(image_edits_dir),)
   ifeq ($(strip $(SELFHOST_IMAGE_EDITS_MODEL)),)
     SELFHOST_IMAGE_EDITS_MODEL := $(image_edits_dir)
   endif
+  image_edits_root := $(XDG_DATA_HOME)/models/image-edits/$(SELFHOST_IMAGE_EDITS_MODEL)
+  image_edits_ggufs := $(notdir $(shell ls -S "$(image_edits_root)"/*.gguf 2>/dev/null | grep -v 'mmproj'))
+  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL)),)
+    SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL := $(word 1,$(image_edits_ggufs))
+  endif
+  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_LLM_MODEL)),)
+    SELFHOST_IMAGE_EDITS_LLM_MODEL := $(word 2,$(image_edits_ggufs))
+  endif
+  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_VAE_MODEL)),)
+    SELFHOST_IMAGE_EDITS_VAE_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/vae/*.safetensors $(image_edits_root)/*.safetensors)))
+  endif
   compose_env += SELFHOST_IMAGE_EDITS_MODEL="$(SELFHOST_IMAGE_EDITS_MODEL)"
+  compose_env += SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL="$(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL)"
+  compose_env += SELFHOST_IMAGE_EDITS_LLM_MODEL="$(SELFHOST_IMAGE_EDITS_LLM_MODEL)"
+  compose_env += SELFHOST_IMAGE_EDITS_VAE_MODEL="$(SELFHOST_IMAGE_EDITS_VAE_MODEL)"
 endif
 
 # Compose reads COMPOSE_PROFILES itself; set it in the shell or on the command
