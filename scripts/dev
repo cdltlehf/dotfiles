@@ -12,7 +12,12 @@ readonly BASE_DIR
 # shellcheck source=scripts/lib.sh
 . "${BASE_DIR}/scripts/lib.sh"
 
-git -C "${BASE_DIR}" config gitflow.path.hooks .githooks
+if git -C "${BASE_DIR}" flow version >/dev/null 2>&1; then
+  git -C "${BASE_DIR}" config gitflow.shared.trustHooks true
+  git -C "${BASE_DIR}" flow config sync
+else
+  git -C "${BASE_DIR}" config gitflow.path.hooks .githooks
+fi
 
 if command -v prek >/dev/null 2>&1; then
   prek install
