@@ -62,7 +62,7 @@ install: ## Install dotfiles, links, and tools (alias: setup)
 setup: install
 
 .PHONY: dev
-dev: ## Prepare the repository for development
+dev: install ## Prepare the repository for development
 	@./scripts/dev
 
 .PHONY: update
