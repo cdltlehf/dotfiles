@@ -22,28 +22,16 @@ class JobState(enum.StrEnum):
     FAILED = "failed"
 
 
-ImageSize = Annotated[
-    Literal[
-        "256x256",
-        "512x512",
-        "768x768",
-        "1024x1024",
-        "896x1152",
-        "1152x896",
-        "832x1216",
-        "1216x832",
-        "768x1344",
-        "1344x768",
-        "640x1536",
-        "1536x640",
-        "1024x1536",
-        "1536x1024",
-        "1536x1536",
-        "1024x1792",
-        "1792x1024",
-        "2048x2048",
-    ],
-    pydantic.Field(description="Output image dimensions in pixels."),
+ImageDimension = Annotated[
+    int,
+    pydantic.Field(
+        gt=0,
+        le=4096,
+        multiple_of=8,
+        description=(
+            "Output image dimension in pixels (multiple of 8, max 4096)."
+        ),
+    ),
 ]
 AudioResponseFormat = Annotated[
     Literal["json", "text", "srt", "vtt"],

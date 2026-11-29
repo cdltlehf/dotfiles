@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: MIT
+"""Non-OpenAI adapter helpers for stable-diffusion.cpp backends."""
+
+import base64
+import dataclasses
+import json
+
+import pydantic
+
+from mcp_server import models
+
+
+@dataclasses.dataclass(frozen=True)
+class HiresRequest:
+    """Parameters for a hires fix generation request."""
+
+    prompt: str
+    negative_prompt: str
+    width: int
+    height: int
+    hires_scale: float
+    seed: int | None = None
+
+
+def with_extra_args(
+    prompt: str,
+    *,
+    negative_prompt: str = "",
+    strength: float | None = None,
+    seed: int | None = None,
+) -> str:
+    """Append stable-diffusion.cpp inline extra args to prompt when set."""
+    extra: dict[str, pydantic.JsonValue] = {}
+    if negative_prompt:
+        extra["negative_prompt"] = negative_prompt
+    if strength is not None:
+        extra["strength"] = strength
+    if seed is not None:
+        extra["seed"] = seed
+    if not extra:
+        return prompt
+    return (
+        f"{prompt} <sd_cpp_extra_args>{json.dumps(extra)}</sd_cpp_extra_args>"
+    )
+
+
+def _sdapi_base_url(openai_base_url: str) -> str:
+    return openai_base_url.rstrip("/").removesuffix("/v1")
+
+
+def _snap_dim(value: int, scale: float) -> int:
+    return max(round(value / scale / 8) * 8, 8)
+
+
+async def generate_hires(
+    state: models.AppState,
+    spec: HiresRequest,
+) -> bytes:
+    """Generate an image via sd-server's /sdapi/v1/txt2img hires fix."""
+    width = _snap_dim(spec.width, spec.hires_scale)
+    height = _snap_dim(spec.height, spec.hires_scale)
+    payload: dict[str, pydantic.JsonValue] = {
+        "prompt": spec.prompt,
+        "width": width,
+        "height": height,
+        "enable_hr": True,
+        "hr_scale": spec.hires_scale,
+    }
+    if spec.negative_prompt:
+        payload["negative_prompt"] = spec.negative_prompt
+    if spec.seed is not None:
+        payload["seed"] = spec.seed
+
+    base_url = _sdapi_base_url(str(state.image_client.base_url))
+    response = await state.http_client.post(
+        f"{base_url}/sdapi/v1/txt2img",
+        headers={"Authorization": f"Bearer {state.image_client.api_key}"},
+        json=payload,
+    )
+    if response.status_code in {404, 405}:
+        raise ValueError("Backend does not support sdapi hires generation.")
+    response.raise_for_status()
+    data = response.json()
+    images = data.get("images") if isinstance(data, dict) else None
+    if (
+        not isinstance(images, list)
+        or not images
+        or not isinstance(images[0], str)
+    ):
+        raise ValueError("Missing image data in sdapi response.")
+    return base64.b64decode(images[0])

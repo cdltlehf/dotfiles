@@ -5,9 +5,8 @@ import asyncio
 import base64
 import contextlib
 import io
-import json
 import pathlib
-from typing import Annotated, Final
+from typing import Annotated, Any, cast, Final
 import uuid
 
 import httpx
@@ -20,6 +19,7 @@ from starlette import responses
 
 from mcp_server import models
 from mcp_server import net
+from mcp_server import sd_cpp
 
 _MAX_JOBS: Final[int] = 4
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
@@ -27,12 +27,20 @@ _MAX_INLINE_IMAGE_BYTES: Final[int] = 700 * 1024
 
 ImagePrompt = Annotated[
     str,
-    pydantic.Field(description="Visual description of the desired image."),
+    pydantic.Field(
+        description=(
+            "Visual description covering background/scene, subject, "
+            "key details, style, and composition."
+        )
+    ),
 ]
 EditPrompt = Annotated[
     str,
     pydantic.Field(
-        description="Target image description excluding removed subjects."
+        description=(
+            "Editing instruction specifying what to change and what to "
+            "preserve from the source image."
+        )
     ),
 ]
 NegativePrompt = Annotated[
@@ -49,17 +57,17 @@ EditStrength = Annotated[
         description="Denoising strength between 0.0 and 1.0.",
     ),
 ]
-ImageUrl = Annotated[
-    str,
-    pydantic.Field(
-        description="HTTP or HTTPS URL of an external source image."
-    ),
-]
 JobId = Annotated[
     str,
     pydantic.Field(
+        description="Identifier of an image job (for status checking)."
+    ),
+]
+ImageSource = Annotated[
+    str,
+    pydantic.Field(
         description=(
-            "Identifier of an image job (for status checking or input source)."
+            "Source image: an HTTP/HTTPS URL or a completed image job ID."
         )
     ),
 ]
@@ -76,6 +84,17 @@ Seed = Annotated[
     pydantic.Field(
         ge=0,
         description="Optional random seed for reproducible generation.",
+    ),
+]
+HiresScale = Annotated[
+    float,
+    pydantic.Field(
+        gt=1.0,
+        le=4.0,
+        description=(
+            "Optional hires fix scale (1.0 < scale <= 4.0); generates at "
+            "size / scale and upscales back to size."
+        ),
     ),
 ]
 
@@ -100,25 +119,11 @@ def _create_job(
     return job
 
 
-def _with_sd_cpp_extra_args(
-    prompt: str,
-    *,
-    negative_prompt: str = "",
-    strength: float | None = None,
-    seed: int | None = None,
-) -> str:
-    extra: dict[str, pydantic.JsonValue] = {}
-    if negative_prompt:
-        extra["negative_prompt"] = negative_prompt
-    if strength is not None:
-        extra["strength"] = strength
-    if seed is not None:
-        extra["seed"] = seed
-    if not extra:
-        return prompt
-    return (
-        f"{prompt} <sd_cpp_extra_args>{json.dumps(extra)}</sd_cpp_extra_args>"
-    )
+def _combine_prompt(user_val: str, default_val: str) -> str:
+    stripped = user_val.strip()
+    if stripped and default_val:
+        return f"{stripped}, {default_val}"
+    return stripped or default_val
 
 
 def _format_prompt(
@@ -130,15 +135,9 @@ def _format_prompt(
     strength: float | None = None,
     seed: int | None = None,
 ) -> str:
-    def combine(user_val: str, default_val: str) -> str:
-        stripped = user_val.strip()
-        if stripped and default_val:
-            return f"{stripped}, {default_val}"
-        return stripped or default_val
-
-    pos = combine(prompt, default_positive)
-    neg = combine(negative_prompt, default_negative)
-    return _with_sd_cpp_extra_args(
+    pos = _combine_prompt(prompt, default_positive)
+    neg = _combine_prompt(negative_prompt, default_negative)
+    return sd_cpp.with_extra_args(
         pos,
         negative_prompt=neg,
         strength=strength,
@@ -164,24 +163,30 @@ def _decode_image_response(response: object) -> bytes:
     return base64.b64decode(data[0].b64_json)
 
 
+async def _generate_image_bytes(
+    state: models.AppState,
+    spec: sd_cpp.HiresRequest | tuple[str, str],
+) -> bytes:
+    if isinstance(spec, sd_cpp.HiresRequest):
+        return await sd_cpp.generate_hires(state, spec)
+    formatted, size = spec
+    response = await state.image_client.images.generate(
+        prompt=formatted,
+        size=cast("Any", size),
+        response_format="b64_json",
+    )
+    return _decode_image_response(response)
+
+
 async def _run_generation(
     job: models.ImageJob,
     state: models.AppState,
-    prompt: str,
-    size: models.ImageSize,
+    spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> None:
     job.status = models.JobState.PROCESSING
     try:
-        response = await state.image_client.images.generate(
-            prompt=prompt,
-            size=size,
-            response_format="b64_json",
-        )
-        await _write_image(
-            state.image_dir,
-            job.job_id,
-            _decode_image_response(response),
-        )
+        image_bytes = await _generate_image_bytes(state, spec)
+        await _write_image(state.image_dir, job.job_id, image_bytes)
         job.status = models.JobState.COMPLETED
     except (OSError, httpx.HTTPError, openai.OpenAIError, ValueError) as error:
         job.status = models.JobState.FAILED
@@ -196,49 +201,40 @@ async def _run_generation(
 
 async def _resolve_input(
     state: models.AppState,
-    *,
-    job_id: str | None,
-    image_url: str | None,
+    source: str,
 ) -> bytes:
-    if job_id:
-        source_job = state.jobs.get(job_id)
-        if (
-            source_job is not None
-            and source_job.status != models.JobState.COMPLETED
-        ):
-            raise ValueError(f"Job {job_id} is not completed.")
-        source_path = net.artifact_path(state.image_dir, job_id, "png")
-        if source_path is None or not source_path.is_file():
-            raise ValueError(f"Job {job_id} not found.")
-        return await asyncio.to_thread(source_path.read_bytes)
-
-    if image_url:
+    if source.startswith(("http://", "https://")):
         body, _, _, _ = await net.fetch_limited(
-            state.http_client, image_url, max_bytes=_MAX_IMAGE_BYTES
+            state.http_client, source, max_bytes=_MAX_IMAGE_BYTES
         )
         return body
 
-    raise ValueError("Either job_id or image_url must be provided.")
+    source_job = state.jobs.get(source)
+    if (
+        source_job is not None
+        and source_job.status != models.JobState.COMPLETED
+    ):
+        raise ValueError(f"Job {source} is not completed.")
+    source_path = net.artifact_path(state.image_dir, source, "png")
+    if source_path is None or not source_path.is_file():
+        raise ValueError(f"Job {source} not found.")
+    return await asyncio.to_thread(source_path.read_bytes)
 
 
 async def _run_edit(
     job: models.ImageJob,
     state: models.AppState,
     prompt: str,
-    size: models.ImageSize,
-    *,
-    job_id: str | None,
-    image_url: str | None,
+    size: str,
+    source: str,
 ) -> None:
     job.status = models.JobState.PROCESSING
     try:
-        source_bytes = await _resolve_input(
-            state, job_id=job_id, image_url=image_url
-        )
+        source_bytes = await _resolve_input(state, source)
         response = await state.image_client.images.edit(
             image=source_bytes,
             prompt=prompt,
-            size=size,
+            size=cast("Any", size),
             response_format="b64_json",
         )
         await _write_image(
@@ -273,22 +269,40 @@ def _register_jobs(server: models.AppServer) -> None:
         prompt: ImagePrompt,
         *,
         negative_prompt: NegativePrompt = "",
-        size: models.ImageSize = "1024x1024",
+        width: models.ImageDimension = 1024,
+        height: models.ImageDimension = 1024,
         seed: Seed | None = None,
+        hires_scale: HiresScale | None = None,
     ) -> models.JobStatus:
         """Start an asynchronous image generation job."""
         state = server.state
         await asyncio.sleep(0)
         job_id = uuid.uuid4().hex
         job = _create_job(state.jobs, job_id)
-        formatted = _format_prompt(
-            prompt,
-            negative_prompt=negative_prompt,
-            default_positive=state.default_positive_prompt,
-            default_negative=state.default_negative_prompt,
-            seed=seed,
-        )
-        task = asyncio.create_task(_run_generation(job, state, formatted, size))
+        spec: sd_cpp.HiresRequest | tuple[str, str]
+        if hires_scale is not None:
+            spec = sd_cpp.HiresRequest(
+                prompt=_combine_prompt(prompt, state.default_positive_prompt),
+                negative_prompt=_combine_prompt(
+                    negative_prompt, state.default_negative_prompt
+                ),
+                width=width,
+                height=height,
+                hires_scale=hires_scale,
+                seed=seed,
+            )
+        else:
+            spec = (
+                _format_prompt(
+                    prompt,
+                    negative_prompt=negative_prompt,
+                    default_positive=state.default_positive_prompt,
+                    default_negative=state.default_negative_prompt,
+                    seed=seed,
+                ),
+                f"{width}x{height}",
+            )
+        task = asyncio.create_task(_run_generation(job, state, spec))
         state.running_tasks.add(task)
         task.add_done_callback(state.running_tasks.discard)
         return models.JobStatus(job_id=job_id, status=job.status)
@@ -296,16 +310,14 @@ def _register_jobs(server: models.AppServer) -> None:
     @server.tool()
     async def start_image_edit(
         prompt: EditPrompt,
+        source: ImageSource,
         *,
-        job_id: JobId | None = None,
-        image_url: ImageUrl | None = None,
         negative_prompt: NegativePrompt = "",
-        strength: EditStrength = 0.75,
-        size: models.ImageSize = "1024x1024",
+        strength: EditStrength | None = None,
+        width: models.ImageDimension = 1024,
+        height: models.ImageDimension = 1024,
     ) -> models.JobStatus:
         """Start an asynchronous image editing job from a job ID or URL."""
-        if not job_id and not image_url:
-            raise ValueError("Either job_id or image_url must be provided.")
         state = server.state
         await asyncio.sleep(0)
         new_job_id = uuid.uuid4().hex
@@ -322,9 +334,8 @@ def _register_jobs(server: models.AppServer) -> None:
                 job,
                 state,
                 formatted,
-                size,
-                job_id=job_id,
-                image_url=image_url,
+                f"{width}x{height}",
+                source,
             )
         )
         state.running_tasks.add(task)

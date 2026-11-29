@@ -57,6 +57,9 @@ condition does not hold.
 *   Investigations of defects, regressions, or recurring issues SHOULD trace
     introducing commits with `git log` or `git blame` to identify the root
     cause before proposing fixes.
+*   Removals of features or logic SHOULD trace introducing commits with
+    `git log` or `git blame` to remove all related code, UI, tests, and
+    configuration cleanly.
 
 ## Guardrails
 
