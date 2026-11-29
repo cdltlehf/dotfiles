@@ -42,8 +42,8 @@ AudioResponseFormat = Annotated[
 class HiresOptions(pydantic.BaseModel):
     """Options for two-pass hires fix image generation."""
 
-    scale: float = pydantic.Field(
-        default=2.0,
+    scale: float | None = pydantic.Field(
+        default=None,
         gt=1.0,
         le=4.0,
         description=(
@@ -51,17 +51,21 @@ class HiresOptions(pydantic.BaseModel):
             "size / scale and upscales back to target dimensions."
         ),
     )
-    hr_steps: int = pydantic.Field(
-        default=10,
+    hr_steps: int | None = pydantic.Field(
+        default=None,
         gt=0,
         le=50,
         description="Sampling steps for the second-pass hires fix.",
     )
-    denoising_strength: float = pydantic.Field(
-        default=0.6,
+    denoising_strength: float | None = pydantic.Field(
+        default=None,
         ge=0.0,
         le=1.0,
         description="Denoising strength for the second-pass hires fix.",
+    )
+    upscaler: str | None = pydantic.Field(
+        default=None,
+        description="Upscaler name or filename for the second-pass hires fix.",
     )
 
 
