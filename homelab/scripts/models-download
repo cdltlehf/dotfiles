@@ -13,6 +13,7 @@ REPO="${1:-}"
 MODAL="${2:-responses}"
 FILE="${3:-}"
 PATTERN="${4:-}"
+SUBDIR="${5:-}"
 
 if [[ -z "${REPO}" ]]; then
   cat <<'EOF' >&2
@@ -21,7 +22,7 @@ Usage:
 
 Arguments:
   REPO     Hugging Face repository (e.g. owner/name)
-  MODAL    Capability: responses, embeddings, speech, transcriptions, image-generations, image-edits (defaults to "responses")
+  MODAL    Capability: responses, embeddings, speech, transcriptions, image-generations, image-edits, upscalers (defaults to "responses")
   FILE     Specific filename to download
   PATTERN  Include glob pattern (e.g. "*.gguf")
 EOF
@@ -29,14 +30,18 @@ EOF
 fi
 
 case "${MODAL}" in
-responses | embeddings | speech | transcriptions | image-generations | image-edits)
+responses | embeddings | speech | transcriptions | image-generations | image-edits | upscalers)
   dest="${XDG_DATA_HOME:-${HOME}/.local/share}/models/${MODAL}"
   ;;
 *)
-  error "Invalid MODAL '${MODAL}'. Must be one of: responses, embeddings, speech, transcriptions, image-generations, image-edits"
+  error "Invalid MODAL '${MODAL}'. Must be one of: responses, embeddings, speech, transcriptions, image-generations, image-edits, upscalers"
   exit 1
   ;;
 esac
+
+if [[ -n "${SUBDIR}" ]]; then
+  dest="${dest}/${SUBDIR}"
+fi
 
 mkdir -p "${dest}"
 

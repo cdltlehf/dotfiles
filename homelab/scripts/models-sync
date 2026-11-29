@@ -1,0 +1,45 @@
+#!/bin/bash
+
+set -o nounset
+set -o errexit
+
+BASE_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+readonly BASE_DIR
+
+# shellcheck source=scripts/lib.sh
+. "${BASE_DIR}/scripts/lib.sh"
+
+MANIFEST="${1:-${SELFHOST_MODELS_FILE:-${XDG_CONFIG_HOME:-${HOME}/.config}/homelab/models.toml}}"
+
+if [[ ! -f "${MANIFEST}" ]]; then
+  error "Models manifest not found: ${MANIFEST}"
+  exit 1
+fi
+
+python3 - "${MANIFEST}" <<'PY' | while IFS=$'\t' read -r modal repo file pattern subdir
+import sys
+import tomllib
+
+with open(sys.argv[1], "rb") as fh:
+    data = tomllib.load(fh)
+
+for modal, value in data.items():
+    entries = value if isinstance(value, list) else [value]
+    for entry in entries:
+        if not isinstance(entry, dict) or not entry.get("repo"):
+            raise SystemExit(f"Invalid entry under [{modal}]: expected table with 'repo'")
+        print(
+            "\t".join(
+                [
+                    modal,
+                    str(entry["repo"]),
+                    str(entry.get("file", "")),
+                    str(entry.get("pattern", "")),
+                    str(entry.get("subdir", "")),
+                ]
+            )
+        )
+PY
+do
+  "${BASE_DIR}/homelab/scripts/models-download" "${repo}" "${modal}" "${file}" "${pattern}" "${subdir}"
+done

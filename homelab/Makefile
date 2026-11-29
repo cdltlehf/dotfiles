@@ -118,3 +118,7 @@ MODAL ?= responses
 .PHONY: models-download
 models-download: ## Download model from Hugging Face (REPO=... [MODAL=<capability>] [FILE=...])
 	@./scripts/models-download "$(REPO)" "$(MODAL)" "$(FILE)" "$(PATTERN)"
+
+.PHONY: models-sync
+models-sync: ## Download models listed in SELFHOST_MODELS_FILE (default: ~/.config/homelab/models.toml)
+	@./scripts/models-sync "$(SELFHOST_MODELS_FILE)"
