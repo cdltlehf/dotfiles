@@ -26,3 +26,7 @@ services:
       - "--extra_plugins"
       - "plugins.media_parts"
       - "/app/agents"
+    depends_on:
+      mcp-server:
+        condition: service_started
+        required: false

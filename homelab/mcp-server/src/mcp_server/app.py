@@ -115,7 +115,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="mcp-server")
     parser.add_argument("--host", type=str, default="127.0.0.1")
     args = parser.parse_args(argv)
-    mcp.run(transport="streamable-http", host=args.host, json_response=True)
+    mcp.run(
+        transport="streamable-http",
+        host=args.host,
+        json_response=True,
+        stateless_http=True,
+    )
     return 0
 
 

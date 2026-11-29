@@ -49,6 +49,9 @@ condition does not hold.
     the [Refactoring catalog][refactoring-catalog].
 *   Code and configurations SHOULD maintain vendor neutrality and avoid
     coupling to specific implementations.
+*   HTTP Model Context Protocol (MCP) servers SHOULD default to stateless
+    transport mode unless per-session state or server-to-client requests are
+    required.
 *   Scripts targeting `/bin/sh` MUST adhere to the [Portable Operating System
     Interface (POSIX) Shell Command Language][posix-shell].
 *   Tests SHOULD adhere to [Software Engineering at Google: Testing

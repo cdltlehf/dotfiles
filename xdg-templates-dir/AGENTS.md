@@ -17,6 +17,9 @@ The key words in this document are to be interpreted as described in [BCP
 *   Coding decisions that no tool enforces SHOULD adhere to the relevant [Google
     Style Guides][google-style-guides].
 *   Services SHOULD adhere to [The Twelve-Factor App][twelve-factor].
+*   HTTP Model Context Protocol (MCP) servers SHOULD default to stateless
+    transport mode unless per-session state or server-to-client requests are
+    required.
 *   Makefiles:
     *   When a [GNU standard target][gnu-targets] clearly matches a target's
         purpose, the target SHOULD use that name.
