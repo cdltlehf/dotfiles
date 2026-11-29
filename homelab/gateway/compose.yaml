@@ -25,6 +25,9 @@ services:
       whisper-server:
         condition: service_started
         required: false
+      whisper-translate-server:
+        condition: service_started
+        required: false
       sd-server:
         condition: service_started
         required: false

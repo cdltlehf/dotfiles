@@ -15,6 +15,26 @@ services:
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/transcriptions:/models:ro
     command: [
       "--model", "/models/${SELFHOST_TRANSCRIPTIONS_MODEL:-audio.bin}",
+      "--convert",
+      "--language", "auto",
+      "--host", "0.0.0.0"
+    ]
+
+  whisper-translate-server:
+    image: local/whisper-server-krunkit:latest
+    container_name: whisper-translate-server
+    restart: unless-stopped
+    profiles:
+      - transcriptions
+      - whisper
+    devices:
+      - /dev/dri:/dev/dri
+    volumes:
+      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/transcriptions:/models:ro
+    command: [
+      "--model", "/models/${SELFHOST_TRANSCRIPTIONS_MODEL:-audio.bin}",
+      "--translate",
+      "--convert",
       "--language", "auto",
       "--host", "0.0.0.0"
     ]

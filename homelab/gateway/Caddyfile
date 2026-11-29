@@ -51,6 +51,13 @@
 		reverse_proxy whisper-server:8080
 	}
 
+	handle /v1/audio/translations {
+		import allow-api-cors
+		import protect
+		rewrite /v1/audio/translations /inference
+		reverse_proxy whisper-translate-server:8080
+	}
+
 	handle /v1/images/edits {
 		import allow-api-cors
 		import protect
@@ -63,12 +70,20 @@
 		reverse_proxy sd-server:1234
 	}
 
+	# Non-OpenAI extension: stable-diffusion.cpp A1111-compatible API (e.g. hires upscaling).
+	handle /sdapi/v1/* {
+		import allow-api-cors
+		import protect
+		reverse_proxy sd-server:1234
+	}
+
 	handle /v1/* {
 		import allow-api-cors
 		import protect
 		reverse_proxy llama-server:9931
 	}
 
+	# Keep the root fallback unauthenticated so the llama-server Web UI and /metrics remain accessible.
 	handle {
 		reverse_proxy llama-server:9931
 	}

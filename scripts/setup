@@ -49,6 +49,7 @@ mkdir -p \
   "${XDG_DATA_HOME}/models/transcriptions" \
   "${XDG_DATA_HOME}/models/image-generations" \
   "${XDG_DATA_HOME}/models/image-edits" \
+  "${XDG_DATA_HOME}/models/upscalers" \
   "${XDG_STATE_HOME}/dotfiles"
 
 export __DOTFILES_LINKS="${XDG_STATE_HOME}/dotfiles/links"

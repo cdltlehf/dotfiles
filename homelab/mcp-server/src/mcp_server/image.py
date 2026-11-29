@@ -100,6 +100,27 @@ def _create_job(
     return job
 
 
+def _with_sd_cpp_extra_args(
+    prompt: str,
+    *,
+    negative_prompt: str = "",
+    strength: float | None = None,
+    seed: int | None = None,
+) -> str:
+    extra: dict[str, pydantic.JsonValue] = {}
+    if negative_prompt:
+        extra["negative_prompt"] = negative_prompt
+    if strength is not None:
+        extra["strength"] = strength
+    if seed is not None:
+        extra["seed"] = seed
+    if not extra:
+        return prompt
+    return (
+        f"{prompt} <sd_cpp_extra_args>{json.dumps(extra)}</sd_cpp_extra_args>"
+    )
+
+
 def _format_prompt(
     prompt: str,
     *,
@@ -117,18 +138,12 @@ def _format_prompt(
 
     pos = combine(prompt, default_positive)
     neg = combine(negative_prompt, default_negative)
-    extra: dict[str, pydantic.JsonValue] = {}
-    if neg:
-        extra["negative_prompt"] = neg
-    if strength is not None:
-        extra["strength"] = strength
-    if seed is not None:
-        extra["seed"] = seed
-    if extra:
-        return (
-            f"{pos} <sd_cpp_extra_args>{json.dumps(extra)}</sd_cpp_extra_args>"
-        )
-    return pos
+    return _with_sd_cpp_extra_args(
+        pos,
+        negative_prompt=neg,
+        strength=strength,
+        seed=seed,
+    )
 
 
 async def _write_image(
