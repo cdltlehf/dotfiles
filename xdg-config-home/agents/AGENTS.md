@@ -27,6 +27,9 @@ condition does not hold.
     Git Flow.
 *   Pre-commit validation SHOULD use [prek][prek] when the repository
     configures prek.
+*   Repository tooling and linter configurations (such as `prek.toml`,
+    `.markdownlint.yaml`, and `biome.json`) SHOULD stay synchronized with
+    `XDG_TEMPLATES_DIR` for the languages used in the project.
 
 ## Evaluation
 

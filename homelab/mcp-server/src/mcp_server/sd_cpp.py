@@ -57,17 +57,23 @@ async def generate_hires(
     spec: HiresRequest,
 ) -> bytes:
     """Generate an image via sd-server's /sdapi/v1/txt2img hires fix."""
-    width = _snap_dim(spec.width, spec.hires.scale)
-    height = _snap_dim(spec.height, spec.hires.scale)
+    scale = spec.hires.scale
+    width = _snap_dim(spec.width, scale) if scale is not None else spec.width
+    height = _snap_dim(spec.height, scale) if scale is not None else spec.height
     payload: dict[str, pydantic.JsonValue] = {
         "prompt": spec.prompt,
         "width": width,
         "height": height,
         "enable_hr": True,
-        "hr_scale": spec.hires.scale,
-        "hr_steps": spec.hires.hr_steps,
-        "denoising_strength": spec.hires.denoising_strength,
     }
+    if scale is not None:
+        payload["hr_scale"] = scale
+    if spec.hires.hr_steps is not None:
+        payload["hr_steps"] = spec.hires.hr_steps
+    if spec.hires.denoising_strength is not None:
+        payload["denoising_strength"] = spec.hires.denoising_strength
+    if spec.hires.upscaler is not None:
+        payload["hr_upscaler"] = spec.hires.upscaler
     if spec.negative_prompt:
         payload["negative_prompt"] = spec.negative_prompt
     if spec.seed is not None:

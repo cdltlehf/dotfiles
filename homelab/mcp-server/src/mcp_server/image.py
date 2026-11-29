@@ -115,17 +115,29 @@ def _combine_prompt(user_val: str, default_val: str) -> str:
     return stripped or default_val
 
 
+def _append_loras(
+    prompt: str,
+    loras: list[models.LoraOption] | None,
+) -> str:
+    if not loras:
+        return prompt
+    tags = ", ".join(f"<lora:{lora.name}:{lora.weight}>" for lora in loras)
+    return f"{prompt}, {tags}" if prompt else tags
+
+
 def _format_prompt(
+    state: models.AppState,
     prompt: str,
     *,
     negative_prompt: str,
-    default_positive: str,
-    default_negative: str,
     strength: float | None = None,
     seed: int | None = None,
+    loras: list[models.LoraOption] | None = None,
 ) -> str:
-    pos = _combine_prompt(prompt, default_positive)
-    neg = _combine_prompt(negative_prompt, default_negative)
+    pos = _append_loras(
+        _combine_prompt(prompt, state.default_positive_prompt), loras
+    )
+    neg = _combine_prompt(negative_prompt, state.default_negative_prompt)
     return sd_cpp.with_extra_args(
         pos,
         negative_prompt=neg,
@@ -254,7 +266,7 @@ async def _settle(job: models.ImageJob, wait_seconds: float) -> None:
 
 def _register_jobs(server: models.AppServer) -> None:
     @server.tool()
-    async def start_image_generation(
+    async def start_image_generation(  # ruff: ignore[too-many-arguments] - MCP tool flat parameters
         prompt: ImagePrompt,
         *,
         negative_prompt: NegativePrompt = "",
@@ -262,6 +274,7 @@ def _register_jobs(server: models.AppServer) -> None:
         height: models.ImageDimension = 1024,
         seed: Seed | None = None,
         hires: models.HiresOptions | None = None,
+        loras: list[models.LoraOption] | None = None,
     ) -> models.JobStatus:
         """Start an asynchronous image generation job."""
         state = server.state
@@ -271,7 +284,10 @@ def _register_jobs(server: models.AppServer) -> None:
         spec: sd_cpp.HiresRequest | tuple[str, str]
         if hires is not None:
             spec = sd_cpp.HiresRequest(
-                prompt=_combine_prompt(prompt, state.default_positive_prompt),
+                prompt=_append_loras(
+                    _combine_prompt(prompt, state.default_positive_prompt),
+                    loras,
+                ),
                 negative_prompt=_combine_prompt(
                     negative_prompt, state.default_negative_prompt
                 ),
@@ -283,11 +299,11 @@ def _register_jobs(server: models.AppServer) -> None:
         else:
             spec = (
                 _format_prompt(
+                    state,
                     prompt,
                     negative_prompt=negative_prompt,
-                    default_positive=state.default_positive_prompt,
-                    default_negative=state.default_negative_prompt,
                     seed=seed,
+                    loras=loras,
                 ),
                 f"{width}x{height}",
             )
@@ -297,7 +313,7 @@ def _register_jobs(server: models.AppServer) -> None:
         return models.JobStatus(job_id=job_id, status=job.status)
 
     @server.tool()
-    async def start_image_edit(
+    async def start_image_edit(  # ruff: ignore[too-many-arguments] - MCP tool flat parameters
         prompt: EditPrompt,
         source: ImageSource,
         *,
@@ -305,6 +321,8 @@ def _register_jobs(server: models.AppServer) -> None:
         strength: EditStrength | None = None,
         width: models.ImageDimension = 1024,
         height: models.ImageDimension = 1024,
+        seed: Seed | None = None,
+        loras: list[models.LoraOption] | None = None,
     ) -> models.JobStatus:
         """Start an asynchronous image editing job from a job ID or URL."""
         state = server.state
@@ -312,11 +330,12 @@ def _register_jobs(server: models.AppServer) -> None:
         new_job_id = uuid.uuid4().hex
         job = _create_job(state.jobs, new_job_id)
         formatted = _format_prompt(
+            state,
             prompt,
             negative_prompt=negative_prompt,
-            default_positive=state.default_positive_prompt,
-            default_negative=state.default_negative_prompt,
             strength=strength,
+            seed=seed,
+            loras=loras,
         )
         task = asyncio.create_task(
             _run_edit(

@@ -77,12 +77,11 @@ ifneq ($(image_edits_dir),)
     SELFHOST_IMAGE_EDITS_MODEL := $(image_edits_dir)
   endif
   image_edits_root := $(XDG_DATA_HOME)/models/image-edits/$(SELFHOST_IMAGE_EDITS_MODEL)
-  image_edits_ggufs := $(notdir $(shell ls -S "$(image_edits_root)"/*.gguf 2>/dev/null | grep -v 'mmproj'))
   ifeq ($(strip $(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL)),)
-    SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL := $(word 1,$(image_edits_ggufs))
+    SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/diffusion/*.gguf)))
   endif
   ifeq ($(strip $(SELFHOST_IMAGE_EDITS_LLM_MODEL)),)
-    SELFHOST_IMAGE_EDITS_LLM_MODEL := $(word 2,$(image_edits_ggufs))
+    SELFHOST_IMAGE_EDITS_LLM_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/llm/*.gguf)))
   endif
   ifeq ($(strip $(SELFHOST_IMAGE_EDITS_VAE_MODEL)),)
     SELFHOST_IMAGE_EDITS_VAE_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/vae/*.safetensors $(image_edits_root)/*.safetensors)))
@@ -122,6 +121,11 @@ rebuild: ## Rebuild services ignoring layer cache (SERVICE=...)
 .PHONY: ps
 ps: ## Status of services
 	@$(compose_env) $(COMPOSE) ps
+
+.PHONY: env
+env: ## Show resolved Compose profiles and model variables
+	@printf 'COMPOSE_PROFILES=%s\n' "$(COMPOSE_PROFILES)"
+	@for var in $(compose_env); do printf '%s\n' "$$var"; done
 
 .PHONY: logs
 logs: ## Follow service logs
