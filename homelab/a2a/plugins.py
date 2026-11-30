@@ -5,13 +5,17 @@
 import collections
 import json
 import os
-from typing import Any, Final
+from typing import Any, Final, override
 
+from google.adk.agents import callback_context as adk_callback_context
 from google.adk.agents import invocation_context
 from google.adk.events import event as adk_event
+from google.adk.models import llm_request as adk_llm_request
+from google.adk.models import llm_response as adk_llm_response
 from google.adk.plugins import base_plugin
 from google.adk.plugins import context_filter_plugin
 from google.adk.tools import base_tool
+from google.adk.tools import function_tool
 from google.adk.tools import tool_context as adk_tool_context
 from google.genai import types
 
@@ -176,3 +180,36 @@ class MediaPartPlugin(base_plugin.BasePlugin):
 
 
 media_parts = MediaPartPlugin()
+
+
+def stay_silent(tool_context: adk_tool_context.ToolContext) -> dict[str, str]:
+    """Stay silent this turn without emitting a message."""
+    tool_context.actions.skip_summarization = True
+    return {"status": "silent"}
+
+
+_SILENT_TOOL: Final = function_tool.FunctionTool(stay_silent)
+
+
+class SilentPlugin(base_plugin.BasePlugin):
+    """Provide a ``stay_silent`` tool so agents can skip a turn cleanly."""
+
+    def __init__(self, name: str = "silent") -> None:
+        """Initialize the silent-turn plugin."""
+        super().__init__(name=name)
+
+    @override
+    async def before_model_callback(
+        self,
+        *,
+        callback_context: adk_callback_context.CallbackContext,
+        llm_request: adk_llm_request.LlmRequest,
+    ) -> adk_llm_response.LlmResponse | None:
+        """Expose ``stay_silent`` on every model request."""
+        del callback_context
+        if _SILENT_TOOL.name not in llm_request.tools_dict:
+            llm_request.append_tools([_SILENT_TOOL])
+        return None
+
+
+silent = SilentPlugin()

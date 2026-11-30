@@ -25,6 +25,8 @@ services:
       - "plugins.context_filter"
       - "--extra_plugins"
       - "plugins.media_parts"
+      - "--extra_plugins"
+      - "plugins.silent"
       - "/app/agents"
     depends_on:
       mcp-server:
