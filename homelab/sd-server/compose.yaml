@@ -12,9 +12,9 @@ services:
     devices:
       - /dev/dri:/dev/dri
     volumes:
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/image-generations:/models:ro
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/upscalers:/upscalers:ro
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/loras:/loras:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/image-generations:/models:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/upscalers:/upscalers:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/loras:/loras:ro
     command: [
       "--model", "/models/${SELFHOST_IMAGE_GENERATIONS_MODEL:-image.gguf}",
       "--hires-upscalers-dir", "/upscalers",
@@ -35,8 +35,8 @@ services:
     environment:
       - SD_LLM_VISION=${SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL:+/models/${SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL}}
     volumes:
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/image-edits/${SELFHOST_IMAGE_EDITS_MODEL:-default}:/models:ro
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/loras:/loras:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/image-edits/${SELFHOST_IMAGE_EDITS_MODEL:-default}:/models:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/loras:/loras:ro
     command: [
       "--diffusion-model",
       "/models/${SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL:-diffusion.gguf}",

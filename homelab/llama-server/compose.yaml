@@ -14,7 +14,7 @@ services:
     environment:
       - LLAMA_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
     volumes:
-      - ${SELFHOST_RESPONSES_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models/responses}:/models:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/responses:/models:ro
     command: [
       "--cache-type-k", "q4_0",
       "--cache-type-v", "q4_0",
@@ -40,7 +40,7 @@ services:
     environment:
       - LLAMA_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
     volumes:
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/embeddings:/models:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/embeddings:/models:ro
     command: [
       "--host", "0.0.0.0",
       "--models-dir", "/models",
@@ -63,7 +63,7 @@ services:
     environment:
       - LLAMA_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
     volumes:
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/speech:/models:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/speech:/models:ro
     command: [
       "--ctx-size", "4096",
       "--host", "0.0.0.0",

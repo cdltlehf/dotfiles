@@ -32,7 +32,7 @@ Chosen option: "Name every capability after its OpenAI endpoint," because `respo
 * Each capability uses the same kebab-case identifier for its Compose profile and its flat directory under `${XDG_DATA_HOME:-$HOME/.local/share}/models/<capability>/`.
 * Environment variables that configure a capability's model convert that identifier to `UPPER_SNAKE_CASE`: `SELFHOST_<CAPABILITY>_MODEL` (for example, `SELFHOST_TRANSCRIPTIONS_MODEL`, `SELFHOST_IMAGE_GENERATIONS_MODEL`, and `SELFHOST_IMAGE_EDITS_MODEL`), extending [ADR 0009](0009-name-selfhost-environment-variables-by-direction.md).
   `llama-server`-backed capabilities (`responses`, `speech`) hold model IDs without `.gguf`, single-file backends (`transcriptions`, `image-generations`) hold filenames with extensions, and multi-file capabilities (`image-edits`) hold a subdirectory name under `models/<capability>/<model>/` whose companion weights are resolved inside that directory.
-* Optional `SELFHOST_<CAPABILITY>_DIR` overrides follow the same naming pattern and are added per service as needed (currently `SELFHOST_RESPONSES_DIR`).
+* An optional shared `SELFHOST_MODELS_DIR` overrides the models root directory across all capabilities (defaulting to `${XDG_DATA_HOME:-$HOME/.local/share}/models`).
 * Container-internal feature flags and service names keep their own names (`MCP_ENABLE_IMAGE`, `MCP_ENABLE_AUDIO`, `MCP_ENABLE_SPEECH`, `whisper-server`, `sd-server`).
 
 ### Consequences

@@ -21,26 +21,26 @@ upgrade: ## Upgrade locked dependencies of every container
 
 COMPOSE ?= $(shell command -v podman >/dev/null 2>&1 && echo "podman compose" || echo "docker compose")
 
-ifeq ($(strip $(SELFHOST_RESPONSES_DIR)),)
-  SELFHOST_RESPONSES_DIR := $(XDG_DATA_HOME)/models/responses
+ifeq ($(strip $(SELFHOST_MODELS_DIR)),)
+  SELFHOST_MODELS_DIR := $(XDG_DATA_HOME)/models
 endif
 
-responses_files  := $(wildcard $(SELFHOST_RESPONSES_DIR)/*)
-embeddings_files := $(wildcard $(XDG_DATA_HOME)/models/embeddings/*)
-speech_files     := $(wildcard $(XDG_DATA_HOME)/models/speech/*)
-transcriptions_file    := $(notdir $(firstword $(wildcard $(XDG_DATA_HOME)/models/transcriptions/*.bin)))
-image_generations_file := $(notdir $(firstword $(wildcard $(XDG_DATA_HOME)/models/image-generations/*.gguf)))
-image_edits_dir        := $(notdir $(patsubst %/,%,$(firstword $(wildcard $(XDG_DATA_HOME)/models/image-edits/*/))))
+responses_files  := $(wildcard $(SELFHOST_MODELS_DIR)/responses/*)
+embeddings_files := $(wildcard $(SELFHOST_MODELS_DIR)/embeddings/*)
+speech_files     := $(wildcard $(SELFHOST_MODELS_DIR)/speech/*)
+transcriptions_file    := $(notdir $(firstword $(wildcard $(SELFHOST_MODELS_DIR)/transcriptions/*.bin)))
+image_generations_file := $(notdir $(firstword $(wildcard $(SELFHOST_MODELS_DIR)/image-generations/*.gguf)))
+image_edits_dir        := $(notdir $(patsubst %/,%,$(firstword $(wildcard $(SELFHOST_MODELS_DIR)/image-edits/*/))))
 
 detected_profiles :=
-compose_env :=
+compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)"
 
 ifneq ($(strip $(responses_files)),)
   detected_profiles += responses mcp a2a
   ifeq ($(strip $(SELFHOST_RESPONSES_MODEL)),)
     SELFHOST_RESPONSES_MODEL := $(patsubst %.gguf,%,$(notdir $(firstword $(responses_files))))
   endif
-  compose_env += SELFHOST_RESPONSES_DIR="$(SELFHOST_RESPONSES_DIR)" SELFHOST_RESPONSES_MODEL="$(SELFHOST_RESPONSES_MODEL)"
+  compose_env += SELFHOST_RESPONSES_MODEL="$(SELFHOST_RESPONSES_MODEL)"
 endif
 
 ifneq ($(strip $(embeddings_files)),)
@@ -76,7 +76,7 @@ ifneq ($(image_edits_dir),)
   ifeq ($(strip $(SELFHOST_IMAGE_EDITS_MODEL)),)
     SELFHOST_IMAGE_EDITS_MODEL := $(image_edits_dir)
   endif
-  image_edits_root := $(XDG_DATA_HOME)/models/image-edits/$(SELFHOST_IMAGE_EDITS_MODEL)
+  image_edits_root := $(SELFHOST_MODELS_DIR)/image-edits/$(SELFHOST_IMAGE_EDITS_MODEL)
   ifeq ($(strip $(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL)),)
     SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/diffusion/*.gguf)))
   endif
@@ -106,8 +106,21 @@ ifeq ($(strip $(COMPOSE_PROFILES)),)
 endif
 export COMPOSE_PROFILES
 
+active_profiles := $(subst $(comma),$(space),$(COMPOSE_PROFILES))
+required_dirs :=
+ifneq ($(filter mcp,$(active_profiles)),)
+  required_dirs += $(XDG_DATA_HOME)/mcp-server/images $(XDG_DATA_HOME)/mcp-server/audio
+endif
+ifneq ($(filter image-generations sd,$(active_profiles)),)
+  required_dirs += $(SELFHOST_MODELS_DIR)/upscalers $(SELFHOST_MODELS_DIR)/loras
+endif
+ifneq ($(filter image-edits,$(active_profiles)),)
+  required_dirs += $(SELFHOST_MODELS_DIR)/loras
+endif
+
 .PHONY: up
 up: ## Start services (COMPOSE_PROFILES=...)
+	@for d in $(sort $(required_dirs)); do mkdir -p "$$d"; done
 	@$(compose_env) $(COMPOSE) up -d
 
 .PHONY: down

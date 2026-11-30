@@ -12,7 +12,7 @@ services:
     devices:
       - /dev/dri:/dev/dri
     volumes:
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/transcriptions:/models:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/transcriptions:/models:ro
     command: [
       "--model", "/models/${SELFHOST_TRANSCRIPTIONS_MODEL:-audio.bin}",
       "--convert",
@@ -30,7 +30,7 @@ services:
     devices:
       - /dev/dri:/dev/dri
     volumes:
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/models/transcriptions:/models:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/transcriptions:/models:ro
     command: [
       "--model", "/models/${SELFHOST_TRANSCRIPTIONS_MODEL:-audio.bin}",
       "--translate",
