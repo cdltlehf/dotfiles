@@ -21,7 +21,7 @@ upgrade: ## Upgrade locked dependencies of every container
 
 COMPOSE ?= $(shell command -v podman >/dev/null 2>&1 && echo "podman compose" || echo "docker compose")
 
-ifeq ($(strip $(SELFHOST_MODELS_DIR)),)
+ifeq ($(SELFHOST_MODELS_DIR),)
   SELFHOST_MODELS_DIR := $(XDG_DATA_HOME)/models
 endif
 
@@ -35,21 +35,21 @@ image_edits_dir        := $(notdir $(patsubst %/,%,$(firstword $(wildcard $(SELF
 detected_profiles :=
 compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)"
 
-ifneq ($(strip $(responses_files)),)
+ifneq ($(responses_files),)
   detected_profiles += responses mcp a2a
-  ifeq ($(strip $(SELFHOST_RESPONSES_MODEL)),)
+  ifeq ($(SELFHOST_RESPONSES_MODEL),)
     SELFHOST_RESPONSES_MODEL := $(patsubst %.gguf,%,$(notdir $(firstword $(responses_files))))
   endif
   compose_env += SELFHOST_RESPONSES_MODEL="$(SELFHOST_RESPONSES_MODEL)"
 endif
 
-ifneq ($(strip $(embeddings_files)),)
+ifneq ($(embeddings_files),)
   detected_profiles += embeddings
 endif
 
-ifneq ($(strip $(speech_files)),)
+ifneq ($(speech_files),)
   detected_profiles += speech
-  ifeq ($(strip $(SELFHOST_SPEECH_MODEL)),)
+  ifeq ($(SELFHOST_SPEECH_MODEL),)
     SELFHOST_SPEECH_MODEL := $(patsubst %.gguf,%,$(notdir $(firstword $(speech_files))))
   endif
   compose_env += SELFHOST_SPEECH_MODEL="$(SELFHOST_SPEECH_MODEL)"
@@ -57,7 +57,7 @@ endif
 
 ifneq ($(transcriptions_file),)
   detected_profiles += transcriptions
-  ifeq ($(strip $(SELFHOST_TRANSCRIPTIONS_MODEL)),)
+  ifeq ($(SELFHOST_TRANSCRIPTIONS_MODEL),)
     SELFHOST_TRANSCRIPTIONS_MODEL := $(transcriptions_file)
   endif
   compose_env += SELFHOST_TRANSCRIPTIONS_MODEL="$(SELFHOST_TRANSCRIPTIONS_MODEL)"
@@ -65,7 +65,7 @@ endif
 
 ifneq ($(image_generations_file),)
   detected_profiles += image-generations
-  ifeq ($(strip $(SELFHOST_IMAGE_GENERATIONS_MODEL)),)
+  ifeq ($(SELFHOST_IMAGE_GENERATIONS_MODEL),)
     SELFHOST_IMAGE_GENERATIONS_MODEL := $(image_generations_file)
   endif
   compose_env += SELFHOST_IMAGE_GENERATIONS_MODEL="$(SELFHOST_IMAGE_GENERATIONS_MODEL)"
@@ -73,20 +73,20 @@ endif
 
 ifneq ($(image_edits_dir),)
   detected_profiles += image-edits
-  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_MODEL)),)
+  ifeq ($(SELFHOST_IMAGE_EDITS_MODEL),)
     SELFHOST_IMAGE_EDITS_MODEL := $(image_edits_dir)
   endif
   image_edits_root := $(SELFHOST_MODELS_DIR)/image-edits/$(SELFHOST_IMAGE_EDITS_MODEL)
-  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL)),)
+  ifeq ($(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL),)
     SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/diffusion/*.gguf)))
   endif
-  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_LLM_MODEL)),)
+  ifeq ($(SELFHOST_IMAGE_EDITS_LLM_MODEL),)
     SELFHOST_IMAGE_EDITS_LLM_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(filter-out $(image_edits_root)/llm/mmproj%,$(wildcard $(image_edits_root)/llm/*.gguf))))
   endif
-  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL)),)
+  ifeq ($(SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL),)
     SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/llm/mmproj*.gguf)))
   endif
-  ifeq ($(strip $(SELFHOST_IMAGE_EDITS_VAE_MODEL)),)
+  ifeq ($(SELFHOST_IMAGE_EDITS_VAE_MODEL),)
     SELFHOST_IMAGE_EDITS_VAE_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/vae/*.safetensors $(image_edits_root)/*.safetensors)))
   endif
   compose_env += SELFHOST_IMAGE_EDITS_MODEL="$(SELFHOST_IMAGE_EDITS_MODEL)"
@@ -101,8 +101,8 @@ endif
 comma := ,
 empty :=
 space := $(empty) $(empty)
-ifeq ($(strip $(COMPOSE_PROFILES)),)
-  COMPOSE_PROFILES := $(subst $(space),$(comma),$(strip $(detected_profiles)))
+ifeq ($(COMPOSE_PROFILES),)
+  COMPOSE_PROFILES := $(subst $(space),$(comma),$(detected_profiles))
 endif
 export COMPOSE_PROFILES
 
