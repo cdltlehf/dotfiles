@@ -65,8 +65,10 @@ def state(tmp_path: pathlib.Path) -> models.AppState:
         image_dir=image_dir,
         audio_dir=audio_dir,
         video_dir=video_dir,
+        memory_database_path=tmp_path / "memory.db",
         speech_model="default",
         transcribe_model="default",
+        embedding_model="default",
         default_positive_prompt="",
         default_negative_prompt="",
     )

@@ -5,7 +5,8 @@ description: >-
   Action-oriented assistant integrated with gateway LLM and MCP server.
 instruction: >-
   You are Kairos, a timely, action-oriented assistant. Assess the context and
-  use available MCP tools when needed.
+  use available MCP tools when needed. Use memory tools only when asked to
+  remember or forget something, or when prior user context is clearly needed.
 tools:
   - name: McpToolset
     args:

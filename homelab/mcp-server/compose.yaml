@@ -12,10 +12,13 @@ services:
       - IMAGE_DIR=/data/images
       - AUDIO_DIR=/data/audio
       - VIDEO_DIR=/data/videos
+      - MEMORY_DATABASE_PATH=/data/memory/${SELFHOST_MCP_MEMORY_DATABASE:-memory.db}
       - SPEECH_MODEL=${SELFHOST_SPEECH_MODEL:-}
+      - EMBEDDING_MODEL=${SELFHOST_EMBEDDINGS_MODEL:-}
       - MCP_ENABLE_IMAGE=${SELFHOST_IMAGE_GENERATIONS_MODEL:+1}
       - MCP_ENABLE_AUDIO=${SELFHOST_TRANSCRIPTIONS_MODEL:+1}
       - MCP_ENABLE_SPEECH=${SELFHOST_SPEECH_MODEL:+1}
+      - MCP_ENABLE_MEMORY=${SELFHOST_EMBEDDINGS_MODEL:+1}
       - IMAGE_BASE_URL=http://gateway:8000/v1
       - SEARXNG_BASE_URL=http://searxng:8080
       - OPENAI_BASE_URL=http://gateway:8000/v1
@@ -26,7 +29,11 @@ services:
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/images:/data/images:rw
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/audio:/data/audio:rw
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/videos:/data/videos:rw
+      - ${SELFHOST_MCP_MEMORY_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/memory}:/data/memory:rw
     depends_on:
+      llama-embedding-server:
+        condition: service_started
+        required: false
       sd-server:
         condition: service_started
         required: false

@@ -177,6 +177,31 @@ class SearchResultItem(pydantic.BaseModel):
     engine: str | None = None
 
 
+class MemoryItem(pydantic.BaseModel):
+    """Represents a stored or recalled long-term memory entry."""
+
+    memory_id: str
+    content: str
+    scope: str
+    tags: list[str]
+    created_at: str
+    expires_at: str | None = None
+    score: float | None = None
+
+
+class MemoryRecallResult(pydantic.BaseModel):
+    """Represents the result of a long-term memory search."""
+
+    memories: list[MemoryItem]
+
+
+class MemoryForgetResult(pydantic.BaseModel):
+    """Represents the result of deleting a long-term memory entry."""
+
+    memory_id: str
+    deleted: bool
+
+
 @dataclasses.dataclass
 class AppState:
     """Holds app-scoped clients, configuration, and active jobs."""
@@ -190,10 +215,15 @@ class AppState:
     image_dir: pathlib.Path
     audio_dir: pathlib.Path
     video_dir: pathlib.Path
+    memory_database_path: pathlib.Path
     speech_model: str
     transcribe_model: str
+    embedding_model: str
     default_positive_prompt: str
     default_negative_prompt: str
+    memory_lock: asyncio.Lock = dataclasses.field(
+        default_factory=asyncio.Lock,
+    )
     jobs: dict[str, MediaJob] = dataclasses.field(
         default_factory=dict[str, MediaJob],
     )

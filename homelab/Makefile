@@ -40,18 +40,21 @@ export COMPOSE_PROFILES
 profiles := $(patsubst *,$(capabilities),$(subst $(comma),$(space),$(COMPOSE_PROFILES)))
 
 SELFHOST_RESPONSES_MODEL := $(or $(SELFHOST_RESPONSES_MODEL),$(patsubst %.gguf,%,$(notdir $(call first_model,responses))))
+SELFHOST_EMBEDDINGS_MODEL := $(or $(SELFHOST_EMBEDDINGS_MODEL),$(patsubst %.gguf,%,$(notdir $(call first_model,embeddings))))
 SELFHOST_SPEECH_MODEL := $(or $(SELFHOST_SPEECH_MODEL),$(patsubst %.gguf,%,$(notdir $(call first_model,speech))))
 SELFHOST_TRANSCRIPTIONS_MODEL := $(or $(SELFHOST_TRANSCRIPTIONS_MODEL),$(notdir $(call first_model,transcriptions)))
 SELFHOST_IMAGE_GENERATIONS_MODEL := $(or $(SELFHOST_IMAGE_GENERATIONS_MODEL),$(notdir $(call first_model,image-generations)))
 
 responses_vars := SELFHOST_RESPONSES_MODEL
+embeddings_vars := SELFHOST_EMBEDDINGS_MODEL
 speech_vars := SELFHOST_SPEECH_MODEL
 transcriptions_vars := SELFHOST_TRANSCRIPTIONS_MODEL
 image-generations_vars := SELFHOST_IMAGE_GENERATIONS_MODEL
 image-generations_dirs := $(SELFHOST_MODELS_DIR)/upscalers $(SELFHOST_MODELS_DIR)/loras
 
 compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)" $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
-required_dirs := $(XDG_DATA_HOME)/mcp-server/images $(XDG_DATA_HOME)/mcp-server/audio $(XDG_DATA_HOME)/mcp-server/videos $(foreach p,$(profiles),$($(p)_dirs))
+mcp_data_dirs := $(addprefix $(XDG_DATA_HOME)/mcp-server/,images audio videos memory)
+required_dirs := $(mcp_data_dirs) $(foreach p,$(profiles),$($(p)_dirs))
 
 .PHONY: up
 up: ## Start services (COMPOSE_PROFILES=...)

@@ -1,15 +1,41 @@
 # shellcheck shell=sh
 
+unset \
+  SELFHOST_MODELS_DIR \
+  SELFHOST_RESPONSES_MODEL \
+  SELFHOST_EMBEDDINGS_MODEL \
+  SELFHOST_TRANSCRIPTIONS_MODEL \
+  SELFHOST_SPEECH_MODEL \
+  SELFHOST_IMAGE_GENERATIONS_MODEL \
+  SELFHOST_MODELS_FILE \
+  SELFHOST_MCP_PUBLIC_URL \
+  SELFHOST_MCP_ALLOWED_HOSTS \
+  SELFHOST_MCP_MEMORY_DIR \
+  SELFHOST_MCP_MEMORY_DATABASE \
+  SELFHOST_MCP_IMAGE_POSITIVE_PROMPT \
+  SELFHOST_MCP_IMAGE_NEGATIVE_PROMPT \
+  SELFHOST_A2A_PUBLIC_URL \
+  SELFHOST_A2A_LLM_API_KEY \
+  SELFHOST_A2A_LLM_MODEL \
+  SELFHOST_A2A_LLM_BASE_URL \
+  SELFHOST_A2A_HISTORY_TOKEN_LIMIT
+
+# ==============================================================================
+# Private (credentials & personal settings)
+# ==============================================================================
+
+export SELFHOST_API_KEY="your-secret-api-key"
+# export SELFHOST_MCP_MEMORY_DIR="$HOME/Private/mcp-server/memory"
+# export SELFHOST_MCP_MEMORY_DATABASE="private.db"
+
 # ==============================================================================
 # Providers (homelab/*/compose.yaml)
 # ==============================================================================
 
-# Shared
-export SELFHOST_API_KEY="your-secret-api-key"
-
 # Model overrides (default: first entry in ${SELFHOST_MODELS_DIR:-$XDG_DATA_HOME/models}/*)
 # export SELFHOST_MODELS_DIR=""  # default: $XDG_DATA_HOME/models
 # export SELFHOST_RESPONSES_MODEL=""
+# export SELFHOST_EMBEDDINGS_MODEL=""
 # export SELFHOST_TRANSCRIPTIONS_MODEL=""
 # export SELFHOST_SPEECH_MODEL=""
 # export SELFHOST_IMAGE_GENERATIONS_MODEL=""
@@ -18,6 +44,8 @@ export SELFHOST_API_KEY="your-secret-api-key"
 # mcp-server (homelab/mcp-server/compose.yaml)
 # export SELFHOST_MCP_PUBLIC_URL=""  # default: each request's host
 # export SELFHOST_MCP_ALLOWED_HOSTS=""
+# export SELFHOST_MCP_MEMORY_DIR=""  # default: $XDG_DATA_HOME/mcp-server/memory
+# export SELFHOST_MCP_MEMORY_DATABASE="memory.db"
 # export SELFHOST_MCP_IMAGE_POSITIVE_PROMPT=""
 # export SELFHOST_MCP_IMAGE_NEGATIVE_PROMPT=""
 
