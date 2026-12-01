@@ -12,7 +12,7 @@ services:
       - IMAGE_DIR=/data/images
       - AUDIO_DIR=/data/audio
       - VIDEO_DIR=/data/videos
-      - MEMORY_DATABASE_PATH=/data/memory/${SELFHOST_MCP_MEMORY_DATABASE:-memory.db}
+      - MEMORY_DATABASE_PATH=/data/memory/memory.db
       - SPEECH_MODEL=${SELFHOST_SPEECH_MODEL:-}
       - EMBEDDING_MODEL=${SELFHOST_EMBEDDINGS_MODEL:-}
       - MCP_ENABLE_IMAGE=${SELFHOST_IMAGE_GENERATIONS_MODEL:+1}
