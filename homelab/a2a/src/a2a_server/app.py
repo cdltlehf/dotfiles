@@ -2,12 +2,15 @@
 """Serves every agent in a directory over A2A JSON-RPC."""
 
 import argparse
+import collections
 from collections.abc import Sequence
 import logging
 import os
 import pathlib
+from typing import override
 
 from a2a import types as a2a_types
+from a2a.server import context as server_context
 from a2a.server import request_handlers
 from a2a.server import routes
 from a2a.server import tasks
@@ -21,6 +24,57 @@ from a2a_server import agent
 from a2a_server import history
 
 _PUBLIC_URL_PLACEHOLDER = "${PUBLIC_URL}"
+_DEFAULT_MAX_TASKS = 256
+_TERMINAL_TASK_STATES = frozenset({
+    a2a_types.TaskState.TASK_STATE_COMPLETED,
+    a2a_types.TaskState.TASK_STATE_FAILED,
+    a2a_types.TaskState.TASK_STATE_CANCELED,
+    a2a_types.TaskState.TASK_STATE_REJECTED,
+})
+
+
+class BoundedTaskStore(tasks.InMemoryTaskStore):
+    """In-memory task store that evicts oldest terminal tasks past a cap."""
+
+    def __init__(self, max_tasks: int = _DEFAULT_MAX_TASKS) -> None:
+        """Initialize the task store capped at ``max_tasks``."""
+        super().__init__()
+        self._max_tasks = max_tasks
+        self._states: collections.OrderedDict[str, a2a_types.TaskState] = (
+            collections.OrderedDict()
+        )
+
+    @override
+    async def save(
+        self,
+        task: a2a_types.Task,
+        context: server_context.ServerCallContext,
+    ) -> None:
+        await super().save(task, context)
+        self._states[task.id] = task.status.state
+        self._states.move_to_end(task.id)
+        while len(self._states) > self._max_tasks:
+            evict_id = next(
+                (
+                    tid
+                    for tid, state in self._states.items()
+                    if state in _TERMINAL_TASK_STATES
+                ),
+                None,
+            )
+            if evict_id is None:
+                break
+            del self._states[evict_id]
+            await super().delete(evict_id, context)
+
+    @override
+    async def delete(
+        self,
+        task_id: str,
+        context: server_context.ServerCallContext,
+    ) -> None:
+        self._states.pop(task_id, None)
+        await super().delete(task_id, context)
 
 
 def create_app(
@@ -55,7 +109,7 @@ def create_app(
         )
         handler = request_handlers.DefaultRequestHandler(
             agent_executor=agent.Agent(config, settings, history_store),
-            task_store=tasks.InMemoryTaskStore(),
+            task_store=BoundedTaskStore(),
             agent_card=card,
         )
         path = f"/a2a/{agent_dir.name}"

@@ -35,7 +35,10 @@ _IMAGE_PROMPT_FIELD = pydantic.Field(
     ),
 )
 _EDIT_PROMPT_FIELD = pydantic.Field(
-    description="What to change and what to preserve.",
+    description=(
+        "Visual description of the target edited image, including subject, "
+        "changes, and style."
+    ),
 )
 _IMAGE_SOURCE_FIELD = pydantic.Field(
     description="Source image HTTP/HTTPS URL or image job ID.",
@@ -242,8 +245,6 @@ def _build_generation_tools(
 
 
 def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
-    _, default_negative_prompt = deps.default_prompts
-
     def start_image_edit(
         prompt: Annotated[str, _EDIT_PROMPT_FIELD],
         source: Annotated[str, _IMAGE_SOURCE_FIELD],
@@ -256,7 +257,7 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         formatted = _format_prompt(
             prompt,
-            ("", default_negative_prompt),
+            deps.default_prompts,
             opts,
             strength=strength,
         )

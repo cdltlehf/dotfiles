@@ -760,3 +760,33 @@ def test_persists_history_across_restarts(tmp_path: pathlib.Path) -> None:
         "user",
     ]
     assert llm.requests[-1][2]["content"] == "Nice to meet you."
+
+
+def test_bounded_task_store_evicts_oldest_terminal_tasks() -> None:
+    store = app.BoundedTaskStore(max_tasks=2)
+    ctx = server_context.ServerCallContext()
+
+    async def run() -> tuple[object, object, object]:
+        for tid, state in (
+            ("t1", a2a_types.TaskState.TASK_STATE_COMPLETED),
+            ("t2", a2a_types.TaskState.TASK_STATE_WORKING),
+            ("t3", a2a_types.TaskState.TASK_STATE_COMPLETED),
+        ):
+            await store.save(
+                a2a_types.Task(
+                    id=tid,
+                    context_id="c",
+                    status=a2a_types.TaskStatus(state=state),
+                ),
+                ctx,
+            )
+        return (
+            await store.get("t1", ctx),
+            await store.get("t2", ctx),
+            await store.get("t3", ctx),
+        )
+
+    t1, t2, t3 = asyncio.run(run())
+    assert t1 is None
+    assert t2 is not None
+    assert t3 is not None
