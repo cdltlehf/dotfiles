@@ -1,13 +1,21 @@
-FROM docker.io/library/python:3.12-slim
+# Reference: https://docs.astral.sh/uv/guides/integration/docker/
 
-RUN pip install --no-cache-dir "google-adk[a2a,mcp]" litellm && \
-    adk telemetry disable
+FROM docker.io/library/python:alpine AS builder
+
+RUN pip install --no-cache-dir uv
+
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+COPY src/ ./src/
+RUN UV_PYTHON_DOWNLOADS=never uv sync --locked --no-dev --no-editable
+
+FROM docker.io/library/python:alpine
+
+COPY --from=builder /app/.venv /app/.venv
+ENV PATH="/app/.venv/bin:${PATH}"
 
 WORKDIR /app
 
-COPY --chmod=0755 entrypoint.sh /app/entrypoint.sh
-COPY plugins.py /usr/local/lib/python3.12/site-packages/plugins.py
-
 EXPOSE 8000
-ENTRYPOINT ["/app/entrypoint.sh"]
+ENTRYPOINT ["a2a-server", "--host", "0.0.0.0"]
 CMD ["/app/agents"]
