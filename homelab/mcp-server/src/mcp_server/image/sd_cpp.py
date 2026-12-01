@@ -52,7 +52,7 @@ class HiresRequest:
     seed: int | None = None
 
 
-def with_extra_args(
+def inject_extra_args(
     prompt: str,
     *,
     negative_prompt: str = "",
@@ -74,7 +74,7 @@ def with_extra_args(
     )
 
 
-def _sdapi_base_url(openai_base_url: str) -> str:
+def _build_sdapi_base_url(openai_base_url: str) -> str:
     return openai_base_url.rstrip("/").removesuffix("/v1")
 
 
@@ -82,12 +82,7 @@ def _snap_dim(value: int, scale: float) -> int:
     return max(round(value / scale / 8) * 8, 8)
 
 
-async def generate_hires(
-    image_client: openai.AsyncClient,
-    http_client: httpx.AsyncClient,
-    spec: HiresRequest,
-) -> bytes:
-    """Generate an image via sd-server's /sdapi/v1/txt2img hires fix."""
+def _build_hires_payload(spec: HiresRequest) -> dict[str, pydantic.JsonValue]:
     scale = spec.hires.scale
     width = _snap_dim(spec.width, scale) if scale is not None else spec.width
     height = _snap_dim(spec.height, scale) if scale is not None else spec.height
@@ -97,24 +92,31 @@ async def generate_hires(
         "height": height,
         "enable_hr": True,
     }
-    if scale is not None:
-        payload["hr_scale"] = scale
-    if spec.hires.hr_steps is not None:
-        payload["hr_steps"] = spec.hires.hr_steps
-    if spec.hires.denoising_strength is not None:
-        payload["denoising_strength"] = spec.hires.denoising_strength
-    if spec.hires.upscaler is not None:
-        payload["hr_upscaler"] = spec.hires.upscaler
-    if spec.negative_prompt:
-        payload["negative_prompt"] = spec.negative_prompt
-    if spec.seed is not None:
-        payload["seed"] = spec.seed
+    optional_fields: tuple[tuple[str, pydantic.JsonValue | None], ...] = (
+        ("hr_scale", scale),
+        ("hr_steps", spec.hires.hr_steps),
+        ("denoising_strength", spec.hires.denoising_strength),
+        ("hr_upscaler", spec.hires.upscaler),
+        ("negative_prompt", spec.negative_prompt or None),
+        ("seed", spec.seed),
+    )
+    payload.update({
+        key: value for key, value in optional_fields if value is not None
+    })
+    return payload
 
-    base_url = _sdapi_base_url(str(image_client.base_url))
+
+async def generate_hires(
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+    spec: HiresRequest,
+) -> bytes:
+    """Generate an image via sd-server's /sdapi/v1/txt2img hires fix."""
+    base_url = _build_sdapi_base_url(str(image_client.base_url))
     response = await http_client.post(
         f"{base_url}/sdapi/v1/txt2img",
         headers={"Authorization": f"Bearer {image_client.api_key}"},
-        json=payload,
+        json=_build_hires_payload(spec),
     )
     if response.status_code in {404, 405}:
         raise ValueError("Backend does not support sdapi hires generation.")

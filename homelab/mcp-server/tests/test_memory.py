@@ -8,7 +8,9 @@ import sqlite3
 import types
 
 from mcp.server import mcpserver
+import pytest
 
+from mcp_server import app
 from mcp_server import memory
 
 
@@ -41,7 +43,6 @@ class _FakeEmbeddings:
 def _make_server(
     tmp_path: pathlib.Path,
     *,
-    enable_memory: bool = True,
     embeddings: dict[str, list[float]] | None = None,
 ) -> tuple[mcpserver.MCPServer[object], pathlib.Path]:
     fake_openai = types.SimpleNamespace(
@@ -49,13 +50,12 @@ def _make_server(
     )
     server = mcpserver.MCPServer("test-memory")
     database_path = tmp_path / "memory.db"
-    memory.register(
-        server,
+    for tool in memory.build_tools(
         fake_openai,
         database_path=database_path,
         embedding_model="embeddinggemma-2-UD-Q4_K_XL",
-        enable_memory=enable_memory,
-    )
+    ):
+        server.add_tool(tool)
     return server, database_path
 
 
@@ -206,11 +206,17 @@ def test_expired_memories_are_excluded(tmp_path: pathlib.Path) -> None:
     asyncio.run(scenario())
 
 
-def test_disabled_memory_registers_no_tools(tmp_path: pathlib.Path) -> None:
-    server, _ = _make_server(tmp_path, enable_memory=False)
+def test_disabled_memory_registers_no_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GATEWAY_BASE_URL", "http://llm.invalid/v1")
+    monkeypatch.setenv("GATEWAY_API_KEY", "test")
+    monkeypatch.setenv("MCP_ENABLE_MEMORY", "0")
+    server = app.create_mcp()
 
     async def scenario() -> None:
         tools = await server.list_tools()
-        assert {tool.name for tool in tools} == set()
+        names = {tool.name for tool in tools}
+        assert {"remember", "recall", "forget"}.isdisjoint(names)
 
     asyncio.run(scenario())

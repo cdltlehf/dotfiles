@@ -9,9 +9,7 @@ services:
     environment:
       - ALLOWED_HOSTS=localhost,gateway,mcp-server,${SELFHOST_MCP_ALLOWED_HOSTS:-}
       - PUBLIC_URL=${SELFHOST_MCP_PUBLIC_URL:-}
-      - IMAGE_DIR=/data/images
-      - AUDIO_DIR=/data/audio
-      - VIDEO_DIR=/data/videos
+      - MEDIA_DIR=/data
       - MEMORY_DATABASE_PATH=/data/memory/memory.db
       - SPEECH_MODEL=${SELFHOST_SPEECH_MODEL:-}
       - EMBEDDING_MODEL=${SELFHOST_EMBEDDINGS_MODEL:-}
@@ -19,10 +17,9 @@ services:
       - MCP_ENABLE_AUDIO=${SELFHOST_TRANSCRIPTIONS_MODEL:+1}
       - MCP_ENABLE_SPEECH=${SELFHOST_SPEECH_MODEL:+1}
       - MCP_ENABLE_MEMORY=${SELFHOST_EMBEDDINGS_MODEL:+1}
-      - IMAGE_BASE_URL=http://gateway:8000/v1
-      - SEARXNG_BASE_URL=http://searxng:8080
-      - OPENAI_BASE_URL=http://gateway:8000/v1
-      - OPENAI_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
+      - WEB_SEARCH_BASE_URL=http://searxng:8080
+      - GATEWAY_BASE_URL=http://gateway:8000/v1
+      - GATEWAY_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
       - IMAGE_DEFAULT_POSITIVE_PROMPT=${SELFHOST_MCP_IMAGE_POSITIVE_PROMPT:-}
       - IMAGE_DEFAULT_NEGATIVE_PROMPT=${SELFHOST_MCP_IMAGE_NEGATIVE_PROMPT:-}
     volumes:

@@ -11,7 +11,7 @@ import urllib.parse
 import httpx
 
 
-def request_headers(ctx: object) -> Mapping[str, str] | None:
+def get_request_headers(ctx: object) -> Mapping[str, str] | None:
     """Safely extract HTTP headers from an MCP context, if present."""
     if ctx is None:
         return None

@@ -9,10 +9,10 @@ import zoneinfo
 import bs4
 import httpx
 import markdownify
-from mcp.server import mcpserver
 import pydantic
 
 from mcp_server import net
+from mcp_server import tool
 
 _MAX_WEB_BYTES: Final[int] = 2 * 1024 * 1024
 
@@ -59,7 +59,7 @@ class SearchResultItem(pydantic.BaseModel):
     engine: str | None = None
 
 
-def _html_to_markdown(html: str) -> str:
+def _convert_html_to_markdown(html: str) -> str:
     soup = bs4.BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "noscript", "svg"]):
         tag.decompose()
@@ -67,15 +67,13 @@ def _html_to_markdown(html: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", rendered).strip()
 
 
-def register(
-    server: mcpserver.MCPServer[object],
+def build_tools(
     http_client: httpx.AsyncClient,
     *,
-    searxng_base_url: str,
-) -> None:
-    """Register time and web fetch tools on server."""
+    search_base_url: str,
+) -> tuple[tool.Tool, ...]:
+    """Build time and web fetch tools."""
 
-    @server.tool()
     def get_current_time(
         timezone: Annotated[str, _TIMEZONE_FIELD] = "UTC",
     ) -> CurrentTimeResult:
@@ -91,7 +89,6 @@ def register(
             weekday=now.strftime("%A"),
         )
 
-    @server.tool()
     async def fetch_web(
         url: Annotated[str, _URL_FIELD],
         max_length: Annotated[int, _MAX_LENGTH_FIELD] = 8000,
@@ -105,7 +102,7 @@ def register(
         )
         raw_text = raw_bytes.decode(encoding, errors="replace")
         content = (
-            _html_to_markdown(raw_text)
+            _convert_html_to_markdown(raw_text)
             if "html" in content_type or not content_type
             else raw_text
         )
@@ -121,7 +118,6 @@ def register(
             )
         return snippet
 
-    @server.tool()
     async def search_web(
         query: Annotated[str, _QUERY_FIELD],
         max_results: Annotated[int, _MAX_RESULTS_FIELD] = 5,
@@ -143,7 +139,7 @@ def register(
         if categories is not None:
             params["categories"] = categories
         response = await http_client.get(
-            f"{searxng_base_url}/search",
+            f"{search_base_url}/search",
             params=params,
         )
         response.raise_for_status()
@@ -157,3 +153,5 @@ def register(
             )
             for item in raw_results[:max_results]
         ]
+
+    return (get_current_time, fetch_web, search_web)

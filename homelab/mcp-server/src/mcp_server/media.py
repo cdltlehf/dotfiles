@@ -2,7 +2,8 @@
 """Shared media artifact storage, HTTP serving, and async job runner."""
 
 import asyncio
-from collections.abc import Awaitable, Sequence
+from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
+import concurrent.futures
 import contextlib
 import dataclasses
 import enum
@@ -20,6 +21,7 @@ from starlette import requests
 from starlette import responses
 
 from mcp_server import net
+from mcp_server import tool
 
 type MediaKind = Literal["images", "audio", "videos"]
 type AsyncMediaKind = Literal["images", "videos"]
@@ -34,6 +36,16 @@ class JobState(enum.StrEnum):
     FAILED = "failed"
 
 
+MEDIA_TYPES: Final[dict[MediaKind, tuple[str, str]]] = {
+    "images": ("png", "image/png"),
+    "audio": ("wav", "audio/wav"),
+    "videos": ("mp4", "video/mp4"),
+}
+
+MAX_JOBS: Final[int] = 8
+MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
+
+
 @dataclasses.dataclass
 class MediaJob:
     """Represents an asynchronous media generation or editing job."""
@@ -44,38 +56,35 @@ class MediaJob:
     event: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     error: str | None = None
 
+    async def run(
+        self,
+        work: Coroutine[object, object, None],
+        *,
+        handled_errors: tuple[type[Exception], ...],
+    ) -> None:
+        """Execute ``work`` and transition through the job lifecycle."""
+        self.status = JobState.PROCESSING
+        try:
+            await work
+            self.status = JobState.COMPLETED
+        except handled_errors as error:
+            self.status = JobState.FAILED
+            self.error = str(error)
+        finally:
+            if self.status != JobState.COMPLETED:
+                self.status = JobState.FAILED
+                if not self.error:
+                    self.error = "Job failed unexpectedly."
+            self.event.set()
 
-@dataclasses.dataclass
-class MediaStore:
-    """Manages media directories, public URLs, and async media jobs."""
-
-    allowed_hosts: frozenset[str]
-    public_url: str
-    dirs: dict[MediaKind, pathlib.Path]
-    jobs: dict[str, MediaJob] = dataclasses.field(
-        default_factory=dict[str, MediaJob],
-    )
-    running_tasks: set[asyncio.Task[None]] = dataclasses.field(
-        default_factory=set[asyncio.Task[None]],
-    )
-
-
-MAX_JOBS: Final[int] = 8
-_ARTIFACT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{32}$")
-MEDIA_TYPES: Final[dict[MediaKind, tuple[str, str]]] = {
-    "images": ("png", "image/png"),
-    "audio": ("wav", "audio/wav"),
-    "videos": ("mp4", "video/mp4"),
-}
-
-JOB_ID_FIELD = pydantic.Field(
-    description="Identifier of an async media job (for status checking).",
-)
-WAIT_SECONDS_FIELD = pydantic.Field(
-    ge=0.0,
-    le=30.0,
-    description="Maximum seconds to wait for job completion.",
-)
+    async def settle(self, wait_seconds: float) -> None:
+        """Wait up to ``wait_seconds`` for the job to finish."""
+        if wait_seconds > 0 and self.status in {
+            JobState.PENDING,
+            JobState.PROCESSING,
+        }:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.event.wait(), timeout=wait_seconds)
 
 
 class JobStatus(pydantic.BaseModel):
@@ -83,8 +92,131 @@ class JobStatus(pydantic.BaseModel):
 
     job_id: str
     status: JobState
-    media_url: str | None = None
+    url: str | None = None
     error: str | None = None
+
+
+class JobQueue:
+    """Owns async media jobs and runs them on the server event loop."""
+
+    def __init__(self) -> None:
+        """Create an empty queue that is not yet running."""
+        self._jobs: dict[str, MediaJob] = {}
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def get(self, job_id: str) -> MediaJob | None:
+        """Return the job with ``job_id``, if it is still tracked."""
+        return self._jobs.get(job_id)
+
+    @contextlib.asynccontextmanager
+    async def running(self) -> AsyncGenerator[None]:
+        """Bind the queue to the current loop and cancel jobs on exit."""
+        self._loop = asyncio.get_running_loop()
+        try:
+            yield
+        finally:
+            pending = tuple(self._tasks)
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            self._loop = None
+
+    def submit(
+        self,
+        job_id: str,
+        kind: AsyncMediaKind,
+        work: Coroutine[object, object, None],
+        *,
+        handled_errors: tuple[type[Exception], ...],
+    ) -> JobStatus:
+        """Track and start ``work`` on the queue's loop from any thread."""
+        loop = self._loop
+        if loop is None:
+            work.close()
+            raise RuntimeError("Job queue is not running.")
+        with contextlib.suppress(RuntimeError):
+            if asyncio.get_running_loop() is loop:
+                return self._enqueue(job_id, kind, work, handled_errors)
+        result: concurrent.futures.Future[JobStatus] = (
+            concurrent.futures.Future()
+        )
+
+        def enqueue() -> None:
+            try:
+                result.set_result(
+                    self._enqueue(job_id, kind, work, handled_errors),
+                )
+            except RuntimeError as error:
+                result.set_exception(error)
+
+        loop.call_soon_threadsafe(enqueue)
+        return result.result()
+
+    def _enqueue(
+        self,
+        job_id: str,
+        kind: AsyncMediaKind,
+        work: Coroutine[object, object, None],
+        handled_errors: tuple[type[Exception], ...],
+    ) -> JobStatus:
+        if len(self._jobs) >= MAX_JOBS:
+            self._evict_finished(work)
+        job = MediaJob(job_id=job_id, kind=kind)
+        self._jobs[job_id] = job
+        task = asyncio.create_task(
+            job.run(work, handled_errors=handled_errors),
+        )
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return JobStatus(job_id=job_id, status=job.status)
+
+    def _evict_finished(self, work: Coroutine[object, object, None]) -> None:
+        finished = {JobState.COMPLETED, JobState.FAILED}
+        evictable_id = next(
+            (
+                existing_id
+                for existing_id, existing_job in self._jobs.items()
+                if existing_job.status in finished
+            ),
+            None,
+        )
+        if evictable_id is None:
+            work.close()
+            raise RuntimeError("Server is busy.")
+        self._jobs.pop(evictable_id)
+
+
+@dataclasses.dataclass
+class MediaStore:
+    """Media directory, public URL, allowed hosts, and async media jobs."""
+
+    allowed_hosts: frozenset[str]
+    public_url: str
+    media_dir: pathlib.Path
+    jobs: JobQueue = dataclasses.field(default_factory=JobQueue)
+
+    def ensure_dirs(self) -> None:
+        """Create the per-kind media directories if they are missing."""
+        for kind in MEDIA_TYPES:
+            (self.media_dir / kind).mkdir(parents=True, exist_ok=True)
+
+
+_PROCESS_TIMEOUT: Final[float] = 600.0
+_ARTIFACT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{32}$")
+
+_JOB_ID_FIELD = pydantic.Field(
+    description="Identifier of an async media job (for status checking).",
+)
+_WAIT_SECONDS_FIELD = pydantic.Field(
+    ge=0.0,
+    le=30.0,
+    description="Maximum seconds to wait for job completion.",
+)
+
+type JobId = Annotated[str, _JOB_ID_FIELD]
+type WaitSeconds = Annotated[float, _WAIT_SECONDS_FIELD]
 
 
 class MediaResult(pydantic.BaseModel):
@@ -93,7 +225,7 @@ class MediaResult(pydantic.BaseModel):
     url: str
 
 
-def with_resource_link(
+def wrap_resource_link(
     result: pydantic.BaseModel,
     uri: str | None,
     mime_type: str,
@@ -116,7 +248,7 @@ def with_resource_link(
     )
 
 
-def media_url_for(
+def build_media_url(
     store: MediaStore,
     ctx: object,
     kind: MediaKind,
@@ -125,14 +257,14 @@ def media_url_for(
     """Build the public or request-scoped URL for a stored media artifact."""
     extension, _ = MEDIA_TYPES[kind]
     base_url = net.resolve_base_url(
-        net.request_headers(ctx),
+        net.get_request_headers(ctx),
         store.allowed_hosts,
         store.public_url,
     )
     return f"{base_url}/media/{kind}/{artifact_id}.{extension}"
 
 
-def artifact_result(
+def build_artifact_result(
     store: MediaStore,
     ctx: object,
     kind: MediaKind,
@@ -140,11 +272,11 @@ def artifact_result(
 ) -> mcp_types.CallToolResult:
     """Build a CallToolResult with a MediaResult and resource link."""
     _, mime_type = MEDIA_TYPES[kind]
-    uri = media_url_for(store, ctx, kind, artifact_id)
-    return with_resource_link(MediaResult(url=uri), uri, mime_type)
+    uri = build_media_url(store, ctx, kind, artifact_id)
+    return wrap_resource_link(MediaResult(url=uri), uri, mime_type)
 
 
-def artifact_path(
+def resolve_artifact_path(
     store: MediaStore,
     kind: MediaKind,
     artifact_id: str,
@@ -153,17 +285,17 @@ def artifact_path(
     if not _ARTIFACT_ID_PATTERN.fullmatch(artifact_id):
         return None
     extension, _ = MEDIA_TYPES[kind]
-    return store.dirs[kind] / f"{artifact_id}.{extension}"
+    return store.media_dir / kind / f"{artifact_id}.{extension}"
 
 
-def new_artifact(
+def allocate_artifact(
     store: MediaStore,
     kind: MediaKind,
 ) -> tuple[str, pathlib.Path]:
     """Allocate a new hex artifact ID and its target filesystem path."""
     artifact_id = uuid.uuid4().hex
     extension, _ = MEDIA_TYPES[kind]
-    return artifact_id, store.dirs[kind] / f"{artifact_id}.{extension}"
+    return artifact_id, store.media_dir / kind / f"{artifact_id}.{extension}"
 
 
 def find_artifact(
@@ -173,45 +305,56 @@ def find_artifact(
 ) -> tuple[MediaKind, pathlib.Path] | None:
     """Locate an existing persisted artifact across the given media kinds."""
     for kind in kinds:
-        path = artifact_path(store, kind, artifact_id)
+        path = resolve_artifact_path(store, kind, artifact_id)
         if path is not None and path.is_file():
             return kind, path
+    return None
+
+
+def _parse_media_path(
+    path: str,
+    kinds: Sequence[MediaKind],
+) -> tuple[MediaKind, str] | None:
+    for kind in kinds:
+        extension, _ = MEDIA_TYPES[kind]
+        prefix = f"/media/{kind}/"
+        suffix = f".{extension}"
+        if path.startswith(prefix) and path.endswith(suffix):
+            return kind, path.removeprefix(prefix).removesuffix(suffix)
     return None
 
 
 def _local_media_path(
     store: MediaStore,
     source: str,
-    expected_kind: MediaKind,
-) -> pathlib.Path | None:
-    extension, _ = MEDIA_TYPES[expected_kind]
-    prefix = f"/media/{expected_kind}/"
-    suffix = f".{extension}"
-
-    artifact_id: str | None = None
-    if source.startswith(prefix) and source.endswith(suffix):
-        artifact_id = source.removeprefix(prefix).removesuffix(suffix)
-    elif not source.startswith(("http://", "https://")):
-        artifact_id = source
-    else:
+    kinds: Sequence[MediaKind],
+) -> tuple[MediaKind, pathlib.Path] | None:
+    if source.startswith(("http://", "https://")):
         parsed = urllib.parse.urlsplit(source)
-        hostname = (parsed.hostname or "").lower()
-        if (
-            hostname in store.allowed_hosts
-            and parsed.path.startswith(prefix)
-            and parsed.path.endswith(suffix)
-        ):
-            artifact_id = parsed.path.removeprefix(prefix).removesuffix(suffix)
+        if (parsed.hostname or "").lower() not in store.allowed_hosts:
+            return None
+        matched = _parse_media_path(parsed.path, kinds)
+        if matched is None:
+            return None
+        kind, artifact_id = matched
+        search_kinds: Sequence[MediaKind] = (kind,)
+    elif source.startswith("/media/"):
+        matched = _parse_media_path(source, kinds)
+        if matched is None:
+            raise ValueError(f"Media {source} not found.")
+        kind, artifact_id = matched
+        search_kinds = (kind,)
+    else:
+        artifact_id = source
+        search_kinds = kinds
 
-    if artifact_id is None:
-        return None
     source_job = store.jobs.get(artifact_id)
     if source_job is not None and source_job.status != JobState.COMPLETED:
         raise ValueError(f"Job {artifact_id} is not completed.")
-    path = artifact_path(store, expected_kind, artifact_id)
-    if path is None or not path.is_file():
+    found = find_artifact(store, artifact_id, search_kinds)
+    if found is None:
         raise ValueError(f"Media {artifact_id} not found.")
-    return path
+    return found
 
 
 async def fetch_media(
@@ -219,13 +362,17 @@ async def fetch_media(
     http_client: httpx.AsyncClient,
     source: str,
     *,
-    expected_kind: MediaKind,
+    expected_kind: MediaKind | None = None,
     max_bytes: int,
 ) -> tuple[bytes, str, str]:
     """Read local server media directly, or fetch external public URLs."""
-    extension, default_mime = MEDIA_TYPES[expected_kind]
-    local_path = _local_media_path(store, source, expected_kind)
-    if local_path is not None:
+    kinds: tuple[MediaKind, ...] = (
+        (expected_kind,) if expected_kind is not None else tuple(MEDIA_TYPES)
+    )
+    local = _local_media_path(store, source, kinds)
+    if local is not None:
+        kind, local_path = local
+        _, default_mime = MEDIA_TYPES[kind]
         size = await asyncio.to_thread(lambda: local_path.stat().st_size)
         if size > max_bytes:
             raise ValueError("Media file exceeds size limit.")
@@ -238,133 +385,36 @@ async def fetch_media(
         max_bytes=max_bytes,
     )
     url_path = urllib.parse.urlsplit(final_url).path
-    filename = pathlib.PurePosixPath(url_path).name or f"media.{extension}"
+    default_name = (
+        f"media.{MEDIA_TYPES[expected_kind][0]}"
+        if expected_kind is not None
+        else "media.bin"
+    )
+    filename = pathlib.PurePosixPath(url_path).name or default_name
     return data, filename, content_type
 
 
-async def fetch_any_media(
-    store: MediaStore,
-    http_client: httpx.AsyncClient,
-    source: str,
-    *,
-    max_bytes: int,
-) -> tuple[bytes, str]:
-    """Fetch an image, audio, or video from a local ID/URL or public URL."""
-    if not source.startswith(("http://", "https://")) and not source.startswith(
-        "/media/",
-    ):
-        found = find_artifact(store, source, ("images", "audio", "videos"))
-        if found is None:
-            raise ValueError(f"Media {source} not found.")
-        kind, _ = found
-        data, name, _ = await fetch_media(
-            store,
-            http_client,
-            source,
-            expected_kind=kind,
-            max_bytes=max_bytes,
-        )
-        return data, name
-
-    parsed_path = (
-        urllib.parse.urlsplit(source).path
-        if source.startswith(("http://", "https://"))
-        else source
+async def run_process(*args: str) -> bytes:
+    """Run an external media subprocess with a bounded timeout."""
+    proc = await asyncio.create_subprocess_exec(
+        *args,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
-    for kind in MEDIA_TYPES:
-        if parsed_path.startswith(f"/media/{kind}/"):
-            data, name, _ = await fetch_media(
-                store,
-                http_client,
-                source,
-                expected_kind=kind,
-                max_bytes=max_bytes,
-            )
-            return data, name
-
-    data, final_url, _, _ = await net.fetch_limited(
-        http_client,
-        source,
-        max_bytes=max_bytes,
-    )
-    url_path = urllib.parse.urlsplit(final_url).path
-    return data, pathlib.PurePosixPath(url_path).name or "media.bin"
-
-
-def create_job(
-    jobs: dict[str, MediaJob],
-    job_id: str,
-    *,
-    kind: AsyncMediaKind,
-) -> MediaJob:
-    """Register a new async media job, evicting a finished one if full."""
-    if len(jobs) >= MAX_JOBS:
-        finished = {JobState.COMPLETED, JobState.FAILED}
-        evictable = (
-            existing_id
-            for existing_id, existing_job in jobs.items()
-            if existing_job.status in finished
-        )
-        evictable_id = next(evictable, None)
-        if evictable_id is None:
-            raise RuntimeError("Server is busy.")
-        jobs.pop(evictable_id)
-    job = MediaJob(job_id=job_id, kind=kind)
-    jobs[job_id] = job
-    return job
-
-
-async def run_job(
-    job: MediaJob,
-    work: Awaitable[None],
-    *,
-    handled_errors: tuple[type[Exception], ...],
-) -> None:
-    """Execute ``work`` and transition ``job`` through its lifecycle."""
-    job.status = JobState.PROCESSING
     try:
-        await work
-        job.status = JobState.COMPLETED
-    except handled_errors as error:
-        job.status = JobState.FAILED
-        job.error = str(error)
-    finally:
-        if job.status != JobState.COMPLETED:
-            job.status = JobState.FAILED
-            if not job.error:
-                job.error = "Job failed unexpectedly."
-        job.event.set()
+        async with asyncio.timeout(_PROCESS_TIMEOUT):
+            stdout, stderr = await proc.communicate()
+    except (TimeoutError, asyncio.CancelledError):
+        proc.kill()
+        await proc.wait()
+        raise
+    if proc.returncode != 0:
+        detail = stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"{args[0]} failed: {detail or proc.returncode}")
+    return stdout
 
 
-def submit_job(
-    store: MediaStore,
-    job_id: str,
-    kind: AsyncMediaKind,
-    work: Awaitable[None],
-    *,
-    handled_errors: tuple[type[Exception], ...],
-) -> JobStatus:
-    """Create, schedule, and return the initial status of an async job."""
-    job = create_job(store.jobs, job_id, kind=kind)
-    task = asyncio.create_task(
-        run_job(job, work, handled_errors=handled_errors),
-    )
-    store.running_tasks.add(task)
-    task.add_done_callback(store.running_tasks.discard)
-    return JobStatus(job_id=job_id, status=job.status)
-
-
-async def settle_job(job: MediaJob, wait_seconds: float) -> None:
-    """Wait up to ``wait_seconds`` for an in-flight job to finish."""
-    if wait_seconds > 0 and job.status in {
-        JobState.PENDING,
-        JobState.PROCESSING,
-    }:
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(job.event.wait(), timeout=wait_seconds)
-
-
-def _not_found() -> responses.Response:
+def _build_not_found() -> responses.Response:
     return responses.Response(
         content="Media not found.",
         status_code=404,
@@ -372,84 +422,87 @@ def _not_found() -> responses.Response:
     )
 
 
-def register_routes(
-    server: mcpserver.MCPServer[object],
+def build_media_handler(
     store: MediaStore,
-) -> None:
-    """Register the shared HTTP route that serves generated media files."""
+) -> Callable[[requests.Request], responses.Response]:
+    """Build the HTTP handler that serves generated media files."""
 
-    @server.custom_route("/media/{kind}/{filename}", methods=["GET"])
     def serve_media(request: requests.Request) -> responses.Response:
         """Serve a generated media file by kind and hex ID."""
         kind = str(request.path_params.get("kind", ""))
         filename = str(request.path_params.get("filename", ""))
         media_kind = next((k for k in MEDIA_TYPES if k == kind), None)
         if media_kind is None:
-            return _not_found()
+            return _build_not_found()
         extension, mime_type = MEDIA_TYPES[media_kind]
         suffix = f".{extension}"
         if not filename.endswith(suffix):
-            return _not_found()
+            return _build_not_found()
         artifact_id = filename.removesuffix(suffix)
-        path = artifact_path(store, media_kind, artifact_id)
+        path = resolve_artifact_path(store, media_kind, artifact_id)
         if path is not None and path.is_file():
             return responses.FileResponse(path, media_type=mime_type)
-        return _not_found()
+        return _build_not_found()
+
+    return serve_media
 
 
-def register(
-    server: mcpserver.MCPServer[object],
+def _build_persisted_status(
     store: MediaStore,
-) -> None:
-    """Register the shared ``get_media_url`` tool on ``server``."""
+    ctx: mcpserver.Context[object] | None,
+    job_id: str,
+) -> mcp_types.CallToolResult:
+    found = find_artifact(store, job_id, ("images", "videos"))
+    if found is None:
+        return wrap_resource_link(
+            JobStatus(
+                job_id=job_id,
+                status=JobState.FAILED,
+                error=f"Job {job_id} not found.",
+            ),
+            None,
+            "application/octet-stream",
+        )
+    kind, _ = found
+    uri = build_media_url(store, ctx, kind, job_id)
+    _, mime_type = MEDIA_TYPES[kind]
+    status = JobStatus(job_id=job_id, status=JobState.COMPLETED, url=uri)
+    return wrap_resource_link(status, uri, mime_type)
 
-    @server.tool()
+
+def _build_job_status(
+    store: MediaStore,
+    ctx: mcpserver.Context[object] | None,
+    job: MediaJob,
+) -> mcp_types.CallToolResult:
+    _, mime_type = MEDIA_TYPES[job.kind]
+    uri = (
+        build_media_url(store, ctx, job.kind, job.job_id)
+        if job.status == JobState.COMPLETED
+        else None
+    )
+    status = JobStatus(
+        job_id=job.job_id,
+        status=job.status,
+        url=uri,
+        error=job.error,
+    )
+    return wrap_resource_link(status, uri, mime_type)
+
+
+def build_tools(store: MediaStore) -> tuple[tool.Tool, ...]:
+    """Build the shared ``get_media_url`` tool."""
+
     async def get_media_url(
-        job_id: Annotated[str, JOB_ID_FIELD],
-        wait_seconds: Annotated[float, WAIT_SECONDS_FIELD] = 0.0,
+        job_id: JobId,
+        wait_seconds: WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, JobStatus]:
         """Return an async media job's status and full-resolution URL."""
         job = store.jobs.get(job_id)
         if job is None:
-            found = find_artifact(store, job_id, ("images", "videos"))
-            if found is not None:
-                kind, _ = found
-                uri = media_url_for(store, ctx, kind, job_id)
-                _, mime_type = MEDIA_TYPES[kind]
-                return with_resource_link(
-                    JobStatus(
-                        job_id=job_id,
-                        status=JobState.COMPLETED,
-                        media_url=uri,
-                    ),
-                    uri,
-                    mime_type,
-                )
-            return with_resource_link(
-                JobStatus(
-                    job_id=job_id,
-                    status=JobState.FAILED,
-                    error=f"Job {job_id} not found.",
-                ),
-                None,
-                "application/octet-stream",
-            )
+            return _build_persisted_status(store, ctx, job_id)
+        await job.settle(wait_seconds)
+        return _build_job_status(store, ctx, job)
 
-        await settle_job(job, wait_seconds)
-        _, mime_type = MEDIA_TYPES[job.kind]
-        uri = (
-            media_url_for(store, ctx, job.kind, job_id)
-            if job.status == JobState.COMPLETED
-            else None
-        )
-        return with_resource_link(
-            JobStatus(
-                job_id=job_id,
-                status=job.status,
-                media_url=uri,
-                error=job.error,
-            ),
-            uri,
-            mime_type,
-        )
+    return (get_media_url,)

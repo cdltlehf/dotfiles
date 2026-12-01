@@ -18,16 +18,13 @@ from mcp_server import audio
 from mcp_server import image
 from mcp_server import media
 from mcp_server import memory
+from mcp_server import speech
+from mcp_server import tool
 from mcp_server import video
 from mcp_server import web
 
 
-def _env_enabled(name: str, *, default: bool = False) -> bool:
-    raw = os.environ.get(name)
-    return default if raw is None else raw == "1"
-
-
-def _allowed_hosts(public_url: str) -> frozenset[str]:
+def _collect_allowed_hosts(public_url: str) -> frozenset[str]:
     hosts = {"localhost", "127.0.0.1"}
     if public_url:
         parsed_host = urllib.parse.urlsplit(public_url).hostname
@@ -39,120 +36,146 @@ def _allowed_hosts(public_url: str) -> frozenset[str]:
     return frozenset(hosts)
 
 
-def create_mcp() -> mcpserver.MCPServer[None]:
-    """Create and configure the MCP server with all enabled tools."""
-    openai_client = openai.AsyncClient(
-        base_url=os.environ["OPENAI_BASE_URL"],
-        api_key=os.environ["OPENAI_API_KEY"],
-        timeout=1800.0,
-    )
-    image_client = openai.AsyncClient(
-        base_url=os.environ.get("IMAGE_BASE_URL", "http://gateway:8000/v1"),
-        api_key=os.environ.get("IMAGE_API_KEY", os.environ["OPENAI_API_KEY"]),
-        timeout=1800.0,
-    )
-    http_client = httpx.AsyncClient(timeout=1800.0)
-    public_url = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
-    media_store = media.MediaStore(
-        allowed_hosts=_allowed_hosts(public_url),
+def _build_media_store() -> media.MediaStore:
+    public_url = os.environ.get("PUBLIC_URL", "").rstrip("/")
+    return media.MediaStore(
+        allowed_hosts=_collect_allowed_hosts(public_url),
         public_url=public_url,
-        dirs={
-            "images": pathlib.Path(os.environ.get("IMAGE_DIR", "/data/images")),
-            "audio": pathlib.Path(os.environ.get("AUDIO_DIR", "/data/audio")),
-            "videos": pathlib.Path(os.environ.get("VIDEO_DIR", "/data/videos")),
-        },
+        media_dir=pathlib.Path(os.environ.get("MEDIA_DIR") or "/data"),
     )
+
+
+def _create_image_client(
+    gateway_client: openai.AsyncClient,
+    gateway_api_key: str,
+) -> openai.AsyncClient:
+    image_base_url = os.environ.get("IMAGE_BASE_URL", "")
+    if not image_base_url:
+        return gateway_client
+    return openai.AsyncClient(
+        base_url=image_base_url,
+        api_key=os.environ.get("IMAGE_API_KEY") or gateway_api_key,
+        timeout=1800.0,
+    )
+
+
+def _build_optional_tools(
+    *,
+    gateway_client: openai.AsyncClient,
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+    media_store: media.MediaStore,
+) -> list[tool.Tool]:
+    collected: list[tool.Tool] = []
+    if os.environ.get("MCP_ENABLE_IMAGE", "1") == "1":
+        collected.extend(
+            image.build_tools(
+                image_client,
+                http_client,
+                media_store,
+                default_prompts=(
+                    os.environ.get("IMAGE_DEFAULT_POSITIVE_PROMPT", ""),
+                    os.environ.get("IMAGE_DEFAULT_NEGATIVE_PROMPT", ""),
+                ),
+            ),
+        )
+    if os.environ.get("MCP_ENABLE_AUDIO", "1") == "1":
+        collected.extend(
+            audio.build_tools(
+                gateway_client,
+                media_store,
+                http_client,
+                transcribe_model=(
+                    os.environ.get("TRANSCRIBE_MODEL") or "default"
+                ),
+            ),
+        )
+    if os.environ.get("MCP_ENABLE_SPEECH", "1") == "1":
+        collected.extend(
+            speech.build_tools(
+                gateway_client,
+                media_store,
+                speech_model=os.environ.get("SPEECH_MODEL") or "default",
+            ),
+        )
+    if os.environ.get("MCP_ENABLE_MEMORY", "1") == "1":
+        collected.extend(
+            memory.build_tools(
+                gateway_client,
+                database_path=pathlib.Path(
+                    os.environ.get("MEMORY_DATABASE_PATH")
+                    or "/data/memory/memory.db",
+                ),
+                embedding_model=os.environ.get("EMBEDDING_MODEL") or "default",
+            ),
+        )
+    return collected
+
+
+def _build_tools(
+    *,
+    gateway_client: openai.AsyncClient,
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+    media_store: media.MediaStore,
+) -> list[tool.Tool]:
+    search_base_url = (
+        os.environ.get("WEB_SEARCH_BASE_URL") or "http://searxng:8080"
+    ).rstrip("/")
+    return [
+        *web.build_tools(http_client, search_base_url=search_base_url),
+        *video.build_tools(media_store, http_client),
+        *_build_optional_tools(
+            gateway_client=gateway_client,
+            image_client=image_client,
+            http_client=http_client,
+            media_store=media_store,
+        ),
+        *media.build_tools(media_store),
+    ]
+
+
+def create_mcp() -> mcpserver.MCPServer[object]:
+    """Create and configure the MCP server with all enabled tools."""
+    gateway_api_key = os.environ["GATEWAY_API_KEY"]
+    gateway_client = openai.AsyncClient(
+        base_url=os.environ["GATEWAY_BASE_URL"],
+        api_key=gateway_api_key,
+        timeout=1800.0,
+    )
+    image_client = _create_image_client(gateway_client, gateway_api_key)
+    http_client = httpx.AsyncClient(timeout=1800.0)
+    media_store = _build_media_store()
 
     @contextlib.asynccontextmanager
     async def lifespan(
-        server: mcpserver.MCPServer[None],
+        server: mcpserver.MCPServer[object],
     ) -> AsyncGenerator[None]:
         del server
-        for directory in media_store.dirs.values():
-            await asyncio.to_thread(
-                directory.mkdir,
-                parents=True,
-                exist_ok=True,
-            )
+        await asyncio.to_thread(media_store.ensure_dirs)
         try:
-            yield
+            async with media_store.jobs.running():
+                yield
         finally:
-            pending_tasks = tuple(media_store.running_tasks)
-            for task in pending_tasks:
-                task.cancel()
-            if pending_tasks:
-                await asyncio.gather(*pending_tasks, return_exceptions=True)
             await http_client.aclose()
-            await image_client.close()
-            await openai_client.close()
+            if image_client is not gateway_client:
+                await image_client.close()
+            await gateway_client.close()
 
-    mcp = mcpserver.MCPServer("local-ai-tools", lifespan=lifespan)
-    media.register_routes(mcp, media_store)
-    web.register(
-        mcp,
-        http_client,
-        searxng_base_url=os.environ
-        .get("SEARXNG_BASE_URL", "http://searxng:8080")
-        .strip()
-        .rstrip("/"),
+    mcp: mcpserver.MCPServer[object] = mcpserver.MCPServer(
+        "local-ai-tools",
+        lifespan=lifespan,
     )
-    if _env_enabled("MCP_ENABLE_IMAGE", default=True):
-        pos_prompt = os.environ.get(
-            "IMAGE_DEFAULT_POSITIVE_PROMPT",
-            "",
-        ).strip()
-        neg_prompt = os.environ.get(
-            "IMAGE_DEFAULT_NEGATIVE_PROMPT",
-            "",
-        ).strip()
-        image.register_generation(
-            mcp,
-            image_client,
-            http_client,
-            media_store,
-            default_positive_prompt=pos_prompt,
-            default_negative_prompt=neg_prompt,
-        )
-        image.register_edit(
-            mcp,
-            image_client,
-            http_client,
-            media_store,
-            default_positive_prompt=pos_prompt,
-            default_negative_prompt=neg_prompt,
-        )
-        image.register_retrieval(mcp, media_store)
-    if _env_enabled("MCP_ENABLE_AUDIO", default=True):
-        audio.register_transcribe(
-            mcp,
-            openai_client,
-            media_store,
-            http_client,
-            transcribe_model=(
-                os.environ.get("TRANSCRIBE_MODEL", "default").strip()
-                or "default"
-            ),
-        )
-    if _env_enabled("MCP_ENABLE_SPEECH", default=True):
-        audio.register_speech(
-            mcp,
-            openai_client,
-            media_store,
-            speech_model=os.environ.get("SPEECH_MODEL", "default").strip(),
-        )
-    video.register(mcp, media_store, http_client)
-    memory.register(
-        mcp,
-        openai_client,
-        database_path=pathlib.Path(
-            os.environ.get("MEMORY_DATABASE_PATH", "/data/memory/memory.db"),
-        ),
-        embedding_model=(
-            os.environ.get("EMBEDDING_MODEL", "default").strip() or "default"
-        ),
-        enable_memory=_env_enabled("MCP_ENABLE_MEMORY", default=True),
+    mcp.custom_route("/media/{kind}/{filename}", methods=["GET"])(
+        media.build_media_handler(media_store),
     )
-    media.register(mcp, media_store)
+    for tool_fn in _build_tools(
+        gateway_client=gateway_client,
+        image_client=image_client,
+        http_client=http_client,
+        media_store=media_store,
+    ):
+        mcp.add_tool(tool_fn)
     return mcp
 
 

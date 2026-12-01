@@ -12,10 +12,16 @@ from mcp.server import mcpserver
 from PIL import Image as PilImage
 import pytest
 
-from mcp_server import audio
 from mcp_server import image
 from mcp_server import media
+from mcp_server import speech
 from mcp_server import web
+
+
+def _resolved[T](value: T) -> asyncio.Future[T]:
+    future: asyncio.Future[T] = asyncio.get_running_loop().create_future()
+    future.set_result(value)
+    return future
 
 
 def _make_png(width: int = 64, height: int = 64) -> bytes:
@@ -27,42 +33,50 @@ def _make_png(width: int = 64, height: int = 64) -> bytes:
 def test_web_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     server = mcpserver.MCPServer("test-web")
 
-    async def fake_fetch_limited(
+    def fake_fetch_limited(
         http_client: object,
         url: str,
         *,
         max_bytes: int,
-    ) -> tuple[bytes, str, str, str]:
+    ) -> asyncio.Future[tuple[bytes, str, str, str]]:
         del http_client, max_bytes
-        await asyncio.sleep(0)
-        return (
+        return _resolved((
             b"<h1>Hello</h1><script>x</script><p>World</p>",
             url,
             "text/html",
             "utf-8",
-        )
+        ))
 
-    async def fake_get(url: str, *, params: dict[str, str]) -> httpx.Response:
-        await asyncio.sleep(0)
+    def fake_get(
+        url: str,
+        *,
+        params: dict[str, str],
+    ) -> asyncio.Future[httpx.Response]:
         assert url == "http://searxng.invalid/search"
         assert params["q"] == "homelab"
-        return httpx.Response(
-            200,
-            request=httpx.Request("GET", url),
-            json={
-                "results": [
-                    {
-                        "title": "Result",
-                        "url": "https://example.com",
-                        "content": "Snippet",
-                        "engine": "duckduckgo",
-                    },
-                ],
-            },
+        return _resolved(
+            httpx.Response(
+                200,
+                request=httpx.Request("GET", url),
+                json={
+                    "results": [
+                        {
+                            "title": "Result",
+                            "url": "https://example.com",
+                            "content": "Snippet",
+                            "engine": "duckduckgo",
+                        },
+                    ],
+                },
+            ),
         )
 
     http_client = types.SimpleNamespace(get=fake_get)
-    web.register(server, http_client, searxng_base_url="http://searxng.invalid")
+    for tool in web.build_tools(
+        http_client,
+        search_base_url="http://searxng.invalid",
+    ):
+        server.add_tool(tool)
     monkeypatch.setattr(web.net, "fetch_limited", fake_fetch_limited)
 
     async def run() -> None:
@@ -94,12 +108,13 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
 
-    async def fake_speech_create(**kwargs: object) -> types.SimpleNamespace:
-        await asyncio.sleep(0)
+    def fake_speech_create(
+        **kwargs: object,
+    ) -> asyncio.Future[types.SimpleNamespace]:
         assert kwargs["input"] == "hello"
-        return types.SimpleNamespace(content=b"RIFFfakewav")
+        return _resolved(types.SimpleNamespace(content=b"RIFFfakewav"))
 
-    openai_client = types.SimpleNamespace(
+    gateway_client = types.SimpleNamespace(
         audio=types.SimpleNamespace(
             speech=types.SimpleNamespace(create=fake_speech_create),
         ),
@@ -107,14 +122,14 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
     store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),
         public_url="http://localhost:18001",
-        dirs={"images": tmp_path, "audio": audio_dir, "videos": tmp_path},
+        media_dir=tmp_path,
     )
-    audio.register_speech(
-        server,
-        openai_client,
+    for tool in speech.build_tools(
+        gateway_client,
         store,
         speech_model="qwen-tts",
-    )
+    ):
+        server.add_tool(tool)
 
     async def run() -> None:
         res = await server.call_tool("generate_speech", {"text": "hello"})
@@ -132,31 +147,34 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
     image_dir.mkdir()
     png_b64 = base64.b64encode(_make_png()).decode("ascii")
 
-    async def fake_generate(**kwargs: object) -> types.SimpleNamespace:
-        await asyncio.sleep(0)
+    def fake_generate(
+        **kwargs: object,
+    ) -> asyncio.Future[types.SimpleNamespace]:
         assert "cat" in str(kwargs["prompt"])
-        return types.SimpleNamespace(
-            data=[types.SimpleNamespace(b64_json=png_b64)],
+        return _resolved(
+            types.SimpleNamespace(
+                data=[types.SimpleNamespace(b64_json=png_b64)],
+            ),
         )
 
     store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),
         public_url="",
-        dirs={"images": image_dir, "audio": tmp_path, "videos": tmp_path},
+        media_dir=tmp_path,
     )
     image_client = types.SimpleNamespace(
         images=types.SimpleNamespace(generate=fake_generate),
     )
-    image.register_generation(
-        server,
-        image_client,
-        types.SimpleNamespace(),
-        store,
-        default_positive_prompt="masterpiece",
-        default_negative_prompt="blurry",
-    )
-    image.register_retrieval(server, store)
-    media.register(server, store)
+    for tool in (
+        *image.build_tools(
+            image_client,
+            types.SimpleNamespace(),
+            store,
+            default_prompts=("masterpiece", "blurry"),
+        ),
+        *media.build_tools(store),
+    ):
+        server.add_tool(tool)
 
     async def run() -> None:
         started = await server.call_tool(
@@ -171,4 +189,8 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
         assert preview.content[0].mime_type == "image/png"
         assert (image_dir / f"{job_id}.png").is_file()
 
-    asyncio.run(run())
+    async def run_with_jobs() -> None:
+        async with store.jobs.running():
+            await run()
+
+    asyncio.run(run_with_jobs())

@@ -15,11 +15,10 @@ from mcp.server import mcpserver
 import pydantic
 
 from mcp_server import media
+from mcp_server import tool
 
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
-_MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_VIDEO_BYTES: Final[int] = 200 * 1024 * 1024
-_FFMPEG_TIMEOUT: Final[float] = 600.0
 _H264_ARGS: Final[tuple[str, ...]] = (
     "-c:v",
     "libx264",
@@ -72,16 +71,6 @@ _VIDEO_SOURCE_FIELD = pydantic.Field(
 )
 _ANY_MEDIA_SOURCE_FIELD = pydantic.Field(
     description="Media HTTP/HTTPS URL or generated media ID.",
-)
-_AUDIO_LIST_FIELD = pydantic.Field(
-    min_length=2,
-    max_length=20,
-    description="Ordered list of audio URLs or audio IDs to concatenate.",
-)
-_GAP_SECONDS_FIELD = pydantic.Field(
-    ge=0.0,
-    le=10.0,
-    description="Silence gap in seconds inserted between audio clips.",
 )
 _VIDEO_LIST_FIELD = pydantic.Field(
     min_length=2,
@@ -139,27 +128,8 @@ class _ConcatOptions:
     transition_seconds: float
 
 
-async def _run_process(*args: str) -> bytes:
-    proc = await asyncio.create_subprocess_exec(
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        async with asyncio.timeout(_FFMPEG_TIMEOUT):
-            stdout, stderr = await proc.communicate()
-    except (TimeoutError, asyncio.CancelledError):
-        proc.kill()
-        await proc.wait()
-        raise
-    if proc.returncode != 0:
-        detail = stderr.decode(errors="replace").strip()
-        raise RuntimeError(f"{args[0]} failed: {detail or proc.returncode}")
-    return stdout
-
-
 async def _probe_path(path: pathlib.Path) -> MediaInfo:
-    stdout = await _run_process(
+    stdout = await media.run_process(
         "ffprobe",
         "-v",
         "error",
@@ -196,7 +166,7 @@ async def _probe_path(path: pathlib.Path) -> MediaInfo:
     )
 
 
-def _scale_filter(options: ClipOptions) -> str:
+def _build_scale_filter(options: ClipOptions) -> str:
     w, h = options.width, options.height
     if options.fit == "cover":
         return (
@@ -212,33 +182,54 @@ def _scale_filter(options: ClipOptions) -> str:
     )
 
 
+def _build_clip_command(
+    image_path: pathlib.Path | None,
+    rendered: pathlib.Path,
+    options: ClipOptions,
+) -> list[str]:
+    if image_path is None:
+        color_src = (
+            f"color=c={options.background_color}:"
+            f"s={options.width}x{options.height}:"
+            f"r={options.fps}:d={options.duration:.6f}"
+        )
+        return [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            color_src,
+            *_H264_ARGS,
+            str(rendered),
+        ]
+    return [
+        "ffmpeg",
+        "-y",
+        "-loop",
+        "1",
+        "-t",
+        f"{options.duration:.6f}",
+        "-i",
+        str(image_path),
+        "-vf",
+        _build_scale_filter(options),
+        *_H264_ARGS,
+        str(rendered),
+    ]
+
+
 async def _render_image_clip(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
     output_path: pathlib.Path,
-    image: str | None,
-    options: ClipOptions,
+    spec: tuple[str | None, ClipOptions],
 ) -> None:
+    image, options = spec
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
-        rendered = tmp / "output.mp4"
-        if image is None:
-            color_src = (
-                f"color=c={options.background_color}:"
-                f"s={options.width}x{options.height}:"
-                f"r={options.fps}:d={options.duration:.6f}"
-            )
-            await _run_process(
-                "ffmpeg",
-                "-y",
-                "-f",
-                "lavfi",
-                "-i",
-                color_src,
-                *_H264_ARGS,
-                str(rendered),
-            )
-        else:
+        image_path: pathlib.Path | None = None
+        if image is not None:
             data, _, _ = await media.fetch_media(
                 store,
                 http_client,
@@ -246,23 +237,47 @@ async def _render_image_clip(
                 expected_kind="images",
                 max_bytes=_MAX_IMAGE_BYTES,
             )
-            img_path = tmp / "input.png"
-            await asyncio.to_thread(img_path.write_bytes, data)
-            await _run_process(
-                "ffmpeg",
-                "-y",
-                "-loop",
-                "1",
-                "-t",
-                f"{options.duration:.6f}",
-                "-i",
-                str(img_path),
-                "-vf",
-                _scale_filter(options),
-                *_H264_ARGS,
-                str(rendered),
-            )
+            image_path = tmp / "input.png"
+            await asyncio.to_thread(image_path.write_bytes, data)
+        rendered = tmp / "output.mp4"
+        cmd = _build_clip_command(image_path, rendered, options)
+        await media.run_process(*cmd)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
+
+
+def _build_concat_filters(
+    infos: list[MediaInfo],
+    options: _ConcatOptions,
+) -> list[str]:
+    base_w = infos[0].width or 1280
+    base_h = infos[0].height or 720
+    filters = [
+        f"[{i}:v]scale={base_w}:{base_h}:force_original_aspect_ratio=decrease,"
+        f"pad={base_w}:{base_h}:(ow-iw)/2:(oh-ih)/2:color=#000000,"
+        f"setsar=1,format=yuv420p[v{i}]"
+        for i in range(len(infos))
+    ]
+    if options.transition == "none":
+        inputs = "".join(f"[v{i}]" for i in range(len(infos)))
+        filters.append(f"{inputs}concat=n={len(infos)}:v=1:a=0[vout]")
+        return filters
+    prev = "[v0]"
+    elapsed = 0.0
+    for index in range(1, len(infos)):
+        prev_dur = infos[index - 1].duration
+        fade = min(
+            options.transition_seconds,
+            prev_dur * 0.4,
+            infos[index].duration * 0.4,
+        )
+        elapsed += prev_dur - fade
+        out = "[vout]" if index == len(infos) - 1 else f"[vx{index}]"
+        filters.append(
+            f"{prev}[v{index}]xfade=transition={options.transition}:"
+            f"duration={fade:.6f}:offset={max(0.0, elapsed):.6f}{out}",
+        )
+        prev = out
+    return filters
 
 
 def _build_concat_command(
@@ -271,39 +286,10 @@ def _build_concat_command(
     rendered: pathlib.Path,
     options: _ConcatOptions,
 ) -> list[str]:
-    base_w = infos[0].width or 1280
-    base_h = infos[0].height or 720
     cmd = ["ffmpeg", "-y"]
     for path in clip_paths:
         cmd.extend(["-i", str(path)])
-
-    filters = [
-        f"[{i}:v]scale={base_w}:{base_h}:force_original_aspect_ratio=decrease,"
-        f"pad={base_w}:{base_h}:(ow-iw)/2:(oh-ih)/2:color=#000000,"
-        f"setsar=1,format=yuv420p[v{i}]"
-        for i in range(len(clip_paths))
-    ]
-    if options.transition != "none":
-        prev = "[v0]"
-        elapsed = 0.0
-        for index in range(1, len(clip_paths)):
-            prev_dur = infos[index - 1].duration
-            fade = min(
-                options.transition_seconds,
-                prev_dur * 0.4,
-                infos[index].duration * 0.4,
-            )
-            elapsed += prev_dur - fade
-            out = "[vout]" if index == len(clip_paths) - 1 else f"[vx{index}]"
-            filters.append(
-                f"{prev}[v{index}]xfade=transition={options.transition}:"
-                f"duration={fade:.6f}:offset={max(0.0, elapsed):.6f}{out}",
-            )
-            prev = out
-    else:
-        inputs = "".join(f"[v{i}]" for i in range(len(clip_paths)))
-        filters.append(f"{inputs}concat=n={len(clip_paths)}:v=1:a=0[vout]")
-
+    filters = _build_concat_filters(infos, options)
     cmd.extend([
         "-filter_complex",
         ";".join(filters),
@@ -340,22 +326,20 @@ async def _render_concat(
 
         rendered = tmp / "output.mp4"
         cmd = _build_concat_command(clip_paths, infos, rendered, options)
-        await _run_process(*cmd)
+        await media.run_process(*cmd)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
-def _register_probe(
-    server: mcpserver.MCPServer[object],
+def _build_probe_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
-) -> None:
-    @server.tool()
+) -> tuple[tool.Tool, ...]:
     async def probe_media(
         source: Annotated[str, _ANY_MEDIA_SOURCE_FIELD],
     ) -> MediaInfo:
         """Inspect duration, dimensions, and stream presence of media."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            data, name = await media.fetch_any_media(
+            data, name, _ = await media.fetch_media(
                 store,
                 http_client,
                 source,
@@ -366,208 +350,135 @@ def _register_probe(
             await asyncio.to_thread(path.write_bytes, data)
             return await _probe_path(path)
 
+    return (probe_media,)
 
-def _register_clips(
-    server: mcpserver.MCPServer[object],
+
+def _build_clip_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
-) -> None:
-    @server.tool()
-    async def start_image_to_video(
+) -> tuple[tool.Tool, ...]:
+    def start_image_to_video(
         image: Annotated[str | None, _IMAGE_SOURCE_FIELD] = None,
         *,
         options: ClipOptions | None = None,
     ) -> media.JobStatus:
         """Start an async job turning an image (or blank color) into MP4."""
-        await asyncio.sleep(0)
-        job_id, output_path = media.new_artifact(store, "videos")
+        job_id, output_path = media.allocate_artifact(store, "videos")
         work = _render_image_clip(
             store,
             http_client,
             output_path,
-            image,
-            options or ClipOptions(),
+            (image, options or ClipOptions()),
         )
-        return media.submit_job(
-            store,
+        return store.jobs.submit(
             job_id,
             "videos",
             work,
             handled_errors=_MEDIA_JOB_ERRORS,
         )
 
-    @server.tool()
-    async def start_concat_videos(
+    def start_concat_videos(
         videos: Annotated[list[str], _VIDEO_LIST_FIELD],
         *,
         transition: TransitionKind = "none",
         transition_seconds: Annotated[float, _TRANSITION_SECONDS_FIELD] = 0.5,
     ) -> media.JobStatus:
         """Start an async job concatenating video clips in sequence."""
-        await asyncio.sleep(0)
-        job_id, output_path = media.new_artifact(store, "videos")
+        job_id, output_path = media.allocate_artifact(store, "videos")
         options = _ConcatOptions(
             videos=videos,
             transition=transition,
             transition_seconds=transition_seconds,
         )
         work = _render_concat(store, http_client, output_path, options)
-        return media.submit_job(
-            store,
+        return store.jobs.submit(
             job_id,
             "videos",
             work,
             handled_errors=_MEDIA_JOB_ERRORS,
         )
 
+    return (start_image_to_video, start_concat_videos)
 
-async def _concat_audio_files(
+
+async def _mux_video_audio(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
-    audio_list: list[str],
-    gap_seconds: float,
-    output_path: pathlib.Path,
-) -> None:
+    video: str,
+    audio: str,
+) -> str:
+    video_id, output_path = media.allocate_artifact(store, "videos")
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
-        cmd = ["ffmpeg", "-y"]
-        filters: list[str] = []
-        inputs: list[str] = []
-        for index, source in enumerate(audio_list):
-            data, name, _ = await media.fetch_media(
-                store,
-                http_client,
-                source,
-                expected_kind="audio",
-                max_bytes=_MAX_AUDIO_BYTES,
-            )
-            suffix = pathlib.PurePosixPath(name).suffix or ".wav"
-            clip_path = tmp / f"audio_{index}{suffix}"
-            await asyncio.to_thread(clip_path.write_bytes, data)
-            cmd.extend(["-i", str(clip_path)])
-            filters.append(
-                f"[{index}:a]aresample=44100,"
-                f"aformat=channel_layouts=stereo[a{index}]",
-            )
-            inputs.append(f"[a{index}]")
-            if gap_seconds > 0 and index < len(audio_list) - 1:
-                gap_idx = len(audio_list) + index
-                cmd.extend([
-                    "-f",
-                    "lavfi",
-                    "-t",
-                    f"{gap_seconds:.6f}",
-                    "-i",
-                    "anullsrc=r=44100:cl=stereo",
-                ])
-                inputs.append(f"[{gap_idx}:a]")
-
-        filters.append(
-            f"{''.join(inputs)}concat=n={len(inputs)}:v=0:a=1[aout]",
+        vid_bytes, _, _ = await media.fetch_media(
+            store,
+            http_client,
+            video,
+            expected_kind="videos",
+            max_bytes=_MAX_VIDEO_BYTES,
         )
-        rendered = tmp / "output.wav"
-        cmd.extend([
-            "-filter_complex",
-            ";".join(filters),
+        aud_bytes, aud_name, _ = await media.fetch_media(
+            store,
+            http_client,
+            audio,
+            expected_kind="audio",
+            max_bytes=media.MAX_AUDIO_BYTES,
+        )
+        vid_path = tmp / "input.mp4"
+        aud_suffix = pathlib.PurePosixPath(aud_name).suffix or ".wav"
+        aud_path = tmp / f"audio{aud_suffix}"
+        await asyncio.to_thread(vid_path.write_bytes, vid_bytes)
+        await asyncio.to_thread(aud_path.write_bytes, aud_bytes)
+        rendered = tmp / "output.mp4"
+        await media.run_process(
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(vid_path),
+            "-i",
+            str(aud_path),
             "-map",
-            "[aout]",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-shortest",
+            "-movflags",
+            "+faststart",
             str(rendered),
-        ])
-        await _run_process(*cmd)
+        )
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
+    return video_id
 
 
-def _register_audio_merge(
-    server: mcpserver.MCPServer[object],
+def _build_audio_merge_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
-) -> None:
-    @server.tool()
+) -> tuple[tool.Tool, ...]:
     async def merge_video_audio(
         video: Annotated[str, _VIDEO_SOURCE_FIELD],
         audio: Annotated[str, _AUDIO_SOURCE_FIELD],
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.MediaResult]:
         """Mux an audio track onto a video without re-encoding video."""
-        video_id, output_path = media.new_artifact(store, "videos")
+        video_id = await _mux_video_audio(store, http_client, video, audio)
+        return media.build_artifact_result(store, ctx, "videos", video_id)
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmp = pathlib.Path(tmpdir)
-            vid_bytes, _, _ = await media.fetch_media(
-                store,
-                http_client,
-                video,
-                expected_kind="videos",
-                max_bytes=_MAX_VIDEO_BYTES,
-            )
-            aud_bytes, aud_name, _ = await media.fetch_media(
-                store,
-                http_client,
-                audio,
-                expected_kind="audio",
-                max_bytes=_MAX_AUDIO_BYTES,
-            )
-            vid_path = tmp / "input.mp4"
-            aud_suffix = pathlib.PurePosixPath(aud_name).suffix or ".wav"
-            aud_path = tmp / f"audio{aud_suffix}"
-            await asyncio.to_thread(vid_path.write_bytes, vid_bytes)
-            await asyncio.to_thread(aud_path.write_bytes, aud_bytes)
-            rendered = tmp / "output.mp4"
-            await _run_process(
-                "ffmpeg",
-                "-y",
-                "-i",
-                str(vid_path),
-                "-i",
-                str(aud_path),
-                "-map",
-                "0:v:0",
-                "-map",
-                "1:a:0",
-                "-c:v",
-                "copy",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-shortest",
-                "-movflags",
-                "+faststart",
-                str(rendered),
-            )
-            await asyncio.to_thread(
-                shutil.move,
-                str(rendered),
-                str(output_path),
-            )
-
-        return media.artifact_result(store, ctx, "videos", video_id)
-
-    @server.tool()
-    async def concat_audio(
-        audio_list: Annotated[list[str], _AUDIO_LIST_FIELD],
-        *,
-        gap_seconds: Annotated[float, _GAP_SECONDS_FIELD] = 0.0,
-        ctx: mcpserver.Context[object] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, media.MediaResult]:
-        """Concatenate audio files into one WAV with optional silence gaps."""
-        audio_id, output_path = media.new_artifact(store, "audio")
-        await _concat_audio_files(
-            store,
-            http_client,
-            audio_list,
-            gap_seconds,
-            output_path,
-        )
-        return media.artifact_result(store, ctx, "audio", audio_id)
+    return (merge_video_audio,)
 
 
-def register(
-    server: mcpserver.MCPServer[object],
+def build_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
-) -> None:
-    """Register atomic video tools on ``server``."""
-    _register_probe(server, store, http_client)
-    _register_clips(server, store, http_client)
-    _register_audio_merge(server, store, http_client)
+) -> tuple[tool.Tool, ...]:
+    """Build atomic video tools."""
+    return (
+        *_build_probe_tools(store, http_client),
+        *_build_clip_tools(store, http_client),
+        *_build_audio_merge_tools(store, http_client),
+    )

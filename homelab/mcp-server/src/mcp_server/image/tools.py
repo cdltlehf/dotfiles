@@ -3,6 +3,7 @@
 
 import asyncio
 import base64
+import dataclasses
 import io
 import itertools
 import pathlib
@@ -15,7 +16,8 @@ from PIL import Image as PilImage
 import pydantic
 
 from mcp_server import media
-from mcp_server import sd_cpp
+from mcp_server import tool
+from mcp_server.image import sd_cpp
 
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_INLINE_IMAGE_BYTES: Final[int] = 700 * 1024
@@ -108,20 +110,18 @@ def _append_loras(
 def _format_prompt(
     prompt: str,
     defaults: tuple[str, str],
+    opts: ImageOptions,
     *,
-    negative_prompt: str,
     strength: float | None = None,
-    seed: int | None = None,
-    loras: list[LoraOption] | None = None,
 ) -> str:
     default_pos, default_neg = defaults
-    pos = _append_loras(_combine_prompt(prompt, default_pos), loras)
-    neg = _combine_prompt(negative_prompt, default_neg)
-    return sd_cpp.with_extra_args(
+    pos = _append_loras(_combine_prompt(prompt, default_pos), opts.loras)
+    neg = _combine_prompt(opts.negative_prompt, default_neg)
+    return sd_cpp.inject_extra_args(
         pos,
         negative_prompt=neg,
         strength=strength,
-        seed=seed,
+        seed=opts.seed,
     )
 
 
@@ -154,14 +154,52 @@ async def _generate_and_save(
     await asyncio.to_thread(output_path.write_bytes, image_bytes)
 
 
-async def _edit_and_save(
-    output_path: pathlib.Path,
-    image_client: openai.AsyncClient,
-    source_bytes: bytes,
+@dataclasses.dataclass(frozen=True)
+class _ImageDeps:
+    openai_client: openai.AsyncClient
+    http_client: httpx.AsyncClient
+    store: media.MediaStore
+    default_prompts: tuple[str, str]
+
+
+def _build_generation_spec(
     prompt: str,
-    size: str,
+    opts: ImageOptions,
+    hires: sd_cpp.HiresOptions | None,
+    defaults: tuple[str, str],
+) -> sd_cpp.HiresRequest | tuple[str, str]:
+    default_pos, default_neg = defaults
+    if hires is not None:
+        return sd_cpp.HiresRequest(
+            prompt=_append_loras(
+                _combine_prompt(prompt, default_pos),
+                opts.loras,
+            ),
+            negative_prompt=_combine_prompt(opts.negative_prompt, default_neg),
+            width=opts.width,
+            height=opts.height,
+            hires=hires,
+            seed=opts.seed,
+        )
+    formatted = _format_prompt(prompt, defaults, opts)
+    return (formatted, f"{opts.width}x{opts.height}")
+
+
+async def _edit_and_save(
+    deps: _ImageDeps,
+    output_path: pathlib.Path,
+    source: str,
+    edit_spec: tuple[str, str],
 ) -> None:
-    response = await image_client.images.edit(
+    prompt, size = edit_spec
+    source_bytes, _, _ = await media.fetch_media(
+        deps.store,
+        deps.http_client,
+        source,
+        expected_kind="images",
+        max_bytes=_MAX_IMAGE_BYTES,
+    )
+    response = await deps.openai_client.images.edit(
         image=source_bytes,
         prompt=prompt,
         size=size,
@@ -173,76 +211,39 @@ async def _edit_and_save(
     )
 
 
-def register_generation(
-    server: mcpserver.MCPServer[object],
-    image_client: openai.AsyncClient,
-    http_client: httpx.AsyncClient,
-    store: media.MediaStore,
-    *,
-    default_positive_prompt: str = "",
-    default_negative_prompt: str = "",
-) -> None:
-    """Register image generation tool on server."""
-
-    @server.tool()
-    async def start_image_generation(
+def _build_generation_tools(
+    deps: _ImageDeps,
+) -> tuple[tool.Tool, ...]:
+    def start_image_generation(
         prompt: Annotated[str, _IMAGE_PROMPT_FIELD],
         *,
         options: ImageOptions | None = None,
         hires: sd_cpp.HiresOptions | None = None,
     ) -> media.JobStatus:
         """Start an asynchronous image generation job."""
-        await asyncio.sleep(0)
         opts = options or ImageOptions()
-        job_id, output_path = media.new_artifact(store, "images")
-        spec: sd_cpp.HiresRequest | tuple[str, str]
-        if hires is not None:
-            spec = sd_cpp.HiresRequest(
-                prompt=_append_loras(
-                    _combine_prompt(prompt, default_positive_prompt),
-                    opts.loras,
-                ),
-                negative_prompt=_combine_prompt(
-                    opts.negative_prompt,
-                    default_negative_prompt,
-                ),
-                width=opts.width,
-                height=opts.height,
-                hires=hires,
-                seed=opts.seed,
-            )
-        else:
-            formatted = _format_prompt(
-                prompt,
-                (default_positive_prompt, default_negative_prompt),
-                negative_prompt=opts.negative_prompt,
-                seed=opts.seed,
-                loras=opts.loras,
-            )
-            spec = (formatted, f"{opts.width}x{opts.height}")
-        work = _generate_and_save(output_path, image_client, http_client, spec)
-        return media.submit_job(
-            store,
+        job_id, output_path = media.allocate_artifact(deps.store, "images")
+        spec = _build_generation_spec(prompt, opts, hires, deps.default_prompts)
+        work = _generate_and_save(
+            output_path,
+            deps.openai_client,
+            deps.http_client,
+            spec,
+        )
+        return deps.store.jobs.submit(
             job_id,
             "images",
             work,
             handled_errors=_IMAGE_JOB_ERRORS,
         )
 
+    return (start_image_generation,)
 
-def register_edit(
-    server: mcpserver.MCPServer[object],
-    image_client: openai.AsyncClient,
-    http_client: httpx.AsyncClient,
-    store: media.MediaStore,
-    *,
-    default_positive_prompt: str = "",
-    default_negative_prompt: str = "",
-) -> None:
-    """Register image editing tool on server."""
 
-    @server.tool()
-    async def start_image_edit(
+def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
+    _, default_negative_prompt = deps.default_prompts
+
+    def start_image_edit(
         prompt: Annotated[str, _EDIT_PROMPT_FIELD],
         source: Annotated[str, _IMAGE_SOURCE_FIELD],
         *,
@@ -250,41 +251,28 @@ def register_edit(
         options: ImageOptions | None = None,
     ) -> media.JobStatus:
         """Start an asynchronous image editing job from a job ID or URL."""
-        await asyncio.sleep(0)
         opts = options or ImageOptions()
-        job_id, output_path = media.new_artifact(store, "images")
+        job_id, output_path = media.allocate_artifact(deps.store, "images")
         formatted = _format_prompt(
             prompt,
-            (default_positive_prompt, default_negative_prompt),
-            negative_prompt=opts.negative_prompt,
+            ("", default_negative_prompt),
+            opts,
             strength=strength,
-            seed=opts.seed,
-            loras=opts.loras,
         )
-
-        async def _run_edit() -> None:
-            source_bytes, _, _ = await media.fetch_media(
-                store,
-                http_client,
-                source,
-                expected_kind="images",
-                max_bytes=_MAX_IMAGE_BYTES,
-            )
-            await _edit_and_save(
-                output_path,
-                image_client,
-                source_bytes,
-                formatted,
-                f"{opts.width}x{opts.height}",
-            )
-
-        return media.submit_job(
-            store,
+        work = _edit_and_save(
+            deps,
+            output_path,
+            source,
+            (formatted, f"{opts.width}x{opts.height}"),
+        )
+        return deps.store.jobs.submit(
             job_id,
             "images",
-            _run_edit(),
+            work,
             handled_errors=_IMAGE_JOB_ERRORS,
         )
+
+    return (start_image_edit,)
 
 
 def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
@@ -314,27 +302,23 @@ def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
     return mcpserver.Image(data=encoded, format="jpeg")
 
 
-def register_retrieval(
-    server: mcpserver.MCPServer[object],
+def _build_retrieval_tools(
     store: media.MediaStore,
-) -> None:
-    """Register image retrieval tool on server."""
-
-    @server.tool()
+) -> tuple[tool.Tool, ...]:
     async def get_image_result(
-        job_id: Annotated[str, media.JOB_ID_FIELD],
-        wait_seconds: Annotated[float, media.WAIT_SECONDS_FIELD] = 0.0,
+        job_id: media.JobId,
+        wait_seconds: media.WaitSeconds = 0.0,
     ) -> mcpserver.Image | media.JobStatus:
         """Return a compressed preview image, or the job status."""
         if job := store.jobs.get(job_id):
-            await media.settle_job(job, wait_seconds)
+            await job.settle(wait_seconds)
             if job.status != media.JobState.COMPLETED:
                 return media.JobStatus(
                     job_id=job_id,
                     status=job.status,
                     error=job.error,
                 )
-        image_path = media.artifact_path(store, "images", job_id)
+        image_path = media.resolve_artifact_path(store, "images", job_id)
         if image_path is None or not image_path.is_file():
             return media.JobStatus(
                 job_id=job_id,
@@ -342,3 +326,26 @@ def register_retrieval(
                 error=f"Job {job_id} not found.",
             )
         return await asyncio.to_thread(_encode_inline_image, image_path)
+
+    return (get_image_result,)
+
+
+def build_tools(
+    openai_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+    store: media.MediaStore,
+    *,
+    default_prompts: tuple[str, str] = ("", ""),
+) -> tuple[tool.Tool, ...]:
+    """Build image generation, editing, and retrieval tools."""
+    deps = _ImageDeps(
+        openai_client=openai_client,
+        http_client=http_client,
+        store=store,
+        default_prompts=default_prompts,
+    )
+    return (
+        *_build_generation_tools(deps),
+        *_build_edit_tools(deps),
+        *_build_retrieval_tools(store),
+    )

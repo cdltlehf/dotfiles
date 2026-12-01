@@ -6,6 +6,7 @@ import io
 import math
 import pathlib
 import struct
+import types
 import uuid
 import wave
 
@@ -16,6 +17,7 @@ import pytest
 from starlette import testclient
 
 from mcp_server import app
+from mcp_server import audio
 from mcp_server import media
 from mcp_server import video
 
@@ -43,20 +45,12 @@ def _make_wav(seconds: float = 0.4, sample_rate: int = 8000) -> bytes:
 
 @pytest.fixture
 def media_store(tmp_path: pathlib.Path) -> media.MediaStore:
-    image_dir = tmp_path / "images"
-    audio_dir = tmp_path / "audio"
-    video_dir = tmp_path / "videos"
-    image_dir.mkdir()
-    audio_dir.mkdir()
-    video_dir.mkdir()
+    for kind in media.MEDIA_TYPES:
+        (tmp_path / kind).mkdir()
     return media.MediaStore(
         allowed_hosts=frozenset({"localhost", "127.0.0.1", "mcp-server"}),
         public_url="",
-        dirs={
-            "images": image_dir,
-            "audio": audio_dir,
-            "videos": video_dir,
-        },
+        media_dir=tmp_path,
     )
 
 
@@ -70,11 +64,9 @@ def test_serves_media_kinds_and_rejects_invalid(
     image_dir.mkdir()
     audio_dir.mkdir()
     video_dir.mkdir()
-    monkeypatch.setenv("OPENAI_BASE_URL", "http://llm.invalid/v1")
-    monkeypatch.setenv("OPENAI_API_KEY", "test")
-    monkeypatch.setenv("IMAGE_DIR", str(image_dir))
-    monkeypatch.setenv("AUDIO_DIR", str(audio_dir))
-    monkeypatch.setenv("VIDEO_DIR", str(video_dir))
+    monkeypatch.setenv("GATEWAY_BASE_URL", "http://llm.invalid/v1")
+    monkeypatch.setenv("GATEWAY_API_KEY", "test")
+    monkeypatch.setenv("MEDIA_DIR", str(tmp_path))
 
     image_id = uuid.uuid4().hex
     audio_id = uuid.uuid4().hex
@@ -110,8 +102,10 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
     audio_id = uuid.uuid4().hex
     png_bytes = _make_png((0, 255, 0))
     wav_bytes = _make_wav()
-    (media_store.dirs["images"] / f"{image_id}.png").write_bytes(png_bytes)
-    (media_store.dirs["audio"] / f"{audio_id}.wav").write_bytes(wav_bytes)
+    (media_store.media_dir / "images" / f"{image_id}.png").write_bytes(
+        png_bytes,
+    )
+    (media_store.media_dir / "audio" / f"{audio_id}.wav").write_bytes(wav_bytes)
     client = httpx.AsyncClient()
 
     async def run() -> None:
@@ -172,18 +166,22 @@ def test_atomic_video_pipeline_end_to_end(
     img1 = uuid.uuid4().hex
     img2 = uuid.uuid4().hex
     aud = uuid.uuid4().hex
-    (media_store.dirs["images"] / f"{img1}.png").write_bytes(
+    (media_store.media_dir / "images" / f"{img1}.png").write_bytes(
         _make_png((255, 0, 0)),
     )
-    (media_store.dirs["images"] / f"{img2}.png").write_bytes(
+    (media_store.media_dir / "images" / f"{img2}.png").write_bytes(
         _make_png((0, 0, 255)),
     )
-    (media_store.dirs["audio"] / f"{aud}.wav").write_bytes(_make_wav(0.6))
+    (media_store.media_dir / "audio" / f"{aud}.wav").write_bytes(_make_wav(0.6))
 
     mcp = mcpserver.MCPServer("test-video")
     client = httpx.AsyncClient()
-    video.register(mcp, media_store, client)
-    media.register(mcp, media_store)
+    for tool in (
+        *audio.build_tools(types.SimpleNamespace(), media_store, client),
+        *video.build_tools(media_store, client),
+        *media.build_tools(media_store),
+    ):
+        mcp.add_tool(tool)
 
     async def _wait_video(cid: str) -> None:
         st = await mcp.call_tool(
@@ -191,10 +189,9 @@ def test_atomic_video_pipeline_end_to_end(
             {"job_id": cid, "wait_seconds": 15.0},
         )
         assert st.structured_content["status"] == "completed"
-        assert st.structured_content["media_url"] == f"/media/videos/{cid}.mp4"
+        assert st.structured_content["url"] == f"/media/videos/{cid}.mp4"
 
     async def run() -> None:
-
         probed_audio = await mcp.call_tool(
             "probe_media",
             {"source": f"http://mcp-server:8000/media/audio/{aud}.wav"},
@@ -288,4 +285,8 @@ def test_atomic_video_pipeline_end_to_end(
         assert probed_final.structured_content["has_video"] is True
         assert probed_final.structured_content["has_audio"] is True
 
-    asyncio.run(run())
+    async def run_with_jobs() -> None:
+        async with media_store.jobs.running():
+            await run()
+
+    asyncio.run(run_with_jobs())

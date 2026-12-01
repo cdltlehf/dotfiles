@@ -17,9 +17,10 @@ import sqlite3
 from typing import Annotated, Final
 import uuid
 
-from mcp.server import mcpserver
 import openai
 import pydantic
+
+from mcp_server import tool
 
 # Standard RRF smoothing constant (Cormack et al., 2009).
 _RRF_K: Final[int] = 60
@@ -41,6 +42,24 @@ class MemoryStore:
     embedding_model: str = "default"
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
     schema_initialized: bool = False
+
+    @contextlib.contextmanager
+    def connect(self) -> Generator[sqlite3.Connection]:
+        """Open a transaction, creating the schema on first use."""
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self.database_path)
+        connection.row_factory = sqlite3.Row
+        try:
+            if not self.schema_initialized:
+                connection.executescript(_SCHEMA_SQL)
+                self.schema_initialized = True
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
 
 class MemoryItem(pydantic.BaseModel):
@@ -68,7 +87,7 @@ class MemoryForgetResult(pydantic.BaseModel):
     deleted: bool
 
 
-def _now_utc() -> dt.datetime:
+def _get_utc_now() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
@@ -115,26 +134,6 @@ def _build_fts_query(query: str) -> str | None:
     return " OR ".join(escaped)
 
 
-@contextlib.contextmanager
-def _open_database(
-    store: MemoryStore,
-) -> Generator[sqlite3.Connection]:
-    store.database_path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(store.database_path)
-    connection.row_factory = sqlite3.Row
-    try:
-        if not store.schema_initialized:
-            connection.executescript(_SCHEMA_SQL)
-            store.schema_initialized = True
-        yield connection
-        connection.commit()
-    except Exception:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
-
-
 def _purge_expired(connection: sqlite3.Connection, now_iso: str) -> None:
     expired_ids = [
         (str(row["id"]),)
@@ -153,58 +152,73 @@ def _purge_expired(connection: sqlite3.Connection, now_iso: str) -> None:
     )
 
 
+def _write_memory_row(
+    connection: sqlite3.Connection,
+    item: MemoryItem,
+    embedding: tuple[float, ...],
+    embedding_model: str,
+) -> str:
+    blob = _pack_vector(embedding)
+    tags_json = json.dumps(item.tags, ensure_ascii=False)
+    existing = connection.execute(
+        "SELECT id FROM memories WHERE scope = ? AND content = ?",
+        (item.scope, item.content),
+    ).fetchone()
+    if existing:
+        memory_id = str(existing["id"])
+        connection.execute(
+            "UPDATE memories SET tags_json = ?, embedding = ?, "
+            "embedding_dim = ?, embedding_model = ?, created_at = ?, "
+            "expires_at = ? WHERE id = ?",
+            (
+                tags_json,
+                blob,
+                len(embedding),
+                embedding_model,
+                item.created_at,
+                item.expires_at,
+                memory_id,
+            ),
+        )
+        connection.execute(
+            "DELETE FROM memories_fts WHERE memory_id = ?",
+            (memory_id,),
+        )
+        return memory_id
+    connection.execute(
+        "INSERT INTO memories (id, scope, content, tags_json, "
+        "embedding, embedding_dim, embedding_model, created_at, "
+        "expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            item.memory_id,
+            item.scope,
+            item.content,
+            tags_json,
+            blob,
+            len(embedding),
+            embedding_model,
+            item.created_at,
+            item.expires_at,
+        ),
+    )
+    return item.memory_id
+
+
 def _upsert_memory_sync(
     store: MemoryStore,
     item: MemoryItem,
     embedding: tuple[float, ...],
     embedding_model: str,
 ) -> MemoryItem:
-    blob = _pack_vector(embedding)
-    tags_json = json.dumps(item.tags, ensure_ascii=False)
     tags_text = " ".join(item.tags)
-    with _open_database(store) as connection:
+    with store.connect() as connection:
         _purge_expired(connection, item.created_at)
-        existing = connection.execute(
-            "SELECT id FROM memories WHERE scope = ? AND content = ?",
-            (item.scope, item.content),
-        ).fetchone()
-        memory_id = str(existing["id"]) if existing else item.memory_id
-        if existing:
-            connection.execute(
-                "UPDATE memories SET tags_json = ?, embedding = ?, "
-                "embedding_dim = ?, embedding_model = ?, created_at = ?, "
-                "expires_at = ? WHERE id = ?",
-                (
-                    tags_json,
-                    blob,
-                    len(embedding),
-                    embedding_model,
-                    item.created_at,
-                    item.expires_at,
-                    memory_id,
-                ),
-            )
-            connection.execute(
-                "DELETE FROM memories_fts WHERE memory_id = ?",
-                (memory_id,),
-            )
-        else:
-            connection.execute(
-                "INSERT INTO memories (id, scope, content, tags_json, "
-                "embedding, embedding_dim, embedding_model, created_at, "
-                "expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    memory_id,
-                    item.scope,
-                    item.content,
-                    tags_json,
-                    blob,
-                    len(embedding),
-                    embedding_model,
-                    item.created_at,
-                    item.expires_at,
-                ),
-            )
+        memory_id = _write_memory_row(
+            connection,
+            item,
+            embedding,
+            embedding_model,
+        )
         connection.execute(
             "INSERT INTO memories_fts (memory_id, scope, content, tags) "
             "VALUES (?, ?, ?, ?)",
@@ -251,7 +265,7 @@ def _rank_vectors(
     }
 
 
-def _rrf_score(
+def _compute_rrf_score(
     memory_id: str,
     vec_ranks: dict[str, int],
     fts_ranks: dict[str, int],
@@ -265,7 +279,7 @@ def _rrf_score(
     return vec_part + fts_part
 
 
-def _row_to_memory(row: sqlite3.Row, score: float) -> MemoryItem:
+def _parse_memory_row(row: sqlite3.Row, score: float) -> MemoryItem:
     raw_expires = row["expires_at"]
     return MemoryItem(
         memory_id=str(row["id"]),
@@ -278,38 +292,27 @@ def _row_to_memory(row: sqlite3.Row, score: float) -> MemoryItem:
     )
 
 
-def _recall_sync(
-    store: MemoryStore,
-    query_text: str,
+@dataclasses.dataclass(frozen=True)
+class _RecallQuery:
+    text: str
+    vector: tuple[float, ...]
+    scope: str | None
+    limit: int
+
+
+def _rank_candidates(
+    rows: list[sqlite3.Row],
+    fts_ranks: dict[str, int],
     query_vec: tuple[float, ...],
-    scope: str | None,
     limit: int,
 ) -> list[MemoryItem]:
-    if not store.database_path.exists():
-        return []
-    now_iso = _now_utc().isoformat()
-    with _open_database(store) as connection:
-        _purge_expired(connection, now_iso)
-        rows = connection.execute(
-            "SELECT id, scope, content, tags_json, embedding, "
-            "embedding_dim, created_at, expires_at FROM memories "
-            "WHERE (expires_at IS NULL OR expires_at > ?) "
-            "AND (? IS NULL OR scope = ?)",
-            (now_iso, scope, scope),
-        ).fetchall()
-        fts_ranks = _fetch_fts_ranks(
-            connection,
-            _build_fts_query(query_text),
-            scope,
-        )
-
     rows_by_id = {str(row["id"]): row for row in rows}
     vec_ranks = _rank_vectors(rows, query_vec)
     candidate_ids = set(vec_ranks) | (set(fts_ranks) & set(rows_by_id))
     ranked = [
         (
-            score := _rrf_score(memory_id, vec_ranks, fts_ranks),
-            _row_to_memory(rows_by_id[memory_id], score),
+            score := _compute_rrf_score(memory_id, vec_ranks, fts_ranks),
+            _parse_memory_row(rows_by_id[memory_id], score),
         )
         for memory_id in candidate_ids
     ]
@@ -320,10 +323,34 @@ def _recall_sync(
     return [item for _, item in ranked[:limit]]
 
 
+def _recall_sync(
+    store: MemoryStore,
+    query: _RecallQuery,
+) -> list[MemoryItem]:
+    if not store.database_path.exists():
+        return []
+    now_iso = _get_utc_now().isoformat()
+    with store.connect() as connection:
+        _purge_expired(connection, now_iso)
+        rows = connection.execute(
+            "SELECT id, scope, content, tags_json, embedding, "
+            "embedding_dim, created_at, expires_at FROM memories "
+            "WHERE (expires_at IS NULL OR expires_at > ?) "
+            "AND (? IS NULL OR scope = ?)",
+            (now_iso, query.scope, query.scope),
+        ).fetchall()
+        fts_ranks = _fetch_fts_ranks(
+            connection,
+            _build_fts_query(query.text),
+            query.scope,
+        )
+    return _rank_candidates(rows, fts_ranks, query.vector, query.limit)
+
+
 def _forget_sync(store: MemoryStore, memory_id: str) -> bool:
     if not store.database_path.exists():
         return False
-    with _open_database(store) as connection:
+    with store.connect() as connection:
         cursor = connection.execute(
             "DELETE FROM memories WHERE id = ?",
             (memory_id,),
@@ -379,23 +406,18 @@ _MEMORY_ID_FIELD = pydantic.Field(
 )
 
 
-def register(
-    mcp: mcpserver.MCPServer[object],
+def build_tools(
     openai_client: openai.AsyncClient,
     *,
     database_path: pathlib.Path,
     embedding_model: str = "default",
-    enable_memory: bool = True,
-) -> None:
-    """Register long-term memory tools on the MCP server."""
-    if not enable_memory:
-        return
+) -> tuple[tool.Tool, ...]:
+    """Build long-term memory tools."""
     store = MemoryStore(
         database_path=database_path,
         embedding_model=embedding_model,
     )
 
-    @mcp.tool()
     async def remember(
         content: Annotated[str, _MEMORY_CONTENT_FIELD],
         scope: Annotated[str, _MEMORY_SCOPE_FIELD] = "global",
@@ -406,7 +428,7 @@ def register(
         cleaned_content = _require_non_empty(content, "content")
         cleaned_scope = _require_non_empty(scope, "scope")
         cleaned_tags = _normalize_tags(tags)
-        now = _now_utc()
+        now = _get_utc_now()
         expires_at = (
             (now + dt.timedelta(days=ttl_days)).isoformat()
             if ttl_days is not None
@@ -434,7 +456,6 @@ def register(
                 store.embedding_model or "default",
             )
 
-    @mcp.tool()
     async def recall(
         query: Annotated[str, _MEMORY_QUERY_FIELD],
         scope: Annotated[str | None, _MEMORY_SCOPE_FILTER_FIELD] = None,
@@ -450,18 +471,20 @@ def register(
             store.embedding_model,
             cleaned_query,
         )
+        recall_query = _RecallQuery(
+            text=cleaned_query,
+            vector=query_vec,
+            scope=cleaned_scope,
+            limit=limit,
+        )
         async with store.lock:
             memories = await asyncio.to_thread(
                 _recall_sync,
                 store,
-                cleaned_query,
-                query_vec,
-                cleaned_scope,
-                limit,
+                recall_query,
             )
         return MemoryRecallResult(memories=memories)
 
-    @mcp.tool()
     async def forget(
         memory_id: Annotated[str, _MEMORY_ID_FIELD],
     ) -> MemoryForgetResult:
@@ -474,3 +497,5 @@ def register(
                 cleaned_id,
             )
         return MemoryForgetResult(memory_id=cleaned_id, deleted=deleted)
+
+    return (remember, recall, forget)
