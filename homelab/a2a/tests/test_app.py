@@ -71,6 +71,12 @@ class FakeLlm:
 
 def _sse_response(reply: JsonObject) -> httpx2.Response:
     chunks: list[dict[str, object]] = []
+    reasoning = reply.get("reasoning_content")
+    if isinstance(reasoning, str):
+        chunks.extend(
+            {"reasoning_content": reasoning[offset : offset + 3]}
+            for offset in range(0, len(reasoning), 3)
+        )
     content = reply.get("content")
     if isinstance(content, str):
         chunks.extend(
@@ -531,6 +537,34 @@ def test_streams_text_chunks_and_suppresses_silent_prefix(
         and event["result"]["artifactUpdate"]["artifact"].get("parts")
     ]
     assert "".join(diverged) == "NO_IDEA"
+
+
+def test_streams_thinking_as_working_status(
+    client: testclient.TestClient,
+    llm: FakeLlm,
+) -> None:
+    llm.replies += [
+        {"reasoning_content": "Let me think.", "content": "Answer."},
+    ]
+
+    events = _stream_events(client, "plain", "Think first")
+    thoughts = [
+        part["text"]
+        for event in events
+        if "statusUpdate" in event.get("result", {})
+        for part in event["result"]["statusUpdate"]["status"]
+        .get("message", {})
+        .get("parts", [])
+        if part.get("metadata", {}).get("adk_thought") is True
+    ]
+    answers = [
+        event["result"]["artifactUpdate"]["artifact"]["parts"][0]["text"]
+        for event in events
+        if "artifactUpdate" in event.get("result", {})
+        and event["result"]["artifactUpdate"]["artifact"].get("parts")
+    ]
+    assert "".join(thoughts) == "Let me think."
+    assert "".join(answers) == "Answer."
 
 
 def test_rejects_duplicate_tool_names(

@@ -99,6 +99,20 @@ class Settings:
     connect: Callable[[str], mcp.Client] = mcp.Client
 
 
+@dataclasses.dataclass(frozen=True)
+class _StreamSink:
+    on_text: Callable[[str], Awaitable[None]]
+    on_thought: Callable[[str], Awaitable[None]]
+
+
+def _extract_reasoning(delta: chat.chat_completion_chunk.ChoiceDelta) -> str:
+    extra = delta.model_extra
+    if not isinstance(extra, dict):
+        return ""
+    reasoning = extra.get("reasoning_content")
+    return reasoning if isinstance(reasoning, str) else ""
+
+
 class Agent(agent_execution.AgentExecutor):
     """Answers A2A messages with an LLM that can call MCP tools.
 
@@ -166,6 +180,11 @@ class Agent(agent_execution.AgentExecutor):
             )
             streamed_text = True
 
+        async def on_thought(chunk: str) -> None:
+            part = a2a_types.Part(text=chunk, metadata={"adk_thought": True})
+            await updater.start_work(message=updater.new_agent_message([part]))
+
+        sink = _StreamSink(on_text=on_text, on_thought=on_thought)
         current = asyncio.current_task()
         if current is not None:
             self._running[task.id] = current
@@ -174,7 +193,7 @@ class Agent(agent_execution.AgentExecutor):
                 task.context_id,
                 context.message,
                 updater,
-                on_text,
+                sink,
             )
         except asyncio.CancelledError:
             self._running.pop(task.id, None)
@@ -199,13 +218,13 @@ class Agent(agent_execution.AgentExecutor):
         context_id: str,
         message: a2a_types.Message,
         updater: tasks.TaskUpdater,
-        on_text: Callable[[str], Awaitable[None]],
+        sink: _StreamSink,
     ) -> list[a2a_types.Part]:
         async with self._lock_for(context_id):
             await updater.start_work()
             history = list(self._histories.get(context_id, ()))
             turn: list[Message] = [_user_message(message)]
-            files, budget = await self._run_turn(history, turn, on_text)
+            files, budget = await self._run_turn(history, turn, sink)
             self._save_history(
                 context_id,
                 _trim([*history, *turn], budget),
@@ -228,7 +247,7 @@ class Agent(agent_execution.AgentExecutor):
         self,
         history: list[Message],
         turn: list[Message],
-        on_text: Callable[[str], Awaitable[None]],
+        sink: _StreamSink,
     ) -> tuple[list[a2a_types.Part], int]:
         """Call the LLM and tools until it replies, appending to ``turn``."""
         system: Message = {
@@ -263,7 +282,7 @@ class Agent(agent_execution.AgentExecutor):
                         *_trim([*history, *turn], budget),
                     ],
                     tools=tools,
-                    on_text=on_text,
+                    sink=sink,
                 )
                 turn.append(_assistant_message(reply or None, calls))
                 if not calls:
@@ -289,7 +308,7 @@ class Agent(agent_execution.AgentExecutor):
         *,
         messages: list[Message],
         tools: list[chat.ChatCompletionToolUnionParam],
-        on_text: Callable[[str], Awaitable[None]],
+        sink: _StreamSink,
     ) -> tuple[str, list[chat.ChatCompletionMessageFunctionToolCall]]:
         """Stream one chat completion step, buffering any NO_REPLY prefix."""
         stream = await self._settings.llm.chat.completions.create(
@@ -311,15 +330,17 @@ class Agent(agent_execution.AgentExecutor):
                     continue
                 delta = chunk.choices[0].delta
                 _merge_tool_calls(raw_calls, delta.tool_calls)
+                if reasoning := _extract_reasoning(delta):
+                    await sink.on_thought(reasoning)
                 if not delta.content:
                     continue
                 content_parts.append(delta.content)
                 if streamed:
-                    await on_text(delta.content)
+                    await sink.on_text(delta.content)
                 elif not raw_calls:
                     pending += delta.content
                     if not SILENT_REPLY.startswith(pending.strip()):
-                        await on_text(pending)
+                        await sink.on_text(pending)
                         pending = ""
                         streamed = True
         full_text = "".join(content_parts)
@@ -329,7 +350,7 @@ class Agent(agent_execution.AgentExecutor):
             and not streamed
             and full_text.strip() not in {"", SILENT_REPLY}
         ):
-            await on_text(full_text)
+            await sink.on_text(full_text)
         return full_text, calls
 
 
