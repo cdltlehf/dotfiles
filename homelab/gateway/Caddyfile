@@ -125,7 +125,7 @@
 	}
 
 	handle {
-		reverse_proxy a2a:8000
+		respond "Not Found" 404
 	}
 }
 

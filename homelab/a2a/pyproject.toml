@@ -1,0 +1,109 @@
+[build-system]
+build-backend = "uv_build"
+requires = ["uv_build>=0.13.0,<0.14.0"]
+
+[project]
+authors = [{ name = "cdltlehf" }]
+dependencies = [
+  "a2a-sdk[http-server]>=1.4.0",
+  "mcp>=2.3.0",
+  "openai>=3.0.0",
+  "pydantic>=2.0.0",
+  "pyyaml>=6.0.0",
+  "uvicorn>=0.30.0",
+]
+description = "A2A server for the homelab agents"
+license = "MIT"
+name = "a2a-server"
+requires-python = ">=3.14"
+version = "0.1.0"
+
+[project.scripts]
+a2a-server = "a2a_server.app:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0.0"]
+
+[tool.ruff]
+line-length = 80
+preview = true
+
+[tool.ruff.format]
+docstring-code-format = true
+docstring-code-line-length = 80
+
+[tool.ruff.lint]
+ignore = [
+  # Conflict with the Ruff formatter:
+  # https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
+  "avoidable-escaped-quote",
+  "bad-quotes-docstring",
+  "bad-quotes-inline-string",
+  "bad-quotes-multiline-string",
+  "docstring-tab-indentation",
+  "indentation-with-invalid-multiple",
+  "indentation-with-invalid-multiple-comment",
+  "over-indented",
+  "prohibited-trailing-comma",
+  "tab-indentation",
+  "triple-single-quotes",
+  "unnecessary-escaped-quote",
+  # Google 3.2 lets a line run past 80 columns when the formatter cannot
+  # shorten it.
+  "line-too-long",
+  # Python 3.14 evaluates annotations lazily (PEP 649).
+  "future-required-type-annotation",
+  "future-rewritable-type-annotation",
+  "typing-only-first-party-import",
+  "typing-only-standard-library-import",
+  "typing-only-third-party-import",
+  # Google 3.8.3 allows one-line docstrings without Returns, Yields, or
+  # Raises. Revisit when Ruff skips one-line docstrings.
+  "docstring-missing-exception",
+  "docstring-missing-returns",
+  "docstring-missing-yields",
+  # Google 3.12 allows TODO comments with a link and avoids naming people.
+  # Revisit missing-todo-link when Ruff accepts a link in the parentheses.
+  "line-contains-todo",
+  "missing-todo-author",
+  "missing-todo-link",
+  # Google raises exceptions with f-string messages in its examples.
+  "f-string-in-exception",
+  "raise-vanilla-args",
+  "raw-string-in-exception",
+  # Google uses print in its examples and does not forbid it.
+  "print",
+]
+select = ["ALL"]
+
+# Google 3.8.2 requires license boilerplate in every file. The SPDX line
+# serves as the boilerplate, so no year or author has to be filled in.
+[tool.ruff.lint.flake8-copyright]
+notice-rgx = "SPDX-License-Identifier: "
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.isort]
+force-single-line = true
+force-sort-within-sections = true
+order-by-type = false
+single-line-exclusions = ["collections.abc", "typing", "typing_extensions"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*" = [
+  "assert",
+  "implicit-namespace-package",
+  "magic-value-comparison",
+  # Google 3.8.2.1 needs no docstring on a test module or a test_ method;
+  # pytest test_ functions are the same case. Helpers are left to review.
+  "undocumented-public-function",
+  "undocumented-public-module",
+]
+
+[tool.ruff.lint.pycodestyle]
+# Google 3.2 keeps docstrings within 80 columns.
+max-doc-length = 80
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
