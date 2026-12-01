@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: MIT
 """Time and public web fetch tools for mcp-server."""
 
-import asyncio
 import datetime as dt
 import re
 from typing import Annotated, Final, Literal
@@ -77,11 +76,10 @@ def register(
     """Register time and web fetch tools on server."""
 
     @server.tool()
-    async def get_current_time(
+    def get_current_time(
         timezone: Annotated[str, _TIMEZONE_FIELD] = "UTC",
     ) -> CurrentTimeResult:
         """Return the current date, time, and weekday for an IANA time zone."""
-        await asyncio.sleep(0)
         try:
             tz = zoneinfo.ZoneInfo(timezone)
         except zoneinfo.ZoneInfoNotFoundError as error:

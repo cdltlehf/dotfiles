@@ -379,9 +379,8 @@ def register_routes(
     """Register the shared HTTP route that serves generated media files."""
 
     @server.custom_route("/media/{kind}/{filename}", methods=["GET"])
-    async def serve_media(request: requests.Request) -> responses.Response:
+    def serve_media(request: requests.Request) -> responses.Response:
         """Serve a generated media file by kind and hex ID."""
-        await asyncio.sleep(0)
         kind = str(request.path_params.get("kind", ""))
         filename = str(request.path_params.get("filename", ""))
         media_kind = next((k for k in MEDIA_TYPES if k == kind), None)
