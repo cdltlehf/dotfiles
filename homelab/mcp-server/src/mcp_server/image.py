@@ -6,7 +6,7 @@ import base64
 import io
 import itertools
 import pathlib
-from typing import Annotated, Any, cast, Final
+from typing import Annotated, Final
 
 import httpx
 from mcp.server import mcpserver
@@ -26,18 +26,21 @@ _IMAGE_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
     ValueError,
 )
 
-_IMAGE_DIMENSION_FIELD = pydantic.Field(
-    gt=0,
-    le=4096,
-    multiple_of=8,
-    description="Output image dimension in pixels (multiple of 8, max 4096).",
+_IMAGE_PROMPT_FIELD = pydantic.Field(
+    description=(
+        "Visual description covering scene, subject, style, and composition."
+    ),
 )
-_NEGATIVE_PROMPT_FIELD = pydantic.Field(
-    description="Visual elements or subjects to exclude or remove.",
+_EDIT_PROMPT_FIELD = pydantic.Field(
+    description="What to change and what to preserve.",
 )
-_SEED_FIELD = pydantic.Field(
-    ge=0,
-    description="Optional random seed for reproducible generation.",
+_IMAGE_SOURCE_FIELD = pydantic.Field(
+    description="Source image HTTP/HTTPS URL or image job ID.",
+)
+_STRENGTH_FIELD = pydantic.Field(
+    ge=0.0,
+    le=1.0,
+    description="Denoising strength.",
 )
 
 
@@ -54,6 +57,35 @@ class LoraOption(pydantic.BaseModel):
         le=2.0,
         description="LoRA strength weight.",
     )
+
+
+class ImageOptions(pydantic.BaseModel):
+    """Optional parameters for image generation and editing."""
+
+    negative_prompt: str = pydantic.Field(
+        default="",
+        description="Visual elements or subjects to exclude or remove.",
+    )
+    width: int = pydantic.Field(
+        default=1024,
+        gt=0,
+        le=4096,
+        multiple_of=8,
+        description="Output width in pixels (multiple of 8, max 4096).",
+    )
+    height: int = pydantic.Field(
+        default=1024,
+        gt=0,
+        le=4096,
+        multiple_of=8,
+        description="Output height in pixels (multiple of 8, max 4096).",
+    )
+    seed: int | None = pydantic.Field(
+        default=None,
+        ge=0,
+        description="Optional random seed for reproducible generation.",
+    )
+    loras: list[LoraOption] | None = None
 
 
 def _combine_prompt(user_val: str, default_val: str) -> str:
@@ -115,7 +147,7 @@ async def _generate_and_save(
         formatted, size = spec
         response = await image_client.images.generate(
             prompt=formatted,
-            size=cast("Any", size),
+            size=size,
             response_format="b64_json",
         )
         image_bytes = _decode_image_response(response)
@@ -132,7 +164,7 @@ async def _edit_and_save(
     response = await image_client.images.edit(
         image=source_bytes,
         prompt=prompt,
-        size=cast("Any", size),
+        size=size,
         response_format="b64_json",
     )
     await asyncio.to_thread(
@@ -141,61 +173,53 @@ async def _edit_and_save(
     )
 
 
-def _register_generation(
-    server: mcpserver.MCPServer[Any],
+def register_generation(
+    server: mcpserver.MCPServer[object],
     image_client: openai.AsyncClient,
     http_client: httpx.AsyncClient,
     store: media.MediaStore,
     *,
-    default_positive_prompt: str,
-    default_negative_prompt: str,
+    default_positive_prompt: str = "",
+    default_negative_prompt: str = "",
 ) -> None:
+    """Register image generation tool on server."""
+
     @server.tool()
-    async def start_image_generation(  # ruff: ignore[too-many-arguments, unused-async]
-        prompt: Annotated[
-            str,
-            pydantic.Field(
-                description=(
-                    "Visual description covering scene, subject, "
-                    "style, and composition."
-                ),
-            ),
-        ],
+    async def start_image_generation(
+        prompt: Annotated[str, _IMAGE_PROMPT_FIELD],
         *,
-        negative_prompt: Annotated[str, _NEGATIVE_PROMPT_FIELD] = "",
-        width: Annotated[int, _IMAGE_DIMENSION_FIELD] = 1024,
-        height: Annotated[int, _IMAGE_DIMENSION_FIELD] = 1024,
-        seed: Annotated[int | None, _SEED_FIELD] = None,
+        options: ImageOptions | None = None,
         hires: sd_cpp.HiresOptions | None = None,
-        loras: list[LoraOption] | None = None,
     ) -> media.JobStatus:
         """Start an asynchronous image generation job."""
+        await asyncio.sleep(0)
+        opts = options or ImageOptions()
         job_id, output_path = media.new_artifact(store, "images")
         spec: sd_cpp.HiresRequest | tuple[str, str]
         if hires is not None:
             spec = sd_cpp.HiresRequest(
                 prompt=_append_loras(
                     _combine_prompt(prompt, default_positive_prompt),
-                    loras,
+                    opts.loras,
                 ),
                 negative_prompt=_combine_prompt(
-                    negative_prompt,
+                    opts.negative_prompt,
                     default_negative_prompt,
                 ),
-                width=width,
-                height=height,
+                width=opts.width,
+                height=opts.height,
                 hires=hires,
-                seed=seed,
+                seed=opts.seed,
             )
         else:
             formatted = _format_prompt(
                 prompt,
                 (default_positive_prompt, default_negative_prompt),
-                negative_prompt=negative_prompt,
-                seed=seed,
-                loras=loras,
+                negative_prompt=opts.negative_prompt,
+                seed=opts.seed,
+                loras=opts.loras,
             )
-            spec = (formatted, f"{width}x{height}")
+            spec = (formatted, f"{opts.width}x{opts.height}")
         work = _generate_and_save(output_path, image_client, http_client, spec)
         return media.submit_job(
             store,
@@ -206,49 +230,36 @@ def _register_generation(
         )
 
 
-def _register_edit(
-    server: mcpserver.MCPServer[Any],
+def register_edit(
+    server: mcpserver.MCPServer[object],
     image_client: openai.AsyncClient,
     http_client: httpx.AsyncClient,
     store: media.MediaStore,
     *,
-    default_positive_prompt: str,
-    default_negative_prompt: str,
+    default_positive_prompt: str = "",
+    default_negative_prompt: str = "",
 ) -> None:
+    """Register image editing tool on server."""
+
     @server.tool()
-    async def start_image_edit(  # ruff: ignore[too-many-arguments, unused-async]
-        prompt: Annotated[
-            str,
-            pydantic.Field(
-                description="What to change and what to preserve.",
-            ),
-        ],
-        source: Annotated[
-            str,
-            pydantic.Field(
-                description="Source image HTTP/HTTPS URL or image job ID.",
-            ),
-        ],
+    async def start_image_edit(
+        prompt: Annotated[str, _EDIT_PROMPT_FIELD],
+        source: Annotated[str, _IMAGE_SOURCE_FIELD],
         *,
-        negative_prompt: Annotated[str, _NEGATIVE_PROMPT_FIELD] = "",
-        strength: Annotated[
-            float | None,
-            pydantic.Field(ge=0.0, le=1.0, description="Denoising strength."),
-        ] = None,
-        width: Annotated[int, _IMAGE_DIMENSION_FIELD] = 1024,
-        height: Annotated[int, _IMAGE_DIMENSION_FIELD] = 1024,
-        seed: Annotated[int | None, _SEED_FIELD] = None,
-        loras: list[LoraOption] | None = None,
+        strength: Annotated[float | None, _STRENGTH_FIELD] = None,
+        options: ImageOptions | None = None,
     ) -> media.JobStatus:
         """Start an asynchronous image editing job from a job ID or URL."""
+        await asyncio.sleep(0)
+        opts = options or ImageOptions()
         job_id, output_path = media.new_artifact(store, "images")
         formatted = _format_prompt(
             prompt,
             (default_positive_prompt, default_negative_prompt),
-            negative_prompt=negative_prompt,
+            negative_prompt=opts.negative_prompt,
             strength=strength,
-            seed=seed,
-            loras=loras,
+            seed=opts.seed,
+            loras=opts.loras,
         )
 
         async def _run_edit() -> None:
@@ -264,7 +275,7 @@ def _register_edit(
                 image_client,
                 source_bytes,
                 formatted,
-                f"{width}x{height}",
+                f"{opts.width}x{opts.height}",
             )
 
         return media.submit_job(
@@ -303,10 +314,12 @@ def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
     return mcpserver.Image(data=encoded, format="jpeg")
 
 
-def _register_retrieval(
-    server: mcpserver.MCPServer[Any],
+def register_retrieval(
+    server: mcpserver.MCPServer[object],
     store: media.MediaStore,
 ) -> None:
+    """Register image retrieval tool on server."""
+
     @server.tool()
     async def get_image_result(
         job_id: Annotated[str, media.JOB_ID_FIELD],
@@ -329,38 +342,3 @@ def _register_retrieval(
                 error=f"Job {job_id} not found.",
             )
         return await asyncio.to_thread(_encode_inline_image, image_path)
-
-
-def register(  # ruff: ignore[too-many-arguments]
-    server: mcpserver.MCPServer[Any],
-    image_client: openai.AsyncClient,
-    http_client: httpx.AsyncClient,
-    store: media.MediaStore,
-    *,
-    default_positive_prompt: str = "",
-    default_negative_prompt: str = "",
-    enable_generate: bool = True,
-    enable_edit: bool = True,
-) -> None:
-    """Register enabled image tools on server."""
-    if not (enable_generate or enable_edit):
-        return
-    if enable_generate:
-        _register_generation(
-            server,
-            image_client,
-            http_client,
-            store,
-            default_positive_prompt=default_positive_prompt,
-            default_negative_prompt=default_negative_prompt,
-        )
-    if enable_edit:
-        _register_edit(
-            server,
-            image_client,
-            http_client,
-            store,
-            default_positive_prompt=default_positive_prompt,
-            default_negative_prompt=default_negative_prompt,
-        )
-    _register_retrieval(server, store)

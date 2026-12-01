@@ -4,7 +4,7 @@
 import asyncio
 import datetime as dt
 import re
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Final, Literal
 import zoneinfo
 
 import bs4
@@ -16,6 +16,31 @@ import pydantic
 from mcp_server import net
 
 _MAX_WEB_BYTES: Final[int] = 2 * 1024 * 1024
+
+_TIMEZONE_FIELD = pydantic.Field(
+    description="IANA time zone (e.g. 'Asia/Seoul').",
+)
+_URL_FIELD = pydantic.Field(description="Public HTTP or HTTPS URL.")
+_MAX_LENGTH_FIELD = pydantic.Field(
+    ge=1,
+    le=32000,
+    description="Max chars to return.",
+)
+_START_INDEX_FIELD = pydantic.Field(
+    ge=0,
+    description="Character offset to read from.",
+)
+_QUERY_FIELD = pydantic.Field(description="Search query string.")
+_MAX_RESULTS_FIELD = pydantic.Field(
+    ge=1,
+    le=20,
+    description="Max results to return.",
+)
+_LANGUAGE_FIELD = pydantic.Field(
+    description="Language code (e.g. 'all', 'ko').",
+)
+_TIME_RANGE_FIELD = pydantic.Field(description="Optional recency filter.")
+_CATEGORIES_FIELD = pydantic.Field(description="Optional SearXNG categories.")
 
 
 class CurrentTimeResult(pydantic.BaseModel):
@@ -44,7 +69,7 @@ def _html_to_markdown(html: str) -> str:
 
 
 def register(
-    server: mcpserver.MCPServer[Any],
+    server: mcpserver.MCPServer[object],
     http_client: httpx.AsyncClient,
     *,
     searxng_base_url: str,
@@ -53,10 +78,7 @@ def register(
 
     @server.tool()
     async def get_current_time(
-        timezone: Annotated[
-            str,
-            pydantic.Field(description="IANA time zone (e.g. 'Asia/Seoul')."),
-        ] = "UTC",
+        timezone: Annotated[str, _TIMEZONE_FIELD] = "UTC",
     ) -> CurrentTimeResult:
         """Return the current date, time, and weekday for an IANA time zone."""
         await asyncio.sleep(0)
@@ -73,18 +95,9 @@ def register(
 
     @server.tool()
     async def fetch_web(
-        url: Annotated[
-            str,
-            pydantic.Field(description="Public HTTP or HTTPS URL."),
-        ],
-        max_length: Annotated[
-            int,
-            pydantic.Field(ge=1, le=32000, description="Max chars to return."),
-        ] = 8000,
-        start_index: Annotated[
-            int,
-            pydantic.Field(ge=0, description="Character offset to read from."),
-        ] = 0,
+        url: Annotated[str, _URL_FIELD],
+        max_length: Annotated[int, _MAX_LENGTH_FIELD] = 8000,
+        start_index: Annotated[int, _START_INDEX_FIELD] = 0,
     ) -> str:
         """Fetch a public HTTP or HTTPS web page as Markdown or plain text."""
         raw_bytes, _, content_type, encoding = await net.fetch_limited(
@@ -112,26 +125,14 @@ def register(
 
     @server.tool()
     async def search_web(
-        query: Annotated[
-            str,
-            pydantic.Field(description="Search query string."),
-        ],
-        max_results: Annotated[
-            int,
-            pydantic.Field(ge=1, le=20, description="Max results to return."),
-        ] = 5,
-        language: Annotated[
-            str,
-            pydantic.Field(description="Language code (e.g. 'all', 'ko')."),
-        ] = "all",
+        query: Annotated[str, _QUERY_FIELD],
+        max_results: Annotated[int, _MAX_RESULTS_FIELD] = 5,
+        language: Annotated[str, _LANGUAGE_FIELD] = "all",
         time_range: Annotated[
             Literal["day", "week", "month", "year"] | None,
-            pydantic.Field(description="Optional recency filter."),
+            _TIME_RANGE_FIELD,
         ] = None,
-        categories: Annotated[
-            str | None,
-            pydantic.Field(description="Optional SearXNG categories."),
-        ] = None,
+        categories: Annotated[str | None, _CATEGORIES_FIELD] = None,
     ) -> list[SearchResultItem]:
         """Search the web via SearXNG for titles, URLs, and snippets."""
         params: dict[str, str] = {

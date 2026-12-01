@@ -2,7 +2,7 @@
 """Audio transcription and speech synthesis tools for mcp-server."""
 
 import asyncio
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Final, Literal
 
 import httpx
 from mcp import types as mcp_types
@@ -22,16 +22,13 @@ _AUDIO_URL_FIELD = pydantic.Field(
 _TRANSCRIPTION_FORMAT_FIELD = pydantic.Field(
     description="Output format for the transcription response.",
 )
+_TEXT_FIELD = pydantic.Field(
+    description="Text to synthesize into speech audio.",
+)
+_VOICE_FIELD = pydantic.Field(description="Optional voice identifier.")
 _LANGUAGE_FIELD = pydantic.Field(
     description="Optional ISO-639-1 language code.",
 )
-
-
-class SpeechResult(pydantic.BaseModel):
-    """Represents a synthesized speech audio file and its URL."""
-
-    audio_id: str
-    audio_url: str
 
 
 async def _fetch_audio_upload(
@@ -49,23 +46,23 @@ async def _fetch_audio_upload(
     return filename, audio_bytes, content_type or "application/octet-stream"
 
 
-def _register_transcribe(
-    server: mcpserver.MCPServer[Any],
+def register_transcribe(
+    server: mcpserver.MCPServer[object],
     openai_client: openai.AsyncClient,
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
     *,
-    transcribe_model: str,
+    transcribe_model: str = "default",
 ) -> None:
-    type AnnotatedResponseFormat = Annotated[
-        AudioResponseFormat,
-        _TRANSCRIPTION_FORMAT_FIELD,
-    ]
+    """Register audio transcription and translation tools on server."""
 
     @server.tool()
     async def transcribe_audio(
         audio_url: Annotated[str, _AUDIO_URL_FIELD],
-        response_format: AnnotatedResponseFormat = "json",
+        response_format: Annotated[
+            AudioResponseFormat,
+            _TRANSCRIPTION_FORMAT_FIELD,
+        ] = "json",
         language: Annotated[str | None, _LANGUAGE_FIELD] = None,
     ) -> str:
         """Transcribe an audio file from a URL into text or subtitles."""
@@ -100,25 +97,21 @@ def _register_transcribe(
         return translation if isinstance(translation, str) else translation.text
 
 
-def _register_speech(
-    server: mcpserver.MCPServer[Any],
+def register_speech(
+    server: mcpserver.MCPServer[object],
     openai_client: openai.AsyncClient,
     store: media.MediaStore,
     *,
-    speech_model: str,
+    speech_model: str = "default",
 ) -> None:
+    """Register speech synthesis tool on server."""
+
     @server.tool()
     async def generate_speech(
-        text: Annotated[
-            str,
-            pydantic.Field(description="Text to synthesize into speech audio."),
-        ],
-        voice: Annotated[
-            str | None,
-            pydantic.Field(description="Optional voice identifier."),
-        ] = None,
-        ctx: mcpserver.Context[Any] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, SpeechResult]:
+        text: Annotated[str, _TEXT_FIELD],
+        voice: Annotated[str | None, _VOICE_FIELD] = None,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.MediaResult]:
         """Synthesize speech from text and return its WAV audio URL."""
         audio_id, output_path = media.new_artifact(store, "audio")
         response = await openai_client.audio.speech.create(
@@ -128,35 +121,4 @@ def _register_speech(
             response_format="wav",
         )
         await asyncio.to_thread(output_path.write_bytes, response.content)
-        audio_url = media.media_url_for(store, ctx, "audio", audio_id)
-        result = SpeechResult(audio_id=audio_id, audio_url=audio_url)
-        return media.artifact_result(store, ctx, "audio", audio_id, result)
-
-
-def register(  # ruff: ignore[too-many-arguments]
-    server: mcpserver.MCPServer[Any],
-    openai_client: openai.AsyncClient,
-    store: media.MediaStore,
-    http_client: httpx.AsyncClient,
-    *,
-    speech_model: str = "default",
-    transcribe_model: str = "default",
-    enable_transcribe: bool = True,
-    enable_speech: bool = True,
-) -> None:
-    """Register enabled audio tools on server."""
-    if enable_transcribe:
-        _register_transcribe(
-            server,
-            openai_client,
-            store,
-            http_client,
-            transcribe_model=transcribe_model,
-        )
-    if enable_speech:
-        _register_speech(
-            server,
-            openai_client,
-            store,
-            speech_model=speech_model,
-        )
+        return media.artifact_result(store, ctx, "audio", audio_id)

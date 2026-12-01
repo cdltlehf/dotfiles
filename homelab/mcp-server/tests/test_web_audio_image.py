@@ -109,24 +109,19 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         public_url="http://localhost:18001",
         dirs={"images": tmp_path, "audio": audio_dir, "videos": tmp_path},
     )
-    audio.register(
+    audio.register_speech(
         server,
         openai_client,
         store,
-        types.SimpleNamespace(),
         speech_model="qwen-tts",
-        transcribe_model="whisper",
-        enable_transcribe=False,
-        enable_speech=True,
     )
 
     async def run() -> None:
         res = await server.call_tool("generate_speech", {"text": "hello"})
-        audio_id = res.structured_content["audio_id"]
-        assert (audio_dir / f"{audio_id}.wav").read_bytes() == b"RIFFfakewav"
-        assert res.structured_content["audio_url"].endswith(
-            f"/media/audio/{audio_id}.wav",
-        )
+        audio_url = res.structured_content["url"]
+        assert audio_url.startswith("http://localhost:18001/media/audio/")
+        filename = audio_url.rsplit("/", 1)[-1]
+        assert (audio_dir / filename).read_bytes() == b"RIFFfakewav"
 
     asyncio.run(run())
 
@@ -152,16 +147,15 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
     image_client = types.SimpleNamespace(
         images=types.SimpleNamespace(generate=fake_generate),
     )
-    image.register(
+    image.register_generation(
         server,
         image_client,
         types.SimpleNamespace(),
         store,
         default_positive_prompt="masterpiece",
         default_negative_prompt="blurry",
-        enable_generate=True,
-        enable_edit=False,
     )
+    image.register_retrieval(server, store)
     media.register(server, store)
 
     async def run() -> None:

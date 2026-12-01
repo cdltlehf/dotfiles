@@ -7,14 +7,13 @@ import json
 import pathlib
 import shutil
 import tempfile
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Final, Literal
 
 import httpx
 from mcp import types as mcp_types
 from mcp.server import mcpserver
 import pydantic
 
-from mcp_server import audio
 from mcp_server import media
 
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
@@ -50,13 +49,6 @@ class MediaInfo(pydantic.BaseModel):
     has_audio: bool
 
 
-class VideoResult(pydantic.BaseModel):
-    """Represents a generated or merged video file and its URL."""
-
-    video_id: str
-    video_url: str
-
-
 FitMode = Literal["contain", "cover", "stretch"]
 TransitionKind = Literal[
     "none",
@@ -69,105 +61,75 @@ TransitionKind = Literal[
     "wiperight",
 ]
 
-ImageSource = Annotated[
-    str,
-    pydantic.Field(
-        description="Source image: an HTTP/HTTPS URL or a completed image ID.",
-    ),
-]
-AudioSource = Annotated[
-    str,
-    pydantic.Field(
-        description="Source audio: an HTTP/HTTPS URL or a generated audio ID.",
-    ),
-]
-VideoSource = Annotated[
-    str,
-    pydantic.Field(
-        description="Source video: an HTTP/HTTPS URL or a completed video ID.",
-    ),
-]
-AnyMediaSource = Annotated[
-    str,
-    pydantic.Field(
-        description="Media HTTP/HTTPS URL or generated media ID.",
-    ),
-]
-AudioList = Annotated[
-    list[str],
-    pydantic.Field(
-        min_length=2,
-        max_length=20,
-        description="Ordered list of audio URLs or audio IDs to concatenate.",
-    ),
-]
-GapSeconds = Annotated[
-    float,
-    pydantic.Field(
-        ge=0.0,
-        le=10.0,
-        description="Silence gap in seconds inserted between audio clips.",
-    ),
-]
-VideoList = Annotated[
-    list[str],
-    pydantic.Field(
-        min_length=2,
-        max_length=20,
-        description="Ordered list of video URLs or video IDs to concatenate.",
-    ),
-]
-ClipDuration = Annotated[
-    float,
-    pydantic.Field(
+_IMAGE_SOURCE_FIELD = pydantic.Field(
+    description="Source image: an HTTP/HTTPS URL or a completed image ID.",
+)
+_AUDIO_SOURCE_FIELD = pydantic.Field(
+    description="Source audio: an HTTP/HTTPS URL or a generated audio ID.",
+)
+_VIDEO_SOURCE_FIELD = pydantic.Field(
+    description="Source video: an HTTP/HTTPS URL or a completed video ID.",
+)
+_ANY_MEDIA_SOURCE_FIELD = pydantic.Field(
+    description="Media HTTP/HTTPS URL or generated media ID.",
+)
+_AUDIO_LIST_FIELD = pydantic.Field(
+    min_length=2,
+    max_length=20,
+    description="Ordered list of audio URLs or audio IDs to concatenate.",
+)
+_GAP_SECONDS_FIELD = pydantic.Field(
+    ge=0.0,
+    le=10.0,
+    description="Silence gap in seconds inserted between audio clips.",
+)
+_VIDEO_LIST_FIELD = pydantic.Field(
+    min_length=2,
+    max_length=20,
+    description="Ordered list of video URLs or video IDs to concatenate.",
+)
+_TRANSITION_SECONDS_FIELD = pydantic.Field(
+    gt=0.0,
+    le=2.0,
+    description="Transition duration in seconds when transition is 'fade'.",
+)
+
+
+class ClipOptions(pydantic.BaseModel):
+    """Rendering options for turning an image or color into an MP4 clip."""
+
+    duration: float = pydantic.Field(
+        default=3.0,
         gt=0.0,
         le=300.0,
         description="Clip duration in seconds.",
-    ),
-]
-VideoDimension = Annotated[
-    int,
-    pydantic.Field(
+    )
+    width: int = pydantic.Field(
+        default=1280,
         gt=0,
         le=1920,
         multiple_of=2,
-        description="Output video dimension in pixels (even, max 1920).",
-    ),
-]
-VideoFps = Annotated[
-    int,
-    pydantic.Field(
+        description="Output video width in pixels (even, max 1920).",
+    )
+    height: int = pydantic.Field(
+        default=720,
+        gt=0,
+        le=1920,
+        multiple_of=2,
+        description="Output video height in pixels (even, max 1920).",
+    )
+    fps: int = pydantic.Field(
+        default=24,
         ge=1,
         le=60,
         description="Output video frame rate.",
-    ),
-]
-HexColor = Annotated[
-    str,
-    pydantic.Field(
+    )
+    fit: FitMode = "contain"
+    background_color: str = pydantic.Field(
+        default="#000000",
         pattern=r"^#[0-9a-fA-F]{6}$",
         description="Padding color as #RRGGBB hex for 'contain' fit.",
-    ),
-]
-TransitionSeconds = Annotated[
-    float,
-    pydantic.Field(
-        gt=0.0,
-        le=2.0,
-        description="Transition duration in seconds when transition is 'fade'.",
-    ),
-]
-
-
-@dataclasses.dataclass(frozen=True)
-class _ImageClipOptions:
-    image: str | None
-    duration: float
-    width: int
-    height: int
-    fps: int
-    fit: FitMode
-    background_color: str
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -234,7 +196,7 @@ async def _probe_path(path: pathlib.Path) -> MediaInfo:
     )
 
 
-def _scale_filter(options: _ImageClipOptions) -> str:
+def _scale_filter(options: ClipOptions) -> str:
     w, h = options.width, options.height
     if options.fit == "cover":
         return (
@@ -254,12 +216,13 @@ async def _render_image_clip(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
     output_path: pathlib.Path,
-    options: _ImageClipOptions,
+    image: str | None,
+    options: ClipOptions,
 ) -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         rendered = tmp / "output.mp4"
-        if options.image is None:
+        if image is None:
             color_src = (
                 f"color=c={options.background_color}:"
                 f"s={options.width}x{options.height}:"
@@ -279,7 +242,7 @@ async def _render_image_clip(
             data, _, _ = await media.fetch_media(
                 store,
                 http_client,
-                options.image,
+                image,
                 expected_kind="images",
                 max_bytes=_MAX_IMAGE_BYTES,
             )
@@ -382,12 +345,14 @@ async def _render_concat(
 
 
 def _register_probe(
-    server: mcpserver.MCPServer[Any],
+    server: mcpserver.MCPServer[object],
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
 ) -> None:
     @server.tool()
-    async def probe_media(source: AnyMediaSource) -> MediaInfo:
+    async def probe_media(
+        source: Annotated[str, _ANY_MEDIA_SOURCE_FIELD],
+    ) -> MediaInfo:
         """Inspect duration, dimensions, and stream presence of media."""
         with tempfile.TemporaryDirectory() as tmpdir:
             data, name = await media.fetch_any_media(
@@ -403,33 +368,26 @@ def _register_probe(
 
 
 def _register_clips(
-    server: mcpserver.MCPServer[Any],
+    server: mcpserver.MCPServer[object],
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
 ) -> None:
     @server.tool()
-    async def start_image_to_video(  # ruff: ignore[too-many-arguments, unused-async]
-        image: ImageSource | None = None,
+    async def start_image_to_video(
+        image: Annotated[str | None, _IMAGE_SOURCE_FIELD] = None,
         *,
-        duration: ClipDuration = 3.0,
-        width: VideoDimension = 1280,
-        height: VideoDimension = 720,
-        fps: VideoFps = 24,
-        fit: FitMode = "contain",
-        background_color: HexColor = "#000000",
+        options: ClipOptions | None = None,
     ) -> media.JobStatus:
         """Start an async job turning an image (or blank color) into MP4."""
+        await asyncio.sleep(0)
         job_id, output_path = media.new_artifact(store, "videos")
-        options = _ImageClipOptions(
-            image=image,
-            duration=duration,
-            width=width,
-            height=height,
-            fps=fps,
-            fit=fit,
-            background_color=background_color,
+        work = _render_image_clip(
+            store,
+            http_client,
+            output_path,
+            image,
+            options or ClipOptions(),
         )
-        work = _render_image_clip(store, http_client, output_path, options)
         return media.submit_job(
             store,
             job_id,
@@ -439,13 +397,14 @@ def _register_clips(
         )
 
     @server.tool()
-    async def start_concat_videos(  # ruff: ignore[unused-async]
-        videos: VideoList,
+    async def start_concat_videos(
+        videos: Annotated[list[str], _VIDEO_LIST_FIELD],
         *,
         transition: TransitionKind = "none",
-        transition_seconds: TransitionSeconds = 0.5,
+        transition_seconds: Annotated[float, _TRANSITION_SECONDS_FIELD] = 0.5,
     ) -> media.JobStatus:
         """Start an async job concatenating video clips in sequence."""
+        await asyncio.sleep(0)
         job_id, output_path = media.new_artifact(store, "videos")
         options = _ConcatOptions(
             videos=videos,
@@ -519,16 +478,16 @@ async def _concat_audio_files(
 
 
 def _register_audio_merge(
-    server: mcpserver.MCPServer[Any],
+    server: mcpserver.MCPServer[object],
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
 ) -> None:
     @server.tool()
     async def merge_video_audio(
-        video: VideoSource,
-        audio: AudioSource,
-        ctx: mcpserver.Context[Any] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, VideoResult]:
+        video: Annotated[str, _VIDEO_SOURCE_FIELD],
+        audio: Annotated[str, _AUDIO_SOURCE_FIELD],
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.MediaResult]:
         """Mux an audio track onto a video without re-encoding video."""
         video_id, output_path = media.new_artifact(store, "videos")
 
@@ -582,22 +541,15 @@ def _register_audio_merge(
                 str(output_path),
             )
 
-        video_url = media.media_url_for(store, ctx, "videos", video_id)
-        return media.artifact_result(
-            store,
-            ctx,
-            "videos",
-            video_id,
-            VideoResult(video_id=video_id, video_url=video_url),
-        )
+        return media.artifact_result(store, ctx, "videos", video_id)
 
     @server.tool()
     async def concat_audio(
-        audio_list: AudioList,
+        audio_list: Annotated[list[str], _AUDIO_LIST_FIELD],
         *,
-        gap_seconds: GapSeconds = 0.0,
-        ctx: mcpserver.Context[Any] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, audio.SpeechResult]:
+        gap_seconds: Annotated[float, _GAP_SECONDS_FIELD] = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.MediaResult]:
         """Concatenate audio files into one WAV with optional silence gaps."""
         audio_id, output_path = media.new_artifact(store, "audio")
         await _concat_audio_files(
@@ -607,18 +559,11 @@ def _register_audio_merge(
             gap_seconds,
             output_path,
         )
-        audio_url = media.media_url_for(store, ctx, "audio", audio_id)
-        return media.artifact_result(
-            store,
-            ctx,
-            "audio",
-            audio_id,
-            audio.SpeechResult(audio_id=audio_id, audio_url=audio_url),
-        )
+        return media.artifact_result(store, ctx, "audio", audio_id)
 
 
 def register(
-    server: mcpserver.MCPServer[Any],
+    server: mcpserver.MCPServer[object],
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
 ) -> None:

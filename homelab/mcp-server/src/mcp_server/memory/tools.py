@@ -14,7 +14,7 @@ import operator
 import pathlib
 import re
 import sqlite3
-from typing import Annotated, Any, Final
+from typing import Annotated, Final
 import uuid
 
 from mcp.server import mcpserver
@@ -348,48 +348,39 @@ async def _embed_text(
     return _normalize_vector(response.data[0].embedding)
 
 
-MemoryContent = Annotated[
-    str,
-    pydantic.Field(
-        min_length=1,
-        description="Fact, preference, or decision to remember.",
-    ),
-]
-MemoryScope = Annotated[
-    str,
-    pydantic.Field(description="Memory namespace (e.g., 'global', 'private')."),
-]
-MemoryTags = Annotated[
-    list[str] | None,
-    pydantic.Field(description="Optional short tags for keyword filtering."),
-]
-MemoryTtlDays = Annotated[
-    int | None,
-    pydantic.Field(gt=0, description="Optional retention period in days."),
-]
-MemoryQuery = Annotated[
-    str,
-    pydantic.Field(
-        min_length=1,
-        description="Natural language query or keywords to search.",
-    ),
-]
-MemoryScopeFilter = Annotated[
-    str | None,
-    pydantic.Field(description="Optional namespace filter; omit for all."),
-]
-MemoryLimit = Annotated[
-    int,
-    pydantic.Field(ge=1, description="Maximum number of memories to return."),
-]
-MemoryId = Annotated[
-    str,
-    pydantic.Field(min_length=1, description="ID of the memory to delete."),
-]
+_MEMORY_CONTENT_FIELD = pydantic.Field(
+    min_length=1,
+    description="Fact, preference, or decision to remember.",
+)
+_MEMORY_SCOPE_FIELD = pydantic.Field(
+    description="Memory namespace (e.g., 'global', 'private').",
+)
+_MEMORY_TAGS_FIELD = pydantic.Field(
+    description="Optional short tags for keyword filtering.",
+)
+_MEMORY_TTL_DAYS_FIELD = pydantic.Field(
+    gt=0,
+    description="Optional retention period in days.",
+)
+_MEMORY_QUERY_FIELD = pydantic.Field(
+    min_length=1,
+    description="Natural language query or keywords to search.",
+)
+_MEMORY_SCOPE_FILTER_FIELD = pydantic.Field(
+    description="Optional namespace filter; omit for all.",
+)
+_MEMORY_LIMIT_FIELD = pydantic.Field(
+    ge=1,
+    description="Maximum number of memories to return.",
+)
+_MEMORY_ID_FIELD = pydantic.Field(
+    min_length=1,
+    description="ID of the memory to delete.",
+)
 
 
 def register(
-    mcp: mcpserver.MCPServer[Any],
+    mcp: mcpserver.MCPServer[object],
     openai_client: openai.AsyncClient,
     *,
     database_path: pathlib.Path,
@@ -406,10 +397,10 @@ def register(
 
     @mcp.tool()
     async def remember(
-        content: MemoryContent,
-        scope: MemoryScope = "global",
-        tags: MemoryTags = None,
-        ttl_days: MemoryTtlDays = None,
+        content: Annotated[str, _MEMORY_CONTENT_FIELD],
+        scope: Annotated[str, _MEMORY_SCOPE_FIELD] = "global",
+        tags: Annotated[list[str] | None, _MEMORY_TAGS_FIELD] = None,
+        ttl_days: Annotated[int | None, _MEMORY_TTL_DAYS_FIELD] = None,
     ) -> MemoryItem:
         """Store a long-term memory entry with vector and keyword indexing."""
         cleaned_content = _require_non_empty(content, "content")
@@ -445,9 +436,9 @@ def register(
 
     @mcp.tool()
     async def recall(
-        query: MemoryQuery,
-        scope: MemoryScopeFilter = None,
-        limit: MemoryLimit = 5,
+        query: Annotated[str, _MEMORY_QUERY_FIELD],
+        scope: Annotated[str | None, _MEMORY_SCOPE_FILTER_FIELD] = None,
+        limit: Annotated[int, _MEMORY_LIMIT_FIELD] = 5,
     ) -> MemoryRecallResult:
         """Search long-term memories by semantic similarity and keywords."""
         cleaned_query = _require_non_empty(query, "query")
@@ -471,7 +462,9 @@ def register(
         return MemoryRecallResult(memories=memories)
 
     @mcp.tool()
-    async def forget(memory_id: MemoryId) -> MemoryForgetResult:
+    async def forget(
+        memory_id: Annotated[str, _MEMORY_ID_FIELD],
+    ) -> MemoryForgetResult:
         """Delete a stored long-term memory entry by its ID."""
         cleaned_id = _require_non_empty(memory_id, "memory_id")
         async with store.lock:

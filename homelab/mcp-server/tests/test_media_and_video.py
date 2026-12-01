@@ -211,12 +211,14 @@ def test_atomic_video_pipeline_end_to_end(
                 "start_image_to_video",
                 {
                     "image": img1,
-                    "duration": 0.4,
-                    "width": 320,
-                    "height": 240,
-                    "fps": 12,
-                    "fit": "contain",
-                    "background_color": "#112233",
+                    "options": {
+                        "duration": 0.4,
+                        "width": 320,
+                        "height": 240,
+                        "fps": 12,
+                        "fit": "contain",
+                        "background_color": "#112233",
+                    },
                 },
             )
         ).structured_content["job_id"]
@@ -225,11 +227,13 @@ def test_atomic_video_pipeline_end_to_end(
                 "start_image_to_video",
                 {
                     "image": f"http://localhost:18001/media/images/{img2}.png",
-                    "duration": 0.4,
-                    "width": 320,
-                    "height": 240,
-                    "fps": 12,
-                    "fit": "cover",
+                    "options": {
+                        "duration": 0.4,
+                        "width": 320,
+                        "height": 240,
+                        "fps": 12,
+                        "fit": "cover",
+                    },
                 },
             )
         ).structured_content["job_id"]
@@ -237,11 +241,13 @@ def test_atomic_video_pipeline_end_to_end(
             await mcp.call_tool(
                 "start_image_to_video",
                 {
-                    "duration": 0.3,
-                    "width": 320,
-                    "height": 240,
-                    "fps": 12,
-                    "background_color": "#000000",
+                    "options": {
+                        "duration": 0.3,
+                        "width": 320,
+                        "height": 240,
+                        "fps": 12,
+                        "background_color": "#000000",
+                    },
                 },
             )
         ).structured_content["job_id"]
@@ -265,25 +271,19 @@ def test_atomic_video_pipeline_end_to_end(
             "concat_audio",
             {"audio_list": [aud, aud], "gap_seconds": 0.2},
         )
-        joined_audio_id = aud_concat.structured_content["audio_id"]
-        assert (
-            aud_concat.structured_content["audio_url"]
-            == f"/media/audio/{joined_audio_id}.wav"
-        )
+        joined_audio_url = aud_concat.structured_content["url"]
+        assert joined_audio_url.startswith("/media/audio/")
 
         merged = await mcp.call_tool(
             "merge_video_audio",
-            {"video": concat_id, "audio": joined_audio_id},
+            {"video": concat_id, "audio": joined_audio_url},
         )
-        video_id = merged.structured_content["video_id"]
-        assert (
-            merged.structured_content["video_url"]
-            == f"/media/videos/{video_id}.mp4"
-        )
+        video_url = merged.structured_content["url"]
+        assert video_url.startswith("/media/videos/")
 
         probed_final = await mcp.call_tool(
             "probe_media",
-            {"source": video_id},
+            {"source": video_url},
         )
         assert probed_final.structured_content["has_video"] is True
         assert probed_final.structured_content["has_audio"] is True

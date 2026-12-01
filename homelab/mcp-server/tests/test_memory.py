@@ -20,12 +20,13 @@ class _FakeEmbeddings:
         self,
         *,
         model: str,
-        input: str,  # ruff: ignore[builtin-argument-shadowing]
+        **kwargs: object,
     ) -> types.SimpleNamespace:
         del model
-        vector = self._mapping.get(input)
+        text = str(kwargs["input"])
+        vector = self._mapping.get(text)
         if vector is None:
-            lowered = input.lower()
+            lowered = text.lower()
             if "coffee" in lowered or "espresso" in lowered:
                 vector = [1.0, 0.0, 0.0, 0.0]
             elif "podman" in lowered or "container" in lowered:

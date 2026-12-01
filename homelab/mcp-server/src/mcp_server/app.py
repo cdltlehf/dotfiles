@@ -8,7 +8,6 @@ import contextlib
 import logging
 import os
 import pathlib
-from typing import Any
 import urllib.parse
 
 import httpx
@@ -40,7 +39,7 @@ def _allowed_hosts(public_url: str) -> frozenset[str]:
     return frozenset(hosts)
 
 
-def create_mcp() -> mcpserver.MCPServer[Any]:
+def create_mcp() -> mcpserver.MCPServer[None]:
     """Create and configure the MCP server with all enabled tools."""
     openai_client = openai.AsyncClient(
         base_url=os.environ["OPENAI_BASE_URL"],
@@ -66,7 +65,7 @@ def create_mcp() -> mcpserver.MCPServer[Any]:
 
     @contextlib.asynccontextmanager
     async def lifespan(
-        server: mcpserver.MCPServer[Any],
+        server: mcpserver.MCPServer[None],
     ) -> AsyncGenerator[None]:
         del server
         for directory in media_store.dirs.values():
@@ -97,34 +96,50 @@ def create_mcp() -> mcpserver.MCPServer[Any]:
         .strip()
         .rstrip("/"),
     )
-    image.register(
-        mcp,
-        image_client,
-        http_client,
-        media_store,
-        default_positive_prompt=os.environ.get(
+    if _env_enabled("MCP_ENABLE_IMAGE", default=True):
+        pos_prompt = os.environ.get(
             "IMAGE_DEFAULT_POSITIVE_PROMPT",
             "",
-        ).strip(),
-        default_negative_prompt=os.environ.get(
+        ).strip()
+        neg_prompt = os.environ.get(
             "IMAGE_DEFAULT_NEGATIVE_PROMPT",
             "",
-        ).strip(),
-        enable_generate=_env_enabled("MCP_ENABLE_IMAGE", default=True),
-        enable_edit=_env_enabled("MCP_ENABLE_IMAGE", default=True),
-    )
-    audio.register(
-        mcp,
-        openai_client,
-        media_store,
-        http_client,
-        speech_model=os.environ.get("SPEECH_MODEL", "default").strip(),
-        transcribe_model=(
-            os.environ.get("TRANSCRIBE_MODEL", "default").strip() or "default"
-        ),
-        enable_transcribe=_env_enabled("MCP_ENABLE_AUDIO", default=True),
-        enable_speech=_env_enabled("MCP_ENABLE_SPEECH", default=True),
-    )
+        ).strip()
+        image.register_generation(
+            mcp,
+            image_client,
+            http_client,
+            media_store,
+            default_positive_prompt=pos_prompt,
+            default_negative_prompt=neg_prompt,
+        )
+        image.register_edit(
+            mcp,
+            image_client,
+            http_client,
+            media_store,
+            default_positive_prompt=pos_prompt,
+            default_negative_prompt=neg_prompt,
+        )
+        image.register_retrieval(mcp, media_store)
+    if _env_enabled("MCP_ENABLE_AUDIO", default=True):
+        audio.register_transcribe(
+            mcp,
+            openai_client,
+            media_store,
+            http_client,
+            transcribe_model=(
+                os.environ.get("TRANSCRIBE_MODEL", "default").strip()
+                or "default"
+            ),
+        )
+    if _env_enabled("MCP_ENABLE_SPEECH", default=True):
+        audio.register_speech(
+            mcp,
+            openai_client,
+            media_store,
+            speech_model=os.environ.get("SPEECH_MODEL", "default").strip(),
+        )
     video.register(mcp, media_store, http_client)
     memory.register(
         mcp,

@@ -2,13 +2,13 @@
 """Shared media artifact storage, HTTP serving, and async job runner."""
 
 import asyncio
-from collections.abc import Coroutine, Sequence
+from collections.abc import Awaitable, Sequence
 import contextlib
 import dataclasses
 import enum
 import pathlib
 import re
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Final, Literal
 import urllib.parse
 import uuid
 
@@ -87,6 +87,12 @@ class JobStatus(pydantic.BaseModel):
     error: str | None = None
 
 
+class MediaResult(pydantic.BaseModel):
+    """Represents a generated media file URL."""
+
+    url: str
+
+
 def with_resource_link(
     result: pydantic.BaseModel,
     uri: str | None,
@@ -131,12 +137,11 @@ def artifact_result(
     ctx: object,
     kind: MediaKind,
     artifact_id: str,
-    result: pydantic.BaseModel,
 ) -> mcp_types.CallToolResult:
-    """Build a CallToolResult with a resource link to a stored artifact."""
+    """Build a CallToolResult with a MediaResult and resource link."""
     _, mime_type = MEDIA_TYPES[kind]
     uri = media_url_for(store, ctx, kind, artifact_id)
-    return with_resource_link(result, uri, mime_type)
+    return with_resource_link(MediaResult(url=uri), uri, mime_type)
 
 
 def artifact_path(
@@ -311,7 +316,7 @@ def create_job(
 
 async def run_job(
     job: MediaJob,
-    work: Coroutine[Any, Any, None],
+    work: Awaitable[None],
     *,
     handled_errors: tuple[type[Exception], ...],
 ) -> None:
@@ -335,7 +340,7 @@ def submit_job(
     store: MediaStore,
     job_id: str,
     kind: AsyncMediaKind,
-    work: Coroutine[Any, Any, None],
+    work: Awaitable[None],
     *,
     handled_errors: tuple[type[Exception], ...],
 ) -> JobStatus:
@@ -368,7 +373,7 @@ def _not_found() -> responses.Response:
 
 
 def register_routes(
-    server: mcpserver.MCPServer[Any],
+    server: mcpserver.MCPServer[object],
     store: MediaStore,
 ) -> None:
     """Register the shared HTTP route that serves generated media files."""
@@ -379,9 +384,9 @@ def register_routes(
         await asyncio.sleep(0)
         kind = str(request.path_params.get("kind", ""))
         filename = str(request.path_params.get("filename", ""))
-        if kind not in MEDIA_TYPES:
+        media_kind = next((k for k in MEDIA_TYPES if k == kind), None)
+        if media_kind is None:
             return _not_found()
-        media_kind: MediaKind = kind  # type: ignore[assignment]
         extension, mime_type = MEDIA_TYPES[media_kind]
         suffix = f".{extension}"
         if not filename.endswith(suffix):
@@ -394,7 +399,7 @@ def register_routes(
 
 
 def register(
-    server: mcpserver.MCPServer[Any],
+    server: mcpserver.MCPServer[object],
     store: MediaStore,
 ) -> None:
     """Register the shared ``get_media_url`` tool on ``server``."""
@@ -403,7 +408,7 @@ def register(
     async def get_media_url(
         job_id: Annotated[str, JOB_ID_FIELD],
         wait_seconds: Annotated[float, WAIT_SECONDS_FIELD] = 0.0,
-        ctx: mcpserver.Context[Any] | None = None,
+        ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, JobStatus]:
         """Return an async media job's status and full-resolution URL."""
         job = store.jobs.get(job_id)
