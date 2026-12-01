@@ -2,6 +2,7 @@
 """Tests for the A2A server through its HTTP API."""
 
 import asyncio
+import base64
 from collections.abc import Iterator
 import dataclasses
 import json
@@ -790,3 +791,52 @@ def test_bounded_task_store_evicts_oldest_terminal_tasks() -> None:
     assert t1 is None
     assert t2 is not None
     assert t3 is not None
+
+
+def test_converts_unsupported_media_parts_to_text_fallback(
+    client: testclient.TestClient,
+    llm: FakeLlm,
+) -> None:
+    llm.replies = [{"content": "Received."}]
+    response = client.post(
+        "/a2a/plain",
+        headers={"A2A-Version": "1.0"},
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "SendMessage",
+            "params": {
+                "message": {
+                    "messageId": str(uuid.uuid4()),
+                    "contextId": "media-fallback",
+                    "role": "ROLE_USER",
+                    "parts": [
+                        {"text": "Check these"},
+                        {
+                            "url": "http://mcp.invalid/media/audio/a.wav",
+                            "mediaType": "audio/wav",
+                        },
+                        {
+                            "raw": base64.b64encode(b"mp4bytes").decode(),
+                            "mediaType": "video/mp4",
+                        },
+                    ],
+                },
+            },
+        },
+    )
+    response.raise_for_status()
+    task = response.json()["result"]["task"]
+    assert task["status"]["state"] == "TASK_STATE_COMPLETED"
+    user_content = llm.requests[0][-1]["content"]
+    assert user_content == [
+        {"type": "text", "text": "Check these"},
+        {
+            "type": "text",
+            "text": "[audio/wav: http://mcp.invalid/media/audio/a.wav]",
+        },
+        {
+            "type": "text",
+            "text": "[unsupported video/mp4 attachment omitted]",
+        },
+    ]

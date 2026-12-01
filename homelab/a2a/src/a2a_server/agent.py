@@ -431,20 +431,35 @@ def _user_message(message: a2a_types.Message) -> Message:
                         "text": json_format.MessageToJson(part.data),
                     },
                 )
-            case "url" if part.media_type.startswith("image/"):
-                content.append(
-                    {"type": "image_url", "image_url": {"url": part.url}},
-                )
-            case "raw" if part.media_type.startswith("image/"):
-                data = base64.b64encode(part.raw).decode()
-                content.append(
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{part.media_type};base64,{data}",
+            case "url":
+                if part.media_type.startswith("image/"):
+                    content.append(
+                        {"type": "image_url", "image_url": {"url": part.url}},
+                    )
+                else:
+                    label = part.media_type or "attachment"
+                    content.append(
+                        {"type": "text", "text": f"[{label}: {part.url}]"},
+                    )
+            case "raw":
+                if part.media_type.startswith("image/"):
+                    data = base64.b64encode(part.raw).decode()
+                    content.append(
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:{part.media_type};base64,{data}",
+                            },
                         },
-                    },
-                )
+                    )
+                else:
+                    label = part.media_type or "binary"
+                    content.append(
+                        {
+                            "type": "text",
+                            "text": f"[unsupported {label} attachment omitted]",
+                        },
+                    )
             case kind:
                 raise ValueError(
                     f"unsupported {kind} part of type {part.media_type!r}",
