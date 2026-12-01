@@ -7,6 +7,7 @@ from typing import Annotated, Final
 import urllib.parse
 import uuid
 
+from mcp import types as mcp_types
 from mcp.server import mcpserver
 import pydantic
 from starlette import requests
@@ -24,7 +25,7 @@ AudioUrl = Annotated[
 AudioLanguage = Annotated[
     str,
     pydantic.Field(
-        description="Optional ISO-639-1 language code (e.g., 'ko', 'en')."
+        description="Optional ISO-639-1 language code (e.g., 'ko', 'en').",
     ),
 ]
 SpeechText = Annotated[
@@ -42,7 +43,9 @@ async def _fetch_audio_upload(
     audio_url: str,
 ) -> tuple[str, bytes, str]:
     audio_bytes, final_url, content_type, _ = await net.fetch_limited(
-        state.http_client, audio_url, max_bytes=_MAX_AUDIO_BYTES
+        state.http_client,
+        audio_url,
+        max_bytes=_MAX_AUDIO_BYTES,
     )
     filename = (
         pathlib.PurePosixPath(urllib.parse.urlsplit(final_url).path).name
@@ -98,7 +101,7 @@ def _register_speech(server: models.AppServer) -> None:
         text: SpeechText,
         voice: SpeechVoice | None = None,
         ctx: mcpserver.Context[models.AppState] | None = None,
-    ) -> models.SpeechResult:
+    ) -> Annotated[mcp_types.CallToolResult, models.SpeechResult]:
         """Synthesize speech from text and return its WAV audio URL."""
         state = server.state
         audio_id = uuid.uuid4().hex
@@ -115,11 +118,15 @@ def _register_speech(server: models.AppServer) -> None:
         await asyncio.to_thread(output_path.write_bytes, response.content)
         headers = ctx.headers if ctx else None
         base_url = net.resolve_base_url(
-            headers, state.allowed_hosts, state.public_url
+            headers,
+            state.allowed_hosts,
+            state.public_url,
         )
-        return models.SpeechResult(
-            audio_id=audio_id,
-            audio_url=f"{base_url}/audio/{audio_id}.wav",
+        audio_url = f"{base_url}/audio/{audio_id}.wav"
+        return models.with_resource_link(
+            models.SpeechResult(audio_id=audio_id, audio_url=audio_url),
+            audio_url,
+            "audio/wav",
         )
 
     @server.custom_route("/audio/{filename}", methods=["GET"])

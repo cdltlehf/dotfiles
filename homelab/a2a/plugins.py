@@ -5,23 +5,26 @@
 import collections
 import json
 import os
-from typing import Any, Final, override
+from typing import Final, override
 
 from google.adk.agents import callback_context as adk_callback_context
-from google.adk.agents import invocation_context
+from google.adk.agents import invocation_context as adk_invocation_context
 from google.adk.events import event as adk_event
 from google.adk.models import llm_request as adk_llm_request
 from google.adk.models import llm_response as adk_llm_response
 from google.adk.plugins import base_plugin
 from google.adk.plugins import context_filter_plugin
 from google.adk.tools import base_tool
-from google.adk.tools import function_tool
 from google.adk.tools import tool_context as adk_tool_context
 from google.genai import types
 
 _DEFAULT_TOKEN_LIMIT: Final[int] = 16384
 _MEDIA_TOKEN_ESTIMATE: Final[int] = 1024
 _CHARS_PER_TOKEN: Final[int] = 3
+
+type JsonValue = (
+    str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
+)
 
 
 def _estimate_content_tokens(content: types.Content) -> int:
@@ -33,11 +36,13 @@ def _estimate_content_tokens(content: types.Content) -> int:
             total_chars += len(part.text)
         if part.function_call:
             total_chars += len(
-                json.dumps(part.function_call.model_dump(exclude_none=True))
+                json.dumps(part.function_call.model_dump(exclude_none=True)),
             )
         if part.function_response:
             total_chars += len(
-                json.dumps(part.function_response.model_dump(exclude_none=True))
+                json.dumps(
+                    part.function_response.model_dump(exclude_none=True),
+                ),
             )
         if part.inline_data or part.file_data:
             media_tokens += _MEDIA_TOKEN_ESTIMATE
@@ -55,7 +60,7 @@ def trim_context_by_tokens(
 ) -> list[types.Content]:
     """Keep the most recent conversation turns within the token budget."""
     limit = int(
-        os.environ.get("ADK_HISTORY_TOKEN_LIMIT", str(_DEFAULT_TOKEN_LIMIT))
+        os.environ.get("ADK_HISTORY_TOKEN_LIMIT", str(_DEFAULT_TOKEN_LIMIT)),
     )
     if not contents or limit <= 0:
         return contents
@@ -79,74 +84,60 @@ context_filter = context_filter_plugin.ContextFilterPlugin(
     custom_filter=trim_context_by_tokens,
 )
 
-_MEDIA_TOOLS: Final[dict[str, tuple[str, str]]] = {
-    "generate_speech": ("audio_url", "audio/wav"),
-    "get_image_url": ("image_url", "image/png"),
-}
+
+def _resource_links(result: JsonValue) -> list[tuple[str, str]]:
+    """Return the ``(uri, mime_type)`` of each MCP resource link in a result."""
+    if not isinstance(result, dict):
+        return []
+    content = result.get("content")
+    if not isinstance(content, list):
+        return []
+    links: list[tuple[str, str]] = []
+    for item in content:
+        if not isinstance(item, dict) or item.get("type") != "resource_link":
+            continue
+        uri = item.get("uri")
+        mime_type = item.get("mimeType")
+        if isinstance(uri, str) and isinstance(mime_type, str):
+            links.append((uri, mime_type))
+    return links
 
 
-def _extract_field(payload: object, key: str) -> str | None:
-    if hasattr(payload, "model_dump"):
-        payload = payload.model_dump(mode="python")
-    if isinstance(payload, dict):
-        value = payload.get(key)
-        if isinstance(value, str) and value:
-            return value
-        if "structuredContent" in payload:
-            found = _extract_field(payload["structuredContent"], key)
-            if found:
-                return found
-        for item in payload.get("content", ()):
-            if isinstance(item, dict) and isinstance(item.get("text"), str):
-                try:
-                    parsed = json.loads(item["text"])
-                except ValueError:
-                    continue
-                found = _extract_field(parsed, key)
-                if found:
-                    return found
-    return None
+class ResourceLinkPlugin(base_plugin.BasePlugin):
+    """Attach MCP resource links as A2A file parts on final responses."""
 
-
-class MediaPartPlugin(base_plugin.BasePlugin):
-    """Attach MCP media URLs as A2A FilePart URI entries on final responses."""
-
-    def __init__(self, name: str = "media_parts") -> None:
-        """Initialize the media part plugin state."""
+    def __init__(self, name: str = "resource_links") -> None:
+        """Initialize the resource link plugin state."""
         super().__init__(name=name)
         self._pending: dict[str, list[tuple[str, str]]] = (
             collections.defaultdict(list)
         )
 
+    @override
     async def after_tool_callback(
         self,
         *,
         tool: base_tool.BaseTool,
-        tool_args: dict[str, Any],
+        tool_args: dict[str, JsonValue],
         tool_context: adk_tool_context.ToolContext,
-        result: dict[str, Any],
-    ) -> dict[str, Any] | None:
-        """Record generated media URLs from MCP tool results."""
-        del tool_args
-        spec = _MEDIA_TOOLS.get(tool.name)
-        if spec is None:
-            return None
-        field_name, mime_type = spec
-        url = _extract_field(result, field_name)
-        if url:
-            entries = self._pending[tool_context.invocation_id]
-            entry = (url, mime_type)
+        result: dict[str, JsonValue],
+    ) -> dict[str, JsonValue] | None:
+        """Record resource links from MCP tool results."""
+        del tool, tool_args
+        entries = self._pending[tool_context.invocation_id]
+        for entry in _resource_links(result):
             if entry not in entries:
                 entries.append(entry)
         return None
 
+    @override
     async def on_event_callback(
         self,
         *,
-        invocation_context: invocation_context.InvocationContext,
+        invocation_context: adk_invocation_context.InvocationContext,
         event: adk_event.Event,
     ) -> adk_event.Event | None:
-        """Append pending media URIs to the agent's final response event."""
+        """Append pending resource links to the agent's final response event."""
         if (
             event.partial
             or not event.is_final_response()
@@ -165,37 +156,49 @@ class MediaPartPlugin(base_plugin.BasePlugin):
         for url, mime_type in entries:
             if url not in existing_uris:
                 parts.append(
-                    types.Part.from_uri(file_uri=url, mime_type=mime_type)
+                    types.Part.from_uri(file_uri=url, mime_type=mime_type),
                 )
         event.content.parts = parts
         return event
 
+    @override
     async def after_run_callback(
         self,
         *,
-        invocation_context: invocation_context.InvocationContext,
+        invocation_context: adk_invocation_context.InvocationContext,
     ) -> None:
-        """Clear any pending media entries if an invocation exits early."""
+        """Clear pending resource links if an invocation exits early."""
         self._pending.pop(invocation_context.invocation_id, None)
 
 
-media_parts = MediaPartPlugin()
+_SILENT_REPLY: Final[str] = "NO_REPLY"
+
+_SILENT_REPLY_INSTRUCTION: Final[str] = (
+    "If a message does not call for your reply, for example because it is"
+    " addressed to another participant or your reply would only repeat what"
+    f" others have said, respond with exactly {_SILENT_REPLY} and nothing"
+    " else."
+)
 
 
-def stay_silent(tool_context: adk_tool_context.ToolContext) -> dict[str, str]:
-    """Stay silent this turn without emitting a message."""
-    tool_context.actions.skip_summarization = True
-    return {"status": "silent"}
-
-
-_SILENT_TOOL: Final = function_tool.FunctionTool(stay_silent)
+def _is_silent_reply(content: types.Content | None) -> bool:
+    """Return whether a model reply consists of the silent-reply token only."""
+    parts = (content.parts if content else None) or ()
+    if any(part.function_call for part in parts):
+        return False
+    text = "".join(part.text or "" for part in parts if not part.thought)
+    return text.strip() == _SILENT_REPLY
 
 
 class SilentPlugin(base_plugin.BasePlugin):
-    """Provide a ``stay_silent`` tool so agents can skip a turn cleanly."""
+    """Let agents skip a turn by replying with ``NO_REPLY``.
+
+    A silent reply becomes an event without content, which ADK's A2A executor
+    turns into a completed task without artifacts.
+    """
 
     def __init__(self, name: str = "silent") -> None:
-        """Initialize the silent-turn plugin."""
+        """Initialize the silent-reply plugin."""
         super().__init__(name=name)
 
     @override
@@ -205,11 +208,22 @@ class SilentPlugin(base_plugin.BasePlugin):
         callback_context: adk_callback_context.CallbackContext,
         llm_request: adk_llm_request.LlmRequest,
     ) -> adk_llm_response.LlmResponse | None:
-        """Expose ``stay_silent`` on every model request."""
+        """Tell the model when and how to reply silently."""
         del callback_context
-        if _SILENT_TOOL.name not in llm_request.tools_dict:
-            llm_request.append_tools([_SILENT_TOOL])
+        llm_request.append_instructions([_SILENT_REPLY_INSTRUCTION])
         return None
 
-
-silent = SilentPlugin()
+    @override
+    async def after_model_callback(
+        self,
+        *,
+        callback_context: adk_callback_context.CallbackContext,
+        llm_response: adk_llm_response.LlmResponse,
+    ) -> adk_llm_response.LlmResponse | None:
+        """Replace an exact silent-reply token with an empty response."""
+        del callback_context
+        if not _is_silent_reply(llm_response.content):
+            return None
+        return llm_response.model_copy(
+            update={"content": types.Content(role="model", parts=[])},
+        )

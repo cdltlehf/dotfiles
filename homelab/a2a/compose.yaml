@@ -7,7 +7,7 @@ services:
     container_name: a2a
     restart: unless-stopped
     profiles:
-      - a2a
+      - responses
     environment:
       - PUBLIC_URL=${SELFHOST_A2A_PUBLIC_URL:-http://localhost:18002}
       - "OPENAI_API_KEY=${SELFHOST_A2A_LLM_API_KEY:-\
@@ -21,12 +21,9 @@ services:
       # openai/ is LiteLLM's prefix for any OpenAI-compatible API, which is
       # what the OPENAI_* variables above configure.
       - "openai/${SELFHOST_A2A_LLM_MODEL:-${SELFHOST_RESPONSES_MODEL:-default}}"
-      - "--extra_plugins"
-      - "plugins.context_filter"
-      - "--extra_plugins"
-      - "plugins.media_parts"
-      - "--extra_plugins"
-      - "plugins.silent"
+      - "--extra_plugins=plugins.context_filter"
+      - "--extra_plugins=plugins.ResourceLinkPlugin"
+      - "--extra_plugins=plugins.SilentPlugin"
       - "/app/agents"
     depends_on:
       mcp-server:

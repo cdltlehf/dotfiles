@@ -19,7 +19,7 @@ _MAX_WEB_BYTES: Final[int] = 2 * 1024 * 1024
 TimeZone = Annotated[
     str,
     pydantic.Field(
-        description="IANA time zone name (e.g., 'UTC', 'Asia/Seoul')."
+        description="IANA time zone name (e.g., 'UTC', 'Asia/Seoul').",
     ),
 ]
 WebUrl = Annotated[
@@ -56,13 +56,13 @@ SearchMaxResults = Annotated[
 SearchLanguage = Annotated[
     str,
     pydantic.Field(
-        description="Language code for search results (e.g., 'all', 'en', 'ko')."
+        description="Language code for search results (e.g., 'all', 'en', 'ko').",
     ),
 ]
 SearchTimeRange = Annotated[
     Literal["day", "week", "month", "year"],
     pydantic.Field(
-        description="Optional recency filter ('day', 'week', 'month', 'year')."
+        description="Optional recency filter ('day', 'week', 'month', 'year').",
     ),
 ]
 SearchCategories = Annotated[
@@ -71,7 +71,7 @@ SearchCategories = Annotated[
         description=(
             "Optional comma-separated SearXNG categories "
             "(e.g., 'general', 'news', 'it', 'science')."
-        )
+        ),
     ),
 ]
 
@@ -112,7 +112,9 @@ def register(server: models.AppServer) -> None:
     ) -> str:
         """Fetch a public HTTP or HTTPS web page as Markdown or plain text."""
         raw_bytes, _, content_type, encoding = await net.fetch_limited(
-            server.state.http_client, url, max_bytes=_MAX_WEB_BYTES
+            server.state.http_client,
+            url,
+            max_bytes=_MAX_WEB_BYTES,
         )
         raw_text = raw_bytes.decode(encoding, errors="replace")
         if "html" in content_type or not content_type:

@@ -19,7 +19,6 @@ ignore = [
   "docstring-tab-indentation",
   "indentation-with-invalid-multiple",
   "indentation-with-invalid-multiple-comment",
-  "missing-trailing-comma",
   "over-indented",
   "prohibited-trailing-comma",
   "tab-indentation",
