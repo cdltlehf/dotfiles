@@ -24,7 +24,6 @@ from mcp_server import net
 from mcp_server import tool
 
 type MediaKind = Literal["images", "audio", "videos"]
-type AsyncMediaKind = Literal["images", "videos"]
 
 
 class JobState(enum.StrEnum):
@@ -52,7 +51,7 @@ class MediaJob:
     """Represents an asynchronous media generation or editing job."""
 
     job_id: str
-    kind: AsyncMediaKind = "images"
+    kind: MediaKind = "images"
     status: JobState = JobState.PENDING
     event: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     error: str | None = None
@@ -127,7 +126,7 @@ class JobQueue:
     def submit(
         self,
         job_id: str,
-        kind: AsyncMediaKind,
+        kind: MediaKind,
         work: Coroutine[object, object, None],
         *,
         handled_errors: tuple[type[Exception], ...],
@@ -158,7 +157,7 @@ class JobQueue:
     def _enqueue(
         self,
         job_id: str,
-        kind: AsyncMediaKind,
+        kind: MediaKind,
         work: Coroutine[object, object, None],
         handled_errors: tuple[type[Exception], ...],
     ) -> JobStatus:
@@ -453,7 +452,7 @@ def _build_persisted_status(
     ctx: mcpserver.Context[object] | None,
     job_id: str,
 ) -> mcp_types.CallToolResult:
-    found = find_artifact(store, job_id, ("images", "videos"))
+    found = find_artifact(store, job_id, ("images", "audio", "videos"))
     if found is None:
         return wrap_resource_link(
             JobStatus(

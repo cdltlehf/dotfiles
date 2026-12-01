@@ -128,21 +128,35 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         public_url="http://localhost:18001",
         media_dir=tmp_path,
     )
-    for tool in speech.build_tools(
-        gateway_client,
-        store,
-        speech_model="qwen-tts",
+    for tool in (
+        *speech.build_tools(
+            gateway_client,
+            store,
+            speech_model="qwen-tts",
+        ),
+        *media.build_tools(store),
     ):
         server.add_tool(tool)
 
     async def run() -> None:
-        res = await server.call_tool("generate_speech", {"text": "hello"})
+        started = await server.call_tool(
+            "start_speech_generation",
+            {"text": "hello"},
+        )
+        job_id = started.structured_content["job_id"]
+        res = await server.call_tool(
+            "get_media_url",
+            {"job_id": job_id, "wait_seconds": 5.0},
+        )
         audio_url = res.structured_content["url"]
-        assert audio_url.startswith("http://localhost:18001/media/audio/")
-        filename = audio_url.rsplit("/", 1)[-1]
-        assert (audio_dir / filename).read_bytes() == b"RIFFfakewav"
+        assert audio_url == f"http://localhost:18001/media/audio/{job_id}.wav"
+        assert (audio_dir / f"{job_id}.wav").read_bytes() == b"RIFFfakewav"
 
-    asyncio.run(run())
+    async def run_with_jobs() -> None:
+        async with store.jobs.running():
+            await run()
+
+    asyncio.run(run_with_jobs())
 
 
 def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:

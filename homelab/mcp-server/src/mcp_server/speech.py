@@ -2,20 +2,40 @@
 """Text-to-speech synthesis tool for mcp-server."""
 
 import asyncio
-from typing import Annotated
+import pathlib
+from typing import Annotated, Final
 
-from mcp import types as mcp_types
-from mcp.server import mcpserver
 import openai
 import pydantic
 
 from mcp_server import media
 from mcp_server import tool
 
+_SPEECH_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
+    OSError,
+    openai.OpenAIError,
+)
+
 _TEXT_FIELD = pydantic.Field(
     description="Text to synthesize into speech audio.",
 )
 _VOICE_FIELD = pydantic.Field(description="Optional voice identifier.")
+
+
+async def _synthesize_and_save(
+    output_path: pathlib.Path,
+    openai_client: openai.AsyncClient,
+    speech_model: str,
+    text: str,
+    voice: str | None,
+) -> None:
+    response = await openai_client.audio.speech.create(
+        model=speech_model,
+        voice=voice or "default",
+        input=text,
+        response_format="wav",
+    )
+    await asyncio.to_thread(output_path.write_bytes, response.content)
 
 
 def build_tools(
@@ -26,20 +46,24 @@ def build_tools(
 ) -> tuple[tool.Tool, ...]:
     """Build the speech synthesis tool."""
 
-    async def generate_speech(
+    def start_speech_generation(
         text: Annotated[str, _TEXT_FIELD],
         voice: Annotated[str | None, _VOICE_FIELD] = None,
-        ctx: mcpserver.Context[object] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, media.MediaResult]:
-        """Synthesize speech from text and return its WAV audio URL."""
-        audio_id, output_path = media.allocate_artifact(store, "audio")
-        response = await openai_client.audio.speech.create(
-            model=speech_model,
-            voice=voice or "default",
-            input=text,
-            response_format="wav",
+    ) -> media.JobStatus:
+        """Start an asynchronous speech synthesis job."""
+        job_id, output_path = media.allocate_artifact(store, "audio")
+        work = _synthesize_and_save(
+            output_path,
+            openai_client,
+            speech_model,
+            text,
+            voice,
         )
-        await asyncio.to_thread(output_path.write_bytes, response.content)
-        return media.build_artifact_result(store, ctx, "audio", audio_id)
+        return store.jobs.submit(
+            job_id,
+            "audio",
+            work,
+            handled_errors=_SPEECH_JOB_ERRORS,
+        )
 
-    return (generate_speech,)
+    return (start_speech_generation,)
