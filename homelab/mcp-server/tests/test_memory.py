@@ -9,7 +9,6 @@ import types
 
 import httpx
 import openai
-import pytest
 
 from mcp_server import memory
 from mcp_server import models
@@ -217,32 +216,6 @@ def test_expired_memories_are_excluded(tmp_path: pathlib.Path) -> None:
             {"query": "coffee"},
         )
         assert recalled["memories"] == []
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize(
-    "secret_text",
-    [
-        "My OpenAI key is sk-abcdefghijklmnopqrstuvwxyz123456",
-        "GitHub token: ghp_1234567890abcdefghijklmnopqrstuvwxyz",
-        "Use header Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
-        "-----BEGIN OPENSSH PRIVATE KEY-----",
-    ],
-)
-def test_rejects_secrets(tmp_path: pathlib.Path, secret_text: str) -> None:
-    server = _make_server(tmp_path)
-
-    async def scenario() -> None:
-        with pytest.raises(Exception) as exc_info:  # ruff: ignore[pytest-raises-too-broad]
-            await _call_tool(
-                server,
-                "remember",
-                {"content": secret_text},
-            )
-        assert isinstance(exc_info.value.__cause__, ValueError)
-        assert "secret" in str(exc_info.value.__cause__)
-        assert not server.state.memory_database_path.exists()
 
     asyncio.run(scenario())
 

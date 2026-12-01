@@ -19,20 +19,9 @@ import pydantic
 
 from mcp_server import models
 
-_MAX_CONTENT_CHARS: Final[int] = 6000
-_MIN_VECTOR_SCORE: Final[float] = 0.20
+# Standard RRF smoothing constant (Cormack et al., 2009).
 _RRF_K: Final[int] = 60
-_SCOPE_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-zA-Z0-9:_-]{1,64}$")
 _TOKEN_PATTERN: Final[re.Pattern[str]] = re.compile(r"[^\w]+", re.UNICODE)
-_SECRET_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
-    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
-    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b"),
-    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
-    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
-    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
-    re.compile(r"-----BEGIN [A-Z0-9 ]+ PRIVATE KEY-----"),
-    re.compile(r"\bBearer\s+[A-Za-z0-9._-]{20,}\b", re.IGNORECASE),
-)
 
 _SCHEMA_SQL: Final[str] = """
 PRAGMA journal_mode = WAL;
@@ -63,28 +52,10 @@ def _now_utc() -> dt.datetime:
     return dt.datetime.now(dt.UTC)
 
 
-def _validate_scope(scope: str) -> str:
-    cleaned = scope.strip()
-    if not _SCOPE_PATTERN.fullmatch(cleaned):
-        raise ValueError(
-            "scope must be 1-64 characters matching [a-zA-Z0-9:_-].",
-        )
-    return cleaned
-
-
-def _validate_content(content: str) -> str:
-    cleaned = content.strip()
+def _require_non_empty(value: str, name: str) -> str:
+    cleaned = value.strip()
     if not cleaned:
-        raise ValueError("content must not be empty.")
-    if len(cleaned) > _MAX_CONTENT_CHARS:
-        raise ValueError(
-            f"content must be at most {_MAX_CONTENT_CHARS} characters.",
-        )
-    for pattern in _SECRET_PATTERNS:
-        if pattern.search(cleaned):
-            raise ValueError(
-                "Refusing to store potential secret or credential.",
-            )
+        raise ValueError(f"{name} must not be empty.")
     return cleaned
 
 
@@ -120,7 +91,7 @@ def _build_fts_query(query: str) -> str | None:
     ]
     if not terms:
         return None
-    escaped = [f'"{term.replace('"', '""')}"' for term in terms[:12]]
+    escaped = [f'"{term.replace('"', '""')}"' for term in terms]
     return " OR ".join(escaped)
 
 
@@ -224,7 +195,6 @@ def _fetch_fts_ranks(
     connection: sqlite3.Connection,
     fts_query: str | None,
     scope: str | None,
-    limit: int,
 ) -> dict[str, int]:
     if fts_query is None:
         return {}
@@ -233,8 +203,7 @@ def _fetch_fts_ranks(
     if scope is not None:
         sql += " AND scope = ?"
         params.append(scope)
-    sql += " ORDER BY bm25(memories_fts) LIMIT ?"
-    params.append(max(limit * 4, 20))
+    sql += " ORDER BY bm25(memories_fts)"
     return {
         str(row["memory_id"]): rank
         for rank, row in enumerate(connection.execute(sql, params), start=1)
@@ -252,7 +221,7 @@ def _rank_vectors(
             continue
         vec = memoryview(row["embedding"]).cast("f")
         similarity = math.sumprod(query_vec, vec)
-        if similarity >= _MIN_VECTOR_SCORE:
+        if similarity > 0.0:
             scored.append((str(row["id"]), similarity))
     scored.sort(key=operator.itemgetter(1), reverse=True)
     return {
@@ -290,7 +259,6 @@ def _recall_sync(
             connection,
             _build_fts_query(query_text),
             scope,
-            limit,
         )
 
     rows_by_id = {str(row["id"]): row for row in rows}
@@ -366,7 +334,6 @@ def register(mcp: models.AppServer, *, enable_memory: bool = True) -> None:
             str,
             pydantic.Field(
                 min_length=1,
-                max_length=_MAX_CONTENT_CHARS,
                 description="Fact, preference, or decision to remember.",
             ),
         ],
@@ -392,14 +359,13 @@ def register(mcp: models.AppServer, *, enable_memory: bool = True) -> None:
             pydantic.Field(
                 default=None,
                 gt=0,
-                le=3650,
                 description="Optional retention period in days.",
             ),
         ] = None,
     ) -> models.MemoryItem:
         """Store a long-term memory entry with vector and keyword indexing."""
-        cleaned_content = _validate_content(content)
-        cleaned_scope = _validate_scope(scope)
+        cleaned_content = _require_non_empty(content, "content")
+        cleaned_scope = _require_non_empty(scope, "scope")
         cleaned_tags = _normalize_tags(tags)
         now = _now_utc()
         expires_at = (
@@ -431,7 +397,6 @@ def register(mcp: models.AppServer, *, enable_memory: bool = True) -> None:
             str,
             pydantic.Field(
                 min_length=1,
-                max_length=_MAX_CONTENT_CHARS,
                 description="Natural language query or keywords to search.",
             ),
         ],
@@ -447,16 +412,15 @@ def register(mcp: models.AppServer, *, enable_memory: bool = True) -> None:
             pydantic.Field(
                 default=5,
                 ge=1,
-                le=20,
                 description="Maximum number of memories to return.",
             ),
         ] = 5,
     ) -> models.MemoryRecallResult:
         """Search long-term memories by semantic similarity and keywords."""
-        cleaned_query = query.strip()
-        if not cleaned_query:
-            raise ValueError("query must not be empty.")
-        cleaned_scope = _validate_scope(scope) if scope is not None else None
+        cleaned_query = _require_non_empty(query, "query")
+        cleaned_scope = (
+            _require_non_empty(scope, "scope") if scope is not None else None
+        )
         query_vec = await _embed_text(mcp.state, cleaned_query)
         async with mcp.state.memory_lock:
             memories = await asyncio.to_thread(
