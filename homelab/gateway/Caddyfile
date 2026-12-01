@@ -62,7 +62,7 @@
 	handle /v1/images/edits {
 		import allow-api-cors
 		import protect
-		reverse_proxy sd-edit-server:1234 {
+		reverse_proxy sd-server:1234 {
 			header_up Host localhost:1234
 		}
 	}

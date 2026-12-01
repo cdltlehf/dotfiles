@@ -22,7 +22,7 @@ Usage:
 
 Arguments:
   REPO     Hugging Face repository (e.g. owner/name)
-  MODAL    Capability: responses, embeddings, speech, transcriptions, image-generations, image-edits, upscalers, loras (defaults to "responses")
+  MODAL    Capability: responses, embeddings, speech, transcriptions, image-generations, upscalers, loras (defaults to "responses")
   FILE     Specific filename to download
   PATTERN  Include glob pattern (e.g. "*.gguf")
 EOF
@@ -30,11 +30,11 @@ EOF
 fi
 
 case "${MODAL}" in
-responses | embeddings | speech | transcriptions | image-generations | image-edits | upscalers | loras)
+responses | embeddings | speech | transcriptions | image-generations | upscalers | loras)
   dest="${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/${MODAL}"
   ;;
 *)
-  error "Invalid MODAL '${MODAL}'. Must be one of: responses, embeddings, speech, transcriptions, image-generations, image-edits, upscalers, loras"
+  error "Invalid MODAL '${MODAL}'. Must be one of: responses, embeddings, speech, transcriptions, image-generations, upscalers, loras"
   exit 1
   ;;
 esac

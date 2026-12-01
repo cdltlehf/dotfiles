@@ -109,7 +109,7 @@ web.register(mcp)
 image.register(
     mcp,
     enable_generate=_env_enabled("MCP_ENABLE_IMAGE", default=True),
-    enable_edit=_env_enabled("MCP_ENABLE_IMAGE_EDIT", default=True),
+    enable_edit=_env_enabled("MCP_ENABLE_IMAGE", default=True),
 )
 audio.register(
     mcp,

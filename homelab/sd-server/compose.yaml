@@ -22,32 +22,3 @@ services:
       "--seed", "-1",
       "--listen-ip", "0.0.0.0"
     ]
-
-  sd-edit-server:
-    image: local/sd-server-krunkit:latest
-    container_name: sd-edit-server
-    restart: unless-stopped
-    profiles:
-      - image-edits
-    devices:
-      - /dev/dri:/dev/dri
-    environment:
-      - SD_LLM_VISION=${SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL:+/models/${SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL}}
-    volumes:
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/image-edits/${SELFHOST_IMAGE_EDITS_MODEL:-default}:/models:ro
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/loras:/loras:ro
-    command: [
-      "--diffusion-model",
-      "/models/${SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL:-diffusion.gguf}",
-      "--llm",
-      "/models/${SELFHOST_IMAGE_EDITS_LLM_MODEL:-llm.gguf}",
-      "--vae",
-      "/models/${SELFHOST_IMAGE_EDITS_VAE_MODEL:-vae.safetensors}",
-      "--lora-model-dir", "/loras",
-      "--mmap",
-      "--vae-tiling",
-      "--steps", "4",
-      "--cfg-scale", "1.0",
-      "--seed", "-1",
-      "--listen-ip", "0.0.0.0"
-    ]

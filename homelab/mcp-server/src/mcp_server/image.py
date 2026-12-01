@@ -264,11 +264,13 @@ def _register_edit(server: models.AppServer) -> None:
         await asyncio.sleep(0)
         new_job_id = uuid.uuid4().hex
         job = jobs.create_job(state.jobs, new_job_id, kind="images")
-        formatted = sd_cpp.with_extra_args(
-            _append_loras(prompt.strip(), loras),
-            negative_prompt=negative_prompt.strip(),
+        formatted = _format_prompt(
+            state,
+            prompt,
+            negative_prompt=negative_prompt,
             strength=strength,
             seed=seed,
+            loras=loras,
         )
         jobs.spawn_job(
             state,
