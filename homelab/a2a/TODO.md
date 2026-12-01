@@ -26,12 +26,6 @@ features stayed unsupported, and ADR 0015 forbade advertising them. a2a-sdk now
 exposes each one in a few lines. Add a feature only when a client needs it, and
 advertise it in `agents/*/agent.json` at the same time.
 
-*   [ ] **Stream replies token by token.** The agent cards already advertise
-    `streaming`. The loop sends the whole reply as one artifact at the end,
-    which the specification allows, but a chat shows nothing until the reply is
-    done. Stream the completion and send chunks with
-    `TaskUpdater.add_artifact(append=True, last_chunk=...)`. This is the most
-    useful item in this section.
 *   [ ] **Push notifications.** Pass `push_config_store` and `push_sender` to
     `DefaultRequestHandler` in `app.py`. Needed only for tasks that outlive the
     client's connection. Replies finish in seconds.
@@ -61,11 +55,6 @@ first version simple. ADK's in-memory setup had the same limits.
     `kairos` connects to every MCP server and lists its tools before the first
     LLM call. That adds latency, and an unreachable MCP server fails turns that
     need no tool. The per-turn connection matches the stateless `mcp-server`.
-*   [ ] **Reject duplicate tool names.** With two MCP toolsets that share a tool
-    name, the later one wins silently. Only `kairos` has a toolset today.
-*   [x] **Count the system prompt and tool schemas in the token budget.**
-    `HISTORY_TOKEN_LIMIT` now subtracts estimated `system` and `tools` tokens
-    before trimming, and caps oversized tool text outputs.
 *   [ ] **Consider a looser `NO_REPLY` match.** Only the exact token, ignoring
     surrounding whitespace, counts as silence. A small model may write
     `NO_REPLY.` or quote it, and that text then reaches the chat.

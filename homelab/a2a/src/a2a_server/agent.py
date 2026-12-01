@@ -4,11 +4,12 @@
 import asyncio
 import base64
 import collections
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Sequence
 import contextlib
 import dataclasses
 import json
 from typing import Final, Literal, override
+import uuid
 import weakref
 
 from a2a import types as a2a_types
@@ -117,6 +118,7 @@ class Agent(agent_execution.AgentExecutor):
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
             weakref.WeakValueDictionary()
         )
+        self._running: dict[str, asyncio.Task[None]] = {}
 
     def _lock_for(self, context_id: str) -> asyncio.Lock:
         lock = self._locks.get(context_id)
@@ -151,22 +153,64 @@ class Agent(agent_execution.AgentExecutor):
             await event_queue.enqueue_event(task)
         updater = tasks.TaskUpdater(event_queue, task.id, task.context_id)
 
-        async with self._lock_for(task.context_id):
-            await updater.start_work()
-            history = list(self._histories.get(task.context_id, ()))
-            turn: list[Message] = [_user_message(context.message)]
-            reply, files, budget = await self._run_turn(history, turn)
-            self._save_history(
+        artifact_id = str(uuid.uuid4())
+        streamed_text = False
+
+        async def on_text(chunk: str) -> None:
+            nonlocal streamed_text
+            await updater.add_artifact(
+                [proto_helpers.new_text_part(chunk)],
+                artifact_id=artifact_id,
+                append=streamed_text,
+                last_chunk=False,
+            )
+            streamed_text = True
+
+        current = asyncio.current_task()
+        if current is not None:
+            self._running[task.id] = current
+        try:
+            files = await self._execute_locked(
                 task.context_id,
+                context.message,
+                updater,
+                on_text,
+            )
+        except asyncio.CancelledError:
+            self._running.pop(task.id, None)
+            await updater.cancel()
+            raise
+        finally:
+            self._running.pop(task.id, None)
+
+        if streamed_text:
+            await updater.add_artifact(
+                files,
+                artifact_id=artifact_id,
+                append=True,
+                last_chunk=True,
+            )
+        elif files:
+            await updater.add_artifact(files, last_chunk=True)
+        await updater.complete()
+
+    async def _execute_locked(
+        self,
+        context_id: str,
+        message: a2a_types.Message,
+        updater: tasks.TaskUpdater,
+        on_text: Callable[[str], Awaitable[None]],
+    ) -> list[a2a_types.Part]:
+        async with self._lock_for(context_id):
+            await updater.start_work()
+            history = list(self._histories.get(context_id, ()))
+            turn: list[Message] = [_user_message(message)]
+            files, budget = await self._run_turn(history, turn, on_text)
+            self._save_history(
+                context_id,
                 _trim([*history, *turn], budget),
             )
-
-        parts = list(files)
-        if reply.strip() not in {"", SILENT_REPLY}:
-            parts.insert(0, proto_helpers.new_text_part(reply))
-        if parts:
-            await updater.add_artifact(parts)
-        await updater.complete()
+            return files
 
     @override
     async def cancel(
@@ -174,14 +218,18 @@ class Agent(agent_execution.AgentExecutor):
         context: agent_execution.RequestContext,
         event_queue: events.EventQueue,
     ) -> None:
-        """Do nothing; the framework stops the turn and marks it canceled."""
-        del context, event_queue
+        """Cancel the running task for this request, if any."""
+        del event_queue
+        task_id = context.task_id
+        if task_id and (running := self._running.get(task_id)):
+            running.cancel()
 
     async def _run_turn(
         self,
         history: list[Message],
         turn: list[Message],
-    ) -> tuple[str, list[a2a_types.Part], int]:
+        on_text: Callable[[str], Awaitable[None]],
+    ) -> tuple[list[a2a_types.Part], int]:
         """Call the LLM and tools until it replies, appending to ``turn``."""
         system: Message = {
             "role": "system",
@@ -201,32 +249,25 @@ class Agent(agent_execution.AgentExecutor):
             tools: list[chat.ChatCompletionToolUnionParam] = []
             for client in clients:
                 for tool in (await client.list_tools()).tools:
+                    if tool.name in routes:
+                        raise ValueError(f"duplicate tool name {tool.name!r}")
                     routes[tool.name] = client
                     tools.append(_function_tool(tool))
             overhead = _estimate_tokens(system) + _estimate_tools_tokens(tools)
             budget = max(1, self._settings.token_limit - overhead)
             max_tool_chars = max(1, budget * _CHARS_PER_TOKEN // 2)
             for _ in range(_MAX_STEPS):
-                completion = await self._settings.llm.chat.completions.create(
-                    model=self._settings.model,
+                reply, calls = await self._stream_step(
                     messages=[
                         system,
                         *_trim([*history, *turn], budget),
                     ],
-                    tools=tools or openai.omit,
-                    extra_body=(
-                        self._config.generate_content_config.http_options.extra_body
-                    ),
+                    tools=tools,
+                    on_text=on_text,
                 )
-                message = completion.choices[0].message
-                calls = [
-                    call
-                    for call in message.tool_calls or ()
-                    if call.type == "function"
-                ]
-                turn.append(_assistant_message(message.content, calls))
+                turn.append(_assistant_message(reply or None, calls))
                 if not calls:
-                    return message.content or "", files, budget
+                    return files, budget
                 for call in calls:
                     content, links = await _call_tool(
                         routes,
@@ -243,6 +284,90 @@ class Agent(agent_execution.AgentExecutor):
                     )
         raise RuntimeError(f"no reply after {_MAX_STEPS} steps")
 
+    async def _stream_step(
+        self,
+        *,
+        messages: list[Message],
+        tools: list[chat.ChatCompletionToolUnionParam],
+        on_text: Callable[[str], Awaitable[None]],
+    ) -> tuple[str, list[chat.ChatCompletionMessageFunctionToolCall]]:
+        """Stream one chat completion step, buffering any NO_REPLY prefix."""
+        stream = await self._settings.llm.chat.completions.create(
+            model=self._settings.model,
+            messages=messages,
+            tools=tools or openai.omit,
+            extra_body=(
+                self._config.generate_content_config.http_options.extra_body
+            ),
+            stream=True,
+        )
+        content_parts: list[str] = []
+        raw_calls: dict[int, dict[str, str]] = {}
+        pending = ""
+        streamed = False
+        async with stream:
+            async for chunk in stream:
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta
+                _merge_tool_calls(raw_calls, delta.tool_calls)
+                if not delta.content:
+                    continue
+                content_parts.append(delta.content)
+                if streamed:
+                    await on_text(delta.content)
+                elif not raw_calls:
+                    pending += delta.content
+                    if not SILENT_REPLY.startswith(pending.strip()):
+                        await on_text(pending)
+                        pending = ""
+                        streamed = True
+        full_text = "".join(content_parts)
+        calls = _build_tool_calls(raw_calls)
+        if (
+            not calls
+            and not streamed
+            and full_text.strip() not in {"", SILENT_REPLY}
+        ):
+            await on_text(full_text)
+        return full_text, calls
+
+
+def _merge_tool_calls(
+    raw_calls: dict[int, dict[str, str]],
+    deltas: Sequence[chat.chat_completion_chunk.ChoiceDeltaToolCall] | None,
+) -> None:
+    """Accumulate streamed tool-call deltas by index."""
+    for tool_call in deltas or ():
+        entry = raw_calls.setdefault(
+            tool_call.index,
+            {"id": "", "name": "", "arguments": ""},
+        )
+        if tool_call.id:
+            entry["id"] = tool_call.id
+        if tool_call.function:
+            if tool_call.function.name:
+                entry["name"] += tool_call.function.name
+            if tool_call.function.arguments:
+                entry["arguments"] += tool_call.function.arguments
+
+
+def _build_tool_calls(
+    raw_calls: dict[int, dict[str, str]],
+) -> list[chat.ChatCompletionMessageFunctionToolCall]:
+    """Convert accumulated tool-call buffers into OpenAI tool calls."""
+    return [
+        chat.ChatCompletionMessageFunctionToolCall(
+            id=raw_calls[index]["id"],
+            type="function",
+            function={
+                "name": raw_calls[index]["name"],
+                "arguments": raw_calls[index]["arguments"],
+            },
+        )
+        for index in sorted(raw_calls)
+    ]
+
 
 async def _call_tool(
     routes: dict[str, mcp.Client],
@@ -258,7 +383,7 @@ async def _call_tool(
         if not isinstance(arguments, dict):
             return "Error: arguments must be a JSON object", []
         result = await client.call_tool(call.function.name, arguments)
-    except (json.JSONDecodeError, mcp.MCPError) as error:
+    except (json.JSONDecodeError, mcp.MCPError, TimeoutError, OSError) as error:
         return f"Error: {error}", []
     return _tool_text(result, max_tool_chars), _resource_links(result)
 

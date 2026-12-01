@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: MIT
 """Tests for the A2A server through its HTTP API."""
 
+import asyncio
 from collections.abc import Iterator
 import dataclasses
 import json
 import pathlib
-from typing import Final
+from typing import Final, Self
 import uuid
 
 from a2a import types as a2a_types
 from a2a.helpers import proto_helpers
+from a2a.server import agent_execution
+from a2a.server import context as server_context
+from a2a.server import events
 from google.protobuf import json_format
 import httpx2
 import mcp
@@ -38,11 +42,15 @@ class FakeLlm:
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         """Record the message roles of a request and return the next reply."""
-        messages = json.loads(request.content)["messages"]
+        payload = json.loads(request.content)
+        messages = payload["messages"]
         self.roles.append([message["role"] for message in messages])
         self.requests.append(messages)
         if not self.replies:
             return httpx2.Response(500, json={"error": {"message": "down"}})
+        reply = self.replies.pop(0)
+        if payload.get("stream"):
+            return _sse_response(reply)
         return httpx2.Response(
             200,
             json={
@@ -54,11 +62,43 @@ class FakeLlm:
                     {
                         "index": 0,
                         "finish_reason": "stop",
-                        "message": {"role": "assistant", **self.replies.pop(0)},
+                        "message": {"role": "assistant", **reply},
                     },
                 ],
             },
         )
+
+
+def _sse_response(reply: JsonObject) -> httpx2.Response:
+    chunks: list[dict[str, object]] = []
+    content = reply.get("content")
+    if isinstance(content, str):
+        chunks.extend(
+            {"content": content[offset : offset + 3]}
+            for offset in range(0, len(content), 3)
+        )
+    tool_calls = reply.get("tool_calls")
+    if isinstance(tool_calls, list):
+        for index, call in enumerate(tool_calls):
+            chunks.append({"tool_calls": [{"index": index, **call}]})
+    if not chunks:
+        chunks.append({})
+    lines = []
+    for delta in chunks:
+        event = {
+            "id": "completion",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": "fake",
+            "choices": [{"index": 0, "delta": delta, "finish_reason": None}],
+        }
+        lines.append(f"data: {json.dumps(event)}\n\n")
+    lines.append("data: [DONE]\n\n")
+    return httpx2.Response(
+        200,
+        headers={"content-type": "text/event-stream"},
+        content="".join(lines).encode(),
+    )
 
 
 def _tool_call(name: str, arguments: str = "{}") -> JsonObject:
@@ -118,11 +158,22 @@ def _write_agent(agents_dir: pathlib.Path, name: str, config: str) -> None:
                         "protocolVersion": "1.0",
                     },
                 ],
-                "capabilities": {},
+                "capabilities": {"streaming": True},
                 "defaultInputModes": ["text/plain"],
                 "defaultOutputModes": ["text/plain", "image/png"],
                 "skills": [],
             },
+        ),
+    )
+
+
+def _openai_client(llm: FakeLlm) -> openai.AsyncOpenAI:
+    return openai.AsyncOpenAI(
+        api_key="test",
+        base_url="http://llm.invalid/v1",
+        max_retries=0,
+        http_client=openai.DefaultAsyncHttpxClient(
+            transport=httpx2.MockTransport(llm.handle),
         ),
     )
 
@@ -151,14 +202,7 @@ def client(
     )
     mcp_server = _fake_mcp_server()
     settings = agent.Settings(
-        llm=openai.AsyncOpenAI(
-            api_key="test",
-            base_url="http://llm.invalid/v1",
-            max_retries=0,
-            http_client=openai.DefaultAsyncHttpxClient(
-                transport=httpx2.MockTransport(llm.handle),
-            ),
-        ),
+        llm=_openai_client(llm),
         model="fake",
         token_limit=1000,
         max_contexts=2,
@@ -217,6 +261,20 @@ def _parts(task: a2a_types.Task) -> list[a2a_types.Part]:
     return [part for artifact in task.artifacts for part in artifact.parts]
 
 
+def _text(task: a2a_types.Task) -> str:
+    return "".join(
+        part.text
+        for part in _parts(task)
+        if part.WhichOneof("content") == "text"
+    )
+
+
+def _files(task: a2a_types.Task) -> list[a2a_types.Part]:
+    return [
+        part for part in _parts(task) if part.WhichOneof("content") != "text"
+    ]
+
+
 _IMAGE_PART: Final = proto_helpers.new_url_part(
     _IMAGE_URL,
     media_type="image/png",
@@ -238,7 +296,7 @@ def test_replies_with_text(client: testclient.TestClient, llm: FakeLlm) -> None:
     task = _send(client, "plain", "Hi")
 
     assert task.status.state == a2a_types.TaskState.TASK_STATE_COMPLETED
-    assert _parts(task) == [proto_helpers.new_text_part("Hello.")]
+    assert _text(task) == "Hello."
 
 
 def test_silent_reply_completes_without_artifact(
@@ -261,10 +319,8 @@ def test_attaches_resource_links_to_reply(
 
     task = _send(client, "tooled", "Draw a cat.")
 
-    assert _parts(task) == [
-        proto_helpers.new_text_part("Here it is."),
-        _IMAGE_PART,
-    ]
+    assert _text(task) == "Here it is."
+    assert _files(task) == [_IMAGE_PART]
     assert llm.roles[1] == ["system", "user", "assistant", "tool"]
 
 
@@ -290,7 +346,7 @@ def test_keeps_roles_alternating_after_silent_reply(
     _send(client, "plain", "Bob, your turn.")
     task = _send(client, "plain", "Alice, any thoughts?")
 
-    assert _parts(task) == [proto_helpers.new_text_part("Sure.")]
+    assert _text(task) == "Sure."
     assert llm.roles[1] == ["system", "user", "assistant", "user"]
 
 
@@ -338,7 +394,7 @@ def test_returns_bad_tool_arguments_to_model(
 
     task = _send(client, "tooled", "Draw a cat.")
 
-    assert _parts(task) == [proto_helpers.new_text_part("Sorry.")]
+    assert _text(task) == "Sorry."
     assert llm.roles[1] == ["system", "user", "assistant", "tool"]
 
 
@@ -367,6 +423,38 @@ def test_evicts_least_recently_used_context(
     assert llm.roles[5] == ["system", "user"]
 
 
+def _stream_events(
+    client: testclient.TestClient,
+    agent_name: str,
+    text: str,
+    context_id: str = "stream-ctx",
+) -> list[dict[str, object]]:
+    with client.stream(
+        "POST",
+        f"/a2a/{agent_name}",
+        headers={"A2A-Version": "1.0"},
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "SendStreamingMessage",
+            "params": {
+                "message": {
+                    "messageId": str(uuid.uuid4()),
+                    "contextId": context_id,
+                    "role": "ROLE_USER",
+                    "parts": [{"text": text}],
+                },
+            },
+        },
+    ) as response:
+        response.raise_for_status()
+        return [
+            json.loads(line.removeprefix("data: "))
+            for line in response.iter_lines()
+            if line.startswith("data: ")
+        ]
+
+
 def test_counts_system_prompt_in_token_budget(
     tmp_path: pathlib.Path,
     llm: FakeLlm,
@@ -379,14 +467,7 @@ def test_counts_system_prompt_in_token_budget(
         f"name: wordy\ninstruction: {'x' * 2400}\n",
     )
     settings = agent.Settings(
-        llm=openai.AsyncOpenAI(
-            api_key="test",
-            base_url="http://llm.invalid/v1",
-            max_retries=0,
-            http_client=openai.DefaultAsyncHttpxClient(
-                transport=httpx2.MockTransport(llm.handle),
-            ),
-        ),
+        llm=_openai_client(llm),
         model="fake",
         token_limit=1000,
     )
@@ -409,9 +490,206 @@ def test_truncates_oversized_tool_output(
 
     task = _send(client, "tooled", "Run verbose.")
 
-    assert _parts(task) == [proto_helpers.new_text_part("Done.")]
+    assert _text(task) == "Done."
     tool_message = llm.requests[1][-1]
     assert tool_message["role"] == "tool"
     content = str(tool_message["content"])
     assert content.endswith("...[truncated]")
     assert len(content) < 5000
+
+
+def test_streams_text_chunks_and_suppresses_silent_prefix(
+    client: testclient.TestClient,
+    llm: FakeLlm,
+) -> None:
+    llm.replies += [
+        {"content": "Hello world!"},
+        {"content": "NO_REPLY"},
+        {"content": "NO_IDEA"},
+    ]
+
+    events = _stream_events(client, "plain", "Hi")
+    chunks = [
+        event["result"]["artifactUpdate"]["artifact"]["parts"][0]["text"]
+        for event in events
+        if "artifactUpdate" in event.get("result", {})
+        and event["result"]["artifactUpdate"]["artifact"].get("parts")
+    ]
+    assert len(chunks) > 1
+    assert "".join(chunks) == "Hello world!"
+
+    silent_events = _stream_events(client, "plain", "Stay quiet")
+    assert not any(
+        "artifactUpdate" in event.get("result", {}) for event in silent_events
+    )
+
+    diverged_events = _stream_events(client, "plain", "Any idea?")
+    diverged = [
+        event["result"]["artifactUpdate"]["artifact"]["parts"][0]["text"]
+        for event in diverged_events
+        if "artifactUpdate" in event.get("result", {})
+        and event["result"]["artifactUpdate"]["artifact"].get("parts")
+    ]
+    assert "".join(diverged) == "NO_IDEA"
+
+
+def test_rejects_duplicate_tool_names(
+    tmp_path: pathlib.Path,
+    llm: FakeLlm,
+) -> None:
+    agents_dir = tmp_path / "agents"
+    agents_dir.mkdir()
+    _write_agent(
+        agents_dir,
+        "dup",
+        "name: dup\n"
+        "instruction: Use tools.\n"
+        "tools:\n"
+        "  - name: McpToolset\n"
+        "    args:\n"
+        "      streamable_http_connection_params:\n"
+        "        url: http://mcp-a.invalid/mcp\n"
+        "  - name: McpToolset\n"
+        "    args:\n"
+        "      streamable_http_connection_params:\n"
+        "        url: http://mcp-b.invalid/mcp\n",
+    )
+    mcp_server = _fake_mcp_server()
+    settings = agent.Settings(
+        llm=_openai_client(llm),
+        model="fake",
+        token_limit=1000,
+        connect=lambda _url: mcp.Client(mcp_server),
+    )
+
+    with testclient.TestClient(
+        app.create_app(agents_dir, settings, _PUBLIC_URL),
+    ) as dup_client:
+        body = _request(dup_client, "dup", "Hi")
+
+    assert "error" in body
+
+
+def test_returns_tool_transport_error_to_model(
+    tmp_path: pathlib.Path,
+    llm: FakeLlm,
+) -> None:
+    class BrokenClient:
+        def __init__(self, inner: mcp.Client) -> None:
+            self._inner = inner
+
+        async def __aenter__(self) -> Self:
+            await self._inner.__aenter__()
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            await self._inner.__aexit__(*args)
+
+        async def list_tools(self) -> mcp_types.ListToolsResult:
+            return await self._inner.list_tools()
+
+        async def call_tool(
+            self,
+            name: str,
+            arguments: dict[str, object],
+        ) -> mcp_types.CallToolResult:
+            del name, arguments
+            raise OSError(f"connection reset for {self._inner}")
+
+    agents_dir = tmp_path / "agents"
+    agents_dir.mkdir()
+    _write_agent(
+        agents_dir,
+        "tooled",
+        "name: tooled\n"
+        "instruction: Use tools.\n"
+        "tools:\n"
+        "  - name: McpToolset\n"
+        "    args:\n"
+        "      streamable_http_connection_params:\n"
+        "        url: http://mcp.invalid/mcp\n",
+    )
+    mcp_server = _fake_mcp_server()
+    settings = agent.Settings(
+        llm=_openai_client(llm),
+        model="fake",
+        token_limit=1000,
+        connect=lambda _url: BrokenClient(mcp.Client(mcp_server)),
+    )
+    llm.replies += [_tool_call("draw"), {"content": "Tool failed."}]
+
+    with testclient.TestClient(
+        app.create_app(agents_dir, settings, _PUBLIC_URL),
+    ) as broken_client:
+        task = _send(broken_client, "tooled", "Draw a cat.")
+
+    assert _text(task) == "Tool failed."
+    assert str(llm.requests[1][-1]["content"]).startswith("Error: ")
+
+
+def test_cancel_stops_running_task() -> None:
+    started = asyncio.Event()
+    cancelled = False
+
+    async def slow_handle(request: httpx2.Request) -> httpx2.Response:
+        del request
+        nonlocal cancelled
+        started.set()
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        return httpx2.Response(500)
+
+    async def run() -> list[object]:
+        config = agent.AgentConfig(name="plain", instruction="Be brief.")
+        settings = agent.Settings(
+            llm=openai.AsyncOpenAI(
+                api_key="test",
+                base_url="http://llm.invalid/v1",
+                max_retries=0,
+                http_client=openai.DefaultAsyncHttpxClient(
+                    transport=httpx2.MockTransport(slow_handle),
+                ),
+            ),
+            model="fake",
+            token_limit=1000,
+        )
+        executor = agent.Agent(config, settings)
+        queue = events.EventQueue()
+        message = proto_helpers.new_text_part("Hi")
+        a2a_message = a2a_types.Message(
+            message_id="m1",
+            context_id="c1",
+            role=a2a_types.Role.ROLE_USER,
+            parts=[message],
+        )
+        context = agent_execution.RequestContext(
+            request=a2a_types.SendMessageRequest(message=a2a_message),
+            task_id="t1",
+            context_id="c1",
+            call_context=server_context.ServerCallContext(),
+        )
+        exec_task = asyncio.create_task(executor.execute(context, queue))
+        await started.wait()
+        await executor.cancel(context, queue)
+        with pytest.raises(asyncio.CancelledError):
+            await exec_task
+        drained = []
+        while True:
+            try:
+                drained.append(
+                    await asyncio.wait_for(queue.dequeue_event(), timeout=0.05),
+                )
+            except TimeoutError:
+                break
+        return drained
+
+    events_out = asyncio.run(run())
+    assert cancelled
+    assert any(
+        getattr(getattr(ev, "status", None), "state", None)
+        == a2a_types.TaskState.TASK_STATE_CANCELED
+        for ev in events_out
+    )
