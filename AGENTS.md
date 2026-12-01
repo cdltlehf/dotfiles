@@ -115,6 +115,8 @@ names a rule. Everything before this section MUST stay identical to
 *   Every `SELFHOST_*` environment variable read by `homelab/Makefile`,
     `homelab/*/compose.yaml`, or `homelab/scripts/` MUST be listed in
     `profile.local.example` with its default value.
+*   `TODO.md` files MUST list only open work; agents MUST remove completed
+    items and delete empty `TODO.md` files.
 
 [deb822]: https://manpages.debian.org/trixie/dpkg-dev/deb822.5.en.html
 [gitignore]: https://git-scm.com/docs/gitignore#_pattern_format
