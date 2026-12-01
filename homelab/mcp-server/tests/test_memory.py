@@ -209,8 +209,8 @@ def test_expired_memories_are_excluded(tmp_path: pathlib.Path) -> None:
 def test_disabled_memory_registers_no_tools(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("GATEWAY_BASE_URL", "http://llm.invalid/v1")
-    monkeypatch.setenv("GATEWAY_API_KEY", "test")
+    monkeypatch.setenv("MCP_GATEWAY_BASE_URL", "http://llm.invalid/v1")
+    monkeypatch.setenv("MCP_GATEWAY_API_KEY", "test")
     monkeypatch.setenv("MCP_ENABLE_MEMORY", "0")
     server = app.create_mcp()
 

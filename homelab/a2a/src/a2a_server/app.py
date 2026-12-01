@@ -18,6 +18,7 @@ import uvicorn
 import yaml
 
 from a2a_server import agent
+from a2a_server import history
 
 _PUBLIC_URL_PLACEHOLDER = "${PUBLIC_URL}"
 
@@ -32,6 +33,14 @@ def create_app(
     Each agent directory holds a ``root_agent.yaml`` config and an
     ``agent.json`` card, where ``${PUBLIC_URL}`` stands for ``public_url``.
     """
+    history_store: history.HistoryStore = (
+        history.SqliteHistoryStore(
+            settings.history_database_path,
+            settings.max_contexts,
+        )
+        if settings.history_database_path is not None
+        else history.InMemoryHistoryStore(settings.max_contexts)
+    )
     app_routes = []
     for config_path in sorted(agents_dir.glob("*/root_agent.yaml")):
         agent_dir = config_path.parent
@@ -45,7 +54,7 @@ def create_app(
             a2a_types.AgentCard(),
         )
         handler = request_handlers.DefaultRequestHandler(
-            agent_executor=agent.Agent(config, settings),
+            agent_executor=agent.Agent(config, settings, history_store),
             task_store=tasks.InMemoryTaskStore(),
             agent_card=card,
         )
@@ -61,10 +70,7 @@ def create_app(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the A2A server.
-
-    The OpenAI client reads ``OPENAI_API_KEY`` and ``OPENAI_BASE_URL``.
-    """
+    """Run the A2A server."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
@@ -74,14 +80,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
-    history_db = os.environ.get("HISTORY_DATABASE_PATH", "")
+    history_db = os.environ.get("A2A_HISTORY_DATABASE_PATH", "")
     settings = agent.Settings(
-        llm=openai.AsyncOpenAI(),
-        model=os.environ["LLM_MODEL"],
-        token_limit=int(os.environ["HISTORY_TOKEN_LIMIT"]),
+        llm=openai.AsyncOpenAI(
+            api_key=os.environ["A2A_LLM_API_KEY"],
+            base_url=os.environ["A2A_LLM_BASE_URL"],
+        ),
+        model=os.environ["A2A_LLM_MODEL"],
+        token_limit=int(os.environ["A2A_HISTORY_TOKEN_LIMIT"]),
         history_database_path=pathlib.Path(history_db) if history_db else None,
     )
-    app = create_app(args.agents_dir, settings, os.environ["PUBLIC_URL"])
+    app = create_app(args.agents_dir, settings, os.environ["A2A_PUBLIC_URL"])
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 

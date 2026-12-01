@@ -64,9 +64,9 @@ def test_serves_media_kinds_and_rejects_invalid(
     image_dir.mkdir()
     audio_dir.mkdir()
     video_dir.mkdir()
-    monkeypatch.setenv("GATEWAY_BASE_URL", "http://llm.invalid/v1")
-    monkeypatch.setenv("GATEWAY_API_KEY", "test")
-    monkeypatch.setenv("MEDIA_DIR", str(tmp_path))
+    monkeypatch.setenv("MCP_GATEWAY_BASE_URL", "http://llm.invalid/v1")
+    monkeypatch.setenv("MCP_GATEWAY_API_KEY", "test")
+    monkeypatch.setenv("MCP_MEDIA_DIR", str(tmp_path))
 
     image_id = uuid.uuid4().hex
     audio_id = uuid.uuid4().hex

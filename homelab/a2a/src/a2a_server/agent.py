@@ -123,13 +123,18 @@ class Agent(agent_execution.AgentExecutor):
     when it succeeds, so a failed turn leaves no unanswered user message.
     """
 
-    def __init__(self, config: AgentConfig, settings: Settings) -> None:
+    def __init__(
+        self,
+        config: AgentConfig,
+        settings: Settings,
+        history_store: history.HistoryStore | None = None,
+    ) -> None:
         """Initialize the agent."""
         if settings.max_contexts < 1:
             raise ValueError("max_contexts must be positive")
         self._config = config
         self._settings = settings
-        self._history_store: history.HistoryStore = (
+        self._history_store: history.HistoryStore = history_store or (
             history.SqliteHistoryStore(
                 settings.history_database_path,
                 settings.max_contexts,
@@ -231,7 +236,6 @@ class Agent(agent_execution.AgentExecutor):
                 self._config.name,
                 context_id,
                 _trim([*loaded, *turn], budget),
-                active_contexts=set(self._locks),
             )
             return files
 

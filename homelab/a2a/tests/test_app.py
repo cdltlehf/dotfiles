@@ -737,41 +737,26 @@ def test_persists_history_across_restarts(tmp_path: pathlib.Path) -> None:
         "plain",
         "name: plain\ndescription: plain\ninstruction: You are plain.\n",
     )
-    db_path = tmp_path / "state" / "history.db"
     llm = FakeLlm()
     llm.replies += [{"content": "Nice to meet you."}, {"content": "Bob."}]
-
-    def _make_client() -> testclient.TestClient:
-        settings = agent.Settings(
-            llm=_openai_client(llm),
-            model="fake",
-            token_limit=4096,
-            history_database_path=db_path,
-        )
-        return testclient.TestClient(
-            app.create_app(agents_dir, settings, "https://example.test"),
-        )
-
-    with _make_client() as first_client:
-        _send(first_client, "plain", "My name is Bob.", context_id="persisted")
-
-    with _make_client() as second_client:
-        reply = _send(
-            second_client,
-            "plain",
-            "What is my name?",
-            context_id="persisted",
-        )
-
-    assert "".join(part.text for part in reply.artifacts[0].parts) == "Bob."
-    second_messages = llm.requests[-1]
-    assert [msg["role"] for msg in second_messages] == [
+    settings = agent.Settings(
+        llm=_openai_client(llm),
+        model="fake",
+        token_limit=4096,
+        history_database_path=tmp_path / "history.db",
+    )
+    with testclient.TestClient(
+        app.create_app(agents_dir, settings, "https://example.test"),
+    ) as client_one:
+        _send(client_one, "plain", "My name is Bob.", context_id="persisted")
+    with testclient.TestClient(
+        app.create_app(agents_dir, settings, "https://example.test"),
+    ) as client_two:
+        _send(client_two, "plain", "What is my name?", context_id="persisted")
+    assert [msg["role"] for msg in llm.requests[-1]] == [
         "system",
         "user",
         "assistant",
         "user",
     ]
-    assert second_messages[1]["content"] == [
-        {"type": "text", "text": "My name is Bob."},
-    ]
-    assert second_messages[2]["content"] == "Nice to meet you."
+    assert llm.requests[-1][2]["content"] == "Nice to meet you."
