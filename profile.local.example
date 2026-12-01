@@ -29,6 +29,7 @@ export SELFHOST_API_KEY="your-secret-api-key"
 # export SELFHOST_A2A_LLM_MODEL=""  # default: SELFHOST_RESPONSES_MODEL
 # export SELFHOST_A2A_LLM_BASE_URL="http://gateway:8000/v1"
 # export SELFHOST_A2A_HISTORY_TOKEN_LIMIT="16384"
+# export SELFHOST_A2A_STATE_DIR=""  # default: $XDG_STATE_HOME/a2a
 
 # ==============================================================================
 # Consumers (host CLI tools & scripts/setup.d/30-agents.sh)

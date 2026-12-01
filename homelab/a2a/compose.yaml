@@ -18,7 +18,7 @@ services:
       - A2A_HISTORY_DATABASE_PATH=/data/history.db
     volumes:
       - ./agents:/app/agents:ro
-      - ${XDG_STATE_HOME:-${HOME}/.local/state}/a2a:/data:rw
+      - ${SELFHOST_A2A_STATE_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/a2a}:/data:rw
     depends_on:
       mcp-server:
         condition: service_started
