@@ -203,33 +203,68 @@ class MemoryForgetResult(pydantic.BaseModel):
 
 
 @dataclasses.dataclass
-class AppState:
-    """Holds app-scoped clients, configuration, and active jobs."""
+class WebState:
+    """Holds HTTP client and SearXNG base URL for web tools."""
 
-    openai_client: openai.AsyncClient
-    image_client: openai.AsyncClient
+    http_client: httpx.AsyncClient
+    searxng_base_url: str
+
+
+@dataclasses.dataclass
+class MediaState:
+    """Manages media directories, URLs, and async media jobs."""
+
     http_client: httpx.AsyncClient
     allowed_hosts: frozenset[str]
     public_url: str
-    searxng_base_url: str
     image_dir: pathlib.Path
     audio_dir: pathlib.Path
     video_dir: pathlib.Path
-    memory_database_path: pathlib.Path
-    speech_model: str
-    transcribe_model: str
-    embedding_model: str
-    default_positive_prompt: str
-    default_negative_prompt: str
-    memory_lock: asyncio.Lock = dataclasses.field(
-        default_factory=asyncio.Lock,
-    )
     jobs: dict[str, MediaJob] = dataclasses.field(
         default_factory=dict[str, MediaJob],
     )
     running_tasks: set[asyncio.Task[None]] = dataclasses.field(
         default_factory=set[asyncio.Task[None]],
     )
+
+
+@dataclasses.dataclass
+class ImageState:
+    """Holds image generation client and default prompt tags."""
+
+    image_client: openai.AsyncClient
+    default_positive_prompt: str
+    default_negative_prompt: str
+
+
+@dataclasses.dataclass
+class AudioState:
+    """Holds audio client and default speech/transcription models."""
+
+    openai_client: openai.AsyncClient
+    speech_model: str
+    transcribe_model: str
+
+
+@dataclasses.dataclass
+class MemoryState:
+    """Holds SQLite memory database path, embedding client, and lock."""
+
+    database_path: pathlib.Path
+    openai_client: openai.AsyncClient
+    embedding_model: str
+    lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
+
+
+@dataclasses.dataclass
+class AppState:
+    """Composes domain-scoped runtime states for mcp-server."""
+
+    web: WebState
+    media: MediaState
+    image: ImageState
+    audio: AudioState
+    memory: MemoryState
 
 
 class AppServer(mcpserver.MCPServer[AppState]):

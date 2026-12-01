@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Generator
 import contextlib
 import datetime as dt
+import importlib.resources
 import json
 import math
 import operator
@@ -23,29 +24,12 @@ from mcp_server import models
 _RRF_K: Final[int] = 60
 _TOKEN_PATTERN: Final[re.Pattern[str]] = re.compile(r"[^\w]+", re.UNICODE)
 
-_SCHEMA_SQL: Final[str] = """
-PRAGMA journal_mode = WAL;
-CREATE TABLE IF NOT EXISTS memories (
-    id TEXT PRIMARY KEY,
-    scope TEXT NOT NULL,
-    content TEXT NOT NULL,
-    tags_json TEXT NOT NULL,
-    embedding BLOB NOT NULL,
-    embedding_dim INTEGER NOT NULL,
-    embedding_model TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    expires_at TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(scope);
-CREATE INDEX IF NOT EXISTS idx_memories_expires_at ON memories(expires_at);
-CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
-    memory_id UNINDEXED,
-    scope UNINDEXED,
-    content,
-    tags,
-    tokenize='unicode61'
-);
-"""
+_SCHEMA_SQL: Final[str] = (
+    importlib.resources
+    .files("mcp_server.memory")
+    .joinpath("schema.sql")
+    .read_text(encoding="utf-8")
+)
 
 
 def _now_utc() -> dt.datetime:
@@ -314,13 +298,56 @@ def _forget_sync(database_path: pathlib.Path, memory_id: str) -> bool:
         return cursor.rowcount > 0
 
 
-async def _embed_text(state: models.AppState, text: str) -> tuple[float, ...]:
-    model = state.embedding_model or "default"
-    response = await state.openai_client.embeddings.create(
+async def _embed_text(
+    memory: models.MemoryState,
+    text: str,
+) -> tuple[float, ...]:
+    model = memory.embedding_model or "default"
+    response = await memory.openai_client.embeddings.create(
         model=model,
         input=text,
     )
     return _normalize_vector(response.data[0].embedding)
+
+
+MemoryContent = Annotated[
+    str,
+    pydantic.Field(
+        min_length=1,
+        description="Fact, preference, or decision to remember.",
+    ),
+]
+MemoryScope = Annotated[
+    str,
+    pydantic.Field(description="Memory namespace (e.g., 'global', 'private')."),
+]
+MemoryTags = Annotated[
+    list[str] | None,
+    pydantic.Field(description="Optional short tags for keyword filtering."),
+]
+MemoryTtlDays = Annotated[
+    int | None,
+    pydantic.Field(gt=0, description="Optional retention period in days."),
+]
+MemoryQuery = Annotated[
+    str,
+    pydantic.Field(
+        min_length=1,
+        description="Natural language query or keywords to search.",
+    ),
+]
+MemoryScopeFilter = Annotated[
+    str | None,
+    pydantic.Field(description="Optional namespace filter; omit for all."),
+]
+MemoryLimit = Annotated[
+    int,
+    pydantic.Field(ge=1, description="Maximum number of memories to return."),
+]
+MemoryId = Annotated[
+    str,
+    pydantic.Field(min_length=1, description="ID of the memory to delete."),
+]
 
 
 def register(mcp: models.AppServer, *, enable_memory: bool = True) -> None:
@@ -330,40 +357,13 @@ def register(mcp: models.AppServer, *, enable_memory: bool = True) -> None:
 
     @mcp.tool()
     async def remember(
-        content: Annotated[
-            str,
-            pydantic.Field(
-                min_length=1,
-                description="Fact, preference, or decision to remember.",
-            ),
-        ],
-        scope: Annotated[
-            str,
-            pydantic.Field(
-                default="global",
-                description=(
-                    "Memory namespace (e.g. 'global', 'agent:kairos', "
-                    "'private')."
-                ),
-            ),
-        ] = "global",
-        tags: Annotated[
-            list[str] | None,
-            pydantic.Field(
-                default=None,
-                description="Optional short tags for keyword filtering.",
-            ),
-        ] = None,
-        ttl_days: Annotated[
-            int | None,
-            pydantic.Field(
-                default=None,
-                gt=0,
-                description="Optional retention period in days.",
-            ),
-        ] = None,
+        content: MemoryContent,
+        scope: MemoryScope = "global",
+        tags: MemoryTags = None,
+        ttl_days: MemoryTtlDays = None,
     ) -> models.MemoryItem:
         """Store a long-term memory entry with vector and keyword indexing."""
+        memory = mcp.state.memory
         cleaned_content = _require_non_empty(content, "content")
         cleaned_scope = _require_non_empty(scope, "scope")
         cleaned_tags = _normalize_tags(tags)
@@ -373,7 +373,7 @@ def register(mcp: models.AppServer, *, enable_memory: bool = True) -> None:
             if ttl_days is not None
             else None
         )
-        embedding = await _embed_text(mcp.state, cleaned_content)
+        embedding = await _embed_text(memory, cleaned_content)
         item = models.MemoryItem(
             memory_id=uuid.uuid4().hex,
             content=cleaned_content,
@@ -382,50 +382,32 @@ def register(mcp: models.AppServer, *, enable_memory: bool = True) -> None:
             created_at=now.isoformat(),
             expires_at=expires_at,
         )
-        async with mcp.state.memory_lock:
+        async with memory.lock:
             return await asyncio.to_thread(
                 _upsert_memory_sync,
-                mcp.state.memory_database_path,
+                memory.database_path,
                 item,
                 embedding,
-                mcp.state.embedding_model or "default",
+                memory.embedding_model or "default",
             )
 
     @mcp.tool()
     async def recall(
-        query: Annotated[
-            str,
-            pydantic.Field(
-                min_length=1,
-                description="Natural language query or keywords to search.",
-            ),
-        ],
-        scope: Annotated[
-            str | None,
-            pydantic.Field(
-                default=None,
-                description="Optional namespace filter; omit for all scopes.",
-            ),
-        ] = None,
-        limit: Annotated[
-            int,
-            pydantic.Field(
-                default=5,
-                ge=1,
-                description="Maximum number of memories to return.",
-            ),
-        ] = 5,
+        query: MemoryQuery,
+        scope: MemoryScopeFilter = None,
+        limit: MemoryLimit = 5,
     ) -> models.MemoryRecallResult:
         """Search long-term memories by semantic similarity and keywords."""
+        memory = mcp.state.memory
         cleaned_query = _require_non_empty(query, "query")
         cleaned_scope = (
             _require_non_empty(scope, "scope") if scope is not None else None
         )
-        query_vec = await _embed_text(mcp.state, cleaned_query)
-        async with mcp.state.memory_lock:
+        query_vec = await _embed_text(memory, cleaned_query)
+        async with memory.lock:
             memories = await asyncio.to_thread(
                 _recall_sync,
-                mcp.state.memory_database_path,
+                memory.database_path,
                 cleaned_query,
                 query_vec,
                 cleaned_scope,
@@ -434,23 +416,14 @@ def register(mcp: models.AppServer, *, enable_memory: bool = True) -> None:
         return models.MemoryRecallResult(memories=memories)
 
     @mcp.tool()
-    async def forget(
-        memory_id: Annotated[
-            str,
-            pydantic.Field(
-                min_length=1,
-                description="ID of the memory entry to delete.",
-            ),
-        ],
-    ) -> models.MemoryForgetResult:
+    async def forget(memory_id: MemoryId) -> models.MemoryForgetResult:
         """Delete a stored long-term memory entry by its ID."""
-        cleaned_id = memory_id.strip()
-        if not cleaned_id:
-            raise ValueError("memory_id must not be empty.")
-        async with mcp.state.memory_lock:
+        memory = mcp.state.memory
+        cleaned_id = _require_non_empty(memory_id, "memory_id")
+        async with memory.lock:
             deleted = await asyncio.to_thread(
                 _forget_sync,
-                mcp.state.memory_database_path,
+                memory.database_path,
                 cleaned_id,
             )
         return models.MemoryForgetResult(memory_id=cleaned_id, deleted=deleted)

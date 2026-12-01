@@ -10,7 +10,7 @@ from mcp.server import mcpserver
 import pydantic
 
 from mcp_server import models
-from mcp_server import net
+from mcp_server.media import net
 
 _MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
 
@@ -39,11 +39,11 @@ SpeechVoice = Annotated[
 
 
 async def _fetch_audio_upload(
-    state: models.AppState,
+    media: models.MediaState,
     audio_url: str,
 ) -> tuple[str, bytes, str]:
     audio_bytes, filename, content_type = await net.fetch_media(
-        state,
+        media,
         audio_url,
         expected_kind="audio",
         max_bytes=_MAX_AUDIO_BYTES,
@@ -59,13 +59,13 @@ def _register_transcribe(server: models.AppServer) -> None:
         language: AudioLanguage | None = None,
     ) -> str:
         """Transcribe an audio file from a URL into text or subtitles."""
-        state = server.state
-        file_tuple = await _fetch_audio_upload(state, audio_url)
+        audio = server.state.audio
+        file_tuple = await _fetch_audio_upload(server.state.media, audio_url)
         optional_args: dict[str, str] = {}
         if language is not None:
             optional_args["language"] = language
-        transcription = await state.openai_client.audio.transcriptions.create(
-            model=state.transcribe_model,
+        transcription = await audio.openai_client.audio.transcriptions.create(
+            model=audio.transcribe_model,
             file=file_tuple,
             response_format=response_format,
             **optional_args,
@@ -82,10 +82,10 @@ def _register_transcribe(server: models.AppServer) -> None:
         response_format: models.AudioResponseFormat = "json",
     ) -> str:
         """Translate a spoken audio file from a URL into English text."""
-        state = server.state
-        file_tuple = await _fetch_audio_upload(state, audio_url)
-        translation = await state.openai_client.audio.translations.create(
-            model=state.transcribe_model,
+        audio = server.state.audio
+        file_tuple = await _fetch_audio_upload(server.state.media, audio_url)
+        translation = await audio.openai_client.audio.translations.create(
+            model=audio.transcribe_model,
             file=file_tuple,
             response_format=response_format,
         )
@@ -100,14 +100,15 @@ def _register_speech(server: models.AppServer) -> None:
         ctx: mcpserver.Context[models.AppState] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, models.SpeechResult]:
         """Synthesize speech from text and return its WAV audio URL."""
-        state = server.state
+        audio = server.state.audio
+        media = server.state.media
         audio_id = uuid.uuid4().hex
-        output_path = net.artifact_path(state.audio_dir, audio_id, "wav")
+        output_path = net.artifact_path(media.audio_dir, audio_id, "wav")
         if output_path is None:
             raise ValueError(f"Invalid audio ID: {audio_id}")
 
-        response = await state.openai_client.audio.speech.create(
-            model=state.speech_model,
+        response = await audio.openai_client.audio.speech.create(
+            model=audio.speech_model,
             voice=voice or "default",
             input=text,
             response_format="wav",
@@ -115,8 +116,8 @@ def _register_speech(server: models.AppServer) -> None:
         await asyncio.to_thread(output_path.write_bytes, response.content)
         base_url = net.resolve_base_url(
             net.request_headers(ctx),
-            state.allowed_hosts,
-            state.public_url,
+            media.allowed_hosts,
+            media.public_url,
         )
         audio_url = f"{base_url}/media/audio/{audio_id}.wav"
         return models.with_resource_link(

@@ -16,11 +16,9 @@ import openai
 
 from mcp_server import audio
 from mcp_server import image
-from mcp_server import jobs
 from mcp_server import media
 from mcp_server import memory
 from mcp_server import models
-from mcp_server import net
 from mcp_server import web
 
 
@@ -68,51 +66,65 @@ async def lifespan(
     await asyncio.to_thread(audio_dir.mkdir, parents=True, exist_ok=True)
     await asyncio.to_thread(video_dir.mkdir, parents=True, exist_ok=True)
     state = models.AppState(
-        openai_client=openai_client,
-        image_client=image_client,
-        http_client=http_client,
-        allowed_hosts=frozenset(allowed_hosts),
-        public_url=public_url,
-        searxng_base_url=os.environ
-        .get("SEARXNG_BASE_URL", "http://searxng:8080")
-        .strip()
-        .rstrip("/"),
-        image_dir=image_dir,
-        audio_dir=audio_dir,
-        video_dir=video_dir,
-        memory_database_path=memory_database_path,
-        speech_model=os.environ.get("SPEECH_MODEL", "default").strip(),
-        transcribe_model=(
-            os.environ.get("TRANSCRIBE_MODEL", "default").strip() or "default"
+        web=models.WebState(
+            http_client=http_client,
+            searxng_base_url=os.environ
+            .get("SEARXNG_BASE_URL", "http://searxng:8080")
+            .strip()
+            .rstrip("/"),
         ),
-        embedding_model=(
-            os.environ.get("EMBEDDING_MODEL", "default").strip() or "default"
+        media=models.MediaState(
+            http_client=http_client,
+            allowed_hosts=frozenset(allowed_hosts),
+            public_url=public_url,
+            image_dir=image_dir,
+            audio_dir=audio_dir,
+            video_dir=video_dir,
         ),
-        default_positive_prompt=os.environ.get(
-            "IMAGE_DEFAULT_POSITIVE_PROMPT",
-            "",
-        ).strip(),
-        default_negative_prompt=os.environ.get(
-            "IMAGE_DEFAULT_NEGATIVE_PROMPT",
-            "",
-        ).strip(),
+        image=models.ImageState(
+            image_client=image_client,
+            default_positive_prompt=os.environ.get(
+                "IMAGE_DEFAULT_POSITIVE_PROMPT",
+                "",
+            ).strip(),
+            default_negative_prompt=os.environ.get(
+                "IMAGE_DEFAULT_NEGATIVE_PROMPT",
+                "",
+            ).strip(),
+        ),
+        audio=models.AudioState(
+            openai_client=openai_client,
+            speech_model=os.environ.get("SPEECH_MODEL", "default").strip(),
+            transcribe_model=(
+                os.environ.get("TRANSCRIBE_MODEL", "default").strip()
+                or "default"
+            ),
+        ),
+        memory=models.MemoryState(
+            database_path=memory_database_path,
+            openai_client=openai_client,
+            embedding_model=(
+                os.environ.get("EMBEDDING_MODEL", "default").strip()
+                or "default"
+            ),
+        ),
     )
     mcp.state = state
     try:
         yield state
     finally:
-        pending_tasks = tuple(state.running_tasks)
+        pending_tasks = tuple(state.media.running_tasks)
         for task in pending_tasks:
             task.cancel()
         if pending_tasks:
             await asyncio.gather(*pending_tasks, return_exceptions=True)
-        await state.http_client.aclose()
-        await state.image_client.close()
-        await state.openai_client.close()
+        await state.media.http_client.aclose()
+        await state.image.image_client.close()
+        await state.audio.openai_client.close()
 
 
 mcp = models.AppServer("local-ai-tools", lifespan=lifespan)
-net.register_media_route(mcp)
+media.net.register_media_route(mcp)
 web.register(mcp)
 image.register(
     mcp,
@@ -124,12 +136,12 @@ audio.register(
     enable_transcribe=_env_enabled("MCP_ENABLE_AUDIO", default=True),
     enable_speech=_env_enabled("MCP_ENABLE_SPEECH", default=True),
 )
-media.register(mcp)
+media.tools.register(mcp)
 memory.register(
     mcp,
     enable_memory=_env_enabled("MCP_ENABLE_MEMORY", default=True),
 )
-jobs.register(mcp)
+media.jobs.register(mcp)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

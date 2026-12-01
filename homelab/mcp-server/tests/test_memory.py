@@ -7,9 +7,6 @@ import pathlib
 import sqlite3
 import types
 
-import httpx
-import openai
-
 from mcp_server import memory
 from mcp_server import models
 
@@ -49,25 +46,12 @@ def _make_server(
         embeddings=_FakeEmbeddings(embeddings or {}),
     )
     server = models.AppServer("test-memory")
-    server.state = models.AppState(
-        openai_client=fake_openai,  # type: ignore[arg-type]
-        image_client=openai.AsyncClient(
-            api_key="test",
-            base_url="http://sd.invalid/v1",
+    server.state = types.SimpleNamespace(
+        memory=models.MemoryState(
+            database_path=tmp_path / "memory.db",
+            openai_client=fake_openai,
+            embedding_model="embeddinggemma-2-UD-Q4_K_XL",
         ),
-        http_client=httpx.AsyncClient(),
-        allowed_hosts=frozenset({"localhost"}),
-        public_url="",
-        searxng_base_url="http://searxng.invalid",
-        image_dir=tmp_path / "images",
-        audio_dir=tmp_path / "audio",
-        video_dir=tmp_path / "videos",
-        memory_database_path=tmp_path / "memory.db",
-        speech_model="default",
-        transcribe_model="default",
-        embedding_model="embeddinggemma-2-UD-Q4_K_XL",
-        default_positive_prompt="",
-        default_negative_prompt="",
     )
     memory.register(server, enable_memory=enable_memory)
     return server
@@ -204,7 +188,7 @@ def test_expired_memories_are_excluded(tmp_path: pathlib.Path) -> None:
         assert saved["expires_at"] is not None
 
         past = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5)).isoformat()
-        with sqlite3.connect(server.state.memory_database_path) as connection:
+        with sqlite3.connect(server.state.memory.database_path) as connection:
             connection.execute(
                 "UPDATE memories SET expires_at = ? WHERE id = ?",
                 (past, str(saved["memory_id"])),

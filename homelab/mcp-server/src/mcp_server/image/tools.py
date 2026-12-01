@@ -14,10 +14,10 @@ import openai
 from PIL import Image as PilImage
 import pydantic
 
-from mcp_server import jobs
 from mcp_server import models
-from mcp_server import net
-from mcp_server import sd_cpp
+from mcp_server.image import sd_cpp
+from mcp_server.media import jobs
+from mcp_server.media import net
 
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_INLINE_IMAGE_BYTES: Final[int] = 700 * 1024
@@ -89,7 +89,7 @@ def _append_loras(
 
 
 def _format_prompt(
-    state: models.AppState,
+    image: models.ImageState,
     prompt: str,
     *,
     negative_prompt: str,
@@ -98,10 +98,10 @@ def _format_prompt(
     loras: list[models.LoraOption] | None = None,
 ) -> str:
     pos = _append_loras(
-        _combine_prompt(prompt, state.default_positive_prompt),
+        _combine_prompt(prompt, image.default_positive_prompt),
         loras,
     )
-    neg = _combine_prompt(negative_prompt, state.default_negative_prompt)
+    neg = _combine_prompt(negative_prompt, image.default_negative_prompt)
     return sd_cpp.with_extra_args(
         pos,
         negative_prompt=neg,
@@ -129,13 +129,18 @@ def _decode_image_response(response: object) -> bytes:
 
 
 async def _generate_image_bytes(
-    state: models.AppState,
+    image: models.ImageState,
+    http_client: httpx.AsyncClient,
     spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> bytes:
     if isinstance(spec, sd_cpp.HiresRequest):
-        return await sd_cpp.generate_hires(state, spec)
+        return await sd_cpp.generate_hires(
+            image.image_client,
+            http_client,
+            spec,
+        )
     formatted, size = spec
-    response = await state.image_client.images.generate(
+    response = await image.image_client.images.generate(
         prompt=formatted,
         size=cast("Any", size),
         response_format="b64_json",
@@ -145,19 +150,20 @@ async def _generate_image_bytes(
 
 async def _generate_and_save(
     job_id: str,
-    state: models.AppState,
+    image: models.ImageState,
+    media: models.MediaState,
     spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> None:
-    image_bytes = await _generate_image_bytes(state, spec)
-    await _write_image(state.image_dir, job_id, image_bytes)
+    image_bytes = await _generate_image_bytes(image, media.http_client, spec)
+    await _write_image(media.image_dir, job_id, image_bytes)
 
 
 async def _resolve_input(
-    state: models.AppState,
+    media: models.MediaState,
     source: str,
 ) -> bytes:
     data, _, _ = await net.fetch_media(
-        state,
+        media,
         source,
         expected_kind="images",
         max_bytes=_MAX_IMAGE_BYTES,
@@ -167,20 +173,21 @@ async def _resolve_input(
 
 async def _edit_and_save(
     job_id: str,
-    state: models.AppState,
+    image: models.ImageState,
+    media: models.MediaState,
     prompt: str,
     size: str,
     source: str,
 ) -> None:
-    source_bytes = await _resolve_input(state, source)
-    response = await state.image_client.images.edit(
+    source_bytes = await _resolve_input(media, source)
+    response = await image.image_client.images.edit(
         image=source_bytes,
         prompt=prompt,
         size=cast("Any", size),
         response_format="b64_json",
     )
     await _write_image(
-        state.image_dir,
+        media.image_dir,
         job_id,
         _decode_image_response(response),
     )
@@ -199,20 +206,21 @@ def _register_generation(server: models.AppServer) -> None:
         loras: list[models.LoraOption] | None = None,
     ) -> models.JobStatus:
         """Start an asynchronous image generation job."""
-        state = server.state
+        image = server.state.image
+        media = server.state.media
         await asyncio.sleep(0)
         job_id = uuid.uuid4().hex
-        job = jobs.create_job(state.jobs, job_id, kind="images")
+        job = jobs.create_job(media.jobs, job_id, kind="images")
         spec: sd_cpp.HiresRequest | tuple[str, str]
         if hires is not None:
             spec = sd_cpp.HiresRequest(
                 prompt=_append_loras(
-                    _combine_prompt(prompt, state.default_positive_prompt),
+                    _combine_prompt(prompt, image.default_positive_prompt),
                     loras,
                 ),
                 negative_prompt=_combine_prompt(
                     negative_prompt,
-                    state.default_negative_prompt,
+                    image.default_negative_prompt,
                 ),
                 width=width,
                 height=height,
@@ -222,7 +230,7 @@ def _register_generation(server: models.AppServer) -> None:
         else:
             spec = (
                 _format_prompt(
-                    state,
+                    image,
                     prompt,
                     negative_prompt=negative_prompt,
                     seed=seed,
@@ -231,10 +239,10 @@ def _register_generation(server: models.AppServer) -> None:
                 f"{width}x{height}",
             )
         jobs.spawn_job(
-            state,
+            media,
             jobs.run_job(
                 job,
-                _generate_and_save(job_id, state, spec),
+                _generate_and_save(job_id, image, media, spec),
                 handled_errors=(
                     OSError,
                     httpx.HTTPError,
@@ -260,12 +268,13 @@ def _register_edit(server: models.AppServer) -> None:
         loras: list[models.LoraOption] | None = None,
     ) -> models.JobStatus:
         """Start an asynchronous image editing job from a job ID or URL."""
-        state = server.state
+        image = server.state.image
+        media = server.state.media
         await asyncio.sleep(0)
         new_job_id = uuid.uuid4().hex
-        job = jobs.create_job(state.jobs, new_job_id, kind="images")
+        job = jobs.create_job(media.jobs, new_job_id, kind="images")
         formatted = _format_prompt(
-            state,
+            image,
             prompt,
             negative_prompt=negative_prompt,
             strength=strength,
@@ -273,12 +282,13 @@ def _register_edit(server: models.AppServer) -> None:
             loras=loras,
         )
         jobs.spawn_job(
-            state,
+            media,
             jobs.run_job(
                 job,
                 _edit_and_save(
                     new_job_id,
-                    state,
+                    image,
+                    media,
                     formatted,
                     f"{width}x{height}",
                     source,
@@ -333,8 +343,8 @@ def _register_retrieval(server: models.AppServer) -> None:
 
         The preview is meant for visual inspection.
         """
-        state = server.state
-        if job := state.jobs.get(job_id):
+        media = server.state.media
+        if job := media.jobs.get(job_id):
             await jobs.settle_job(job, wait_seconds)
             if job.status != models.JobState.COMPLETED:
                 return models.JobStatus(
@@ -342,7 +352,7 @@ def _register_retrieval(server: models.AppServer) -> None:
                     status=job.status,
                     error=job.error,
                 )
-        image_path = net.artifact_path(state.image_dir, job_id, "png")
+        image_path = net.artifact_path(media.image_dir, job_id, "png")
         if image_path is None or not image_path.is_file():
             return models.JobStatus(
                 job_id=job_id,

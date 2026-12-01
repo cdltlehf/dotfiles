@@ -15,9 +15,9 @@ from mcp import types as mcp_types
 from mcp.server import mcpserver
 import pydantic
 
-from mcp_server import jobs
 from mcp_server import models
-from mcp_server import net
+from mcp_server.media import jobs
+from mcp_server.media import net
 
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
@@ -202,7 +202,7 @@ async def _probe_path(path: pathlib.Path) -> models.MediaInfo:
 
 
 async def _fetch_any_media(
-    state: models.AppState,
+    state: models.MediaState,
     source: str,
 ) -> tuple[bytes, str]:
     for kind in ("images", "audio", "videos"):
@@ -241,7 +241,7 @@ def _scale_filter(options: _ImageClipOptions) -> str:
 
 
 async def _render_image_clip(
-    state: models.AppState,
+    state: models.MediaState,
     job_id: str,
     options: _ImageClipOptions,
 ) -> None:
@@ -366,7 +366,7 @@ def _build_concat_command(
 
 
 async def _render_concat(
-    state: models.AppState,
+    state: models.MediaState,
     job_id: str,
     options: _ConcatOptions,
 ) -> None:
@@ -400,7 +400,7 @@ def _register_probe(server: models.AppServer) -> None:
     @server.tool()
     async def probe_media(source: AnyMediaSource) -> models.MediaInfo:
         """Inspect duration, dimensions, and stream presence of media."""
-        state = server.state
+        state = server.state.media
         with tempfile.TemporaryDirectory() as tmpdir:
             data, name = await _fetch_any_media(state, source)
             suffix = pathlib.PurePosixPath(name).suffix or ".bin"
@@ -422,7 +422,7 @@ def _register_clips(server: models.AppServer) -> None:
         background_color: HexColor = "#000000",
     ) -> models.JobStatus:
         """Start an async job turning an image (or blank color) into MP4."""
-        state = server.state
+        state = server.state.media
         await asyncio.sleep(0)
         job_id = uuid.uuid4().hex
         job = jobs.create_job(state.jobs, job_id, kind="videos")
@@ -459,7 +459,7 @@ def _register_clips(server: models.AppServer) -> None:
         transition_seconds: TransitionSeconds = 0.5,
     ) -> models.JobStatus:
         """Start an async job concatenating video clips in sequence."""
-        state = server.state
+        state = server.state.media
         await asyncio.sleep(0)
         job_id = uuid.uuid4().hex
         job = jobs.create_job(state.jobs, job_id, kind="videos")
@@ -486,7 +486,7 @@ def _register_clips(server: models.AppServer) -> None:
 
 
 async def _concat_audio_files(
-    state: models.AppState,
+    state: models.MediaState,
     audio_list: list[str],
     gap_seconds: float,
     output_path: pathlib.Path,
@@ -547,7 +547,7 @@ def _register_audio_merge(server: models.AppServer) -> None:
         ctx: mcpserver.Context[models.AppState] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, models.VideoResult]:
         """Mux an audio track onto a video without re-encoding video."""
-        state = server.state
+        state = server.state.media
         video_id = uuid.uuid4().hex
         output_path = net.artifact_path(state.video_dir, video_id, "mp4")
         if output_path is None:
@@ -621,7 +621,7 @@ def _register_audio_merge(server: models.AppServer) -> None:
         ctx: mcpserver.Context[models.AppState] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, models.SpeechResult]:
         """Concatenate audio files into one WAV with optional silence gaps."""
-        state = server.state
+        state = server.state.media
         audio_id = uuid.uuid4().hex
         output_path = net.artifact_path(state.audio_dir, audio_id, "wav")
         if output_path is None:

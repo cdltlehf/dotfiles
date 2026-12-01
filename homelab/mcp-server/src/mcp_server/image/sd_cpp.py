@@ -5,6 +5,8 @@ import base64
 import dataclasses
 import json
 
+import httpx
+import openai
 import pydantic
 
 from mcp_server import models
@@ -53,7 +55,8 @@ def _snap_dim(value: int, scale: float) -> int:
 
 
 async def generate_hires(
-    state: models.AppState,
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
     spec: HiresRequest,
 ) -> bytes:
     """Generate an image via sd-server's /sdapi/v1/txt2img hires fix."""
@@ -79,10 +82,10 @@ async def generate_hires(
     if spec.seed is not None:
         payload["seed"] = spec.seed
 
-    base_url = _sdapi_base_url(str(state.image_client.base_url))
-    response = await state.http_client.post(
+    base_url = _sdapi_base_url(str(image_client.base_url))
+    response = await http_client.post(
         f"{base_url}/sdapi/v1/txt2img",
-        headers={"Authorization": f"Bearer {state.image_client.api_key}"},
+        headers={"Authorization": f"Bearer {image_client.api_key}"},
         json=payload,
     )
     if response.status_code in {404, 405}:

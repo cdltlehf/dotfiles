@@ -128,7 +128,7 @@ async def fetch_limited(
 
 
 def media_spec(
-    state: models.AppState,
+    state: models.MediaState,
     kind: str,
 ) -> tuple[pathlib.Path, str, str] | None:
     """Return ``(directory, extension, mime_type)`` for a media kind."""
@@ -141,7 +141,7 @@ def media_spec(
 
 
 def _local_media_path(
-    state: models.AppState,
+    state: models.MediaState,
     source: str,
     expected_kind: models.MediaKind,
 ) -> pathlib.Path | None:
@@ -182,7 +182,7 @@ def _local_media_path(
 
 
 async def fetch_media(
-    state: models.AppState,
+    state: models.MediaState,
     source: str,
     *,
     expected_kind: models.MediaKind,
@@ -222,7 +222,7 @@ def register_media_route(server: models.AppServer) -> None:
         await asyncio.sleep(0)
         kind = str(request.path_params.get("kind", ""))
         filename = str(request.path_params.get("filename", ""))
-        spec = media_spec(server.state, kind)
+        spec = media_spec(server.state.media, kind)
         if spec is None:
             return responses.Response(
                 content="Media not found.",

@@ -6,18 +6,18 @@ import io
 import math
 import pathlib
 import struct
+import types
 import uuid
 import wave
 
 import httpx
-import openai
 from PIL import Image as PilImage
 import pytest
 from starlette import testclient
 
 from mcp_server import app
 from mcp_server import models
-from mcp_server import net
+from mcp_server.media import net
 
 
 def _make_png(color: tuple[int, int, int]) -> bytes:
@@ -42,35 +42,20 @@ def _make_wav(seconds: float = 0.4, sample_rate: int = 8000) -> bytes:
 
 
 @pytest.fixture
-def state(tmp_path: pathlib.Path) -> models.AppState:
+def state(tmp_path: pathlib.Path) -> models.MediaState:
     image_dir = tmp_path / "images"
     audio_dir = tmp_path / "audio"
     video_dir = tmp_path / "videos"
     image_dir.mkdir()
     audio_dir.mkdir()
     video_dir.mkdir()
-    return models.AppState(
-        openai_client=openai.AsyncClient(
-            api_key="test",
-            base_url="http://llm.invalid/v1",
-        ),
-        image_client=openai.AsyncClient(
-            api_key="test",
-            base_url="http://sd.invalid/v1",
-        ),
+    return models.MediaState(
         http_client=httpx.AsyncClient(),
         allowed_hosts=frozenset({"localhost", "127.0.0.1", "mcp-server"}),
         public_url="",
-        searxng_base_url="http://searxng.invalid",
         image_dir=image_dir,
         audio_dir=audio_dir,
         video_dir=video_dir,
-        memory_database_path=tmp_path / "memory.db",
-        speech_model="default",
-        transcribe_model="default",
-        embedding_model="default",
-        default_positive_prompt="",
-        default_negative_prompt="",
     )
 
 
@@ -190,7 +175,8 @@ def test_atomic_video_pipeline_end_to_end(
         assert st.structured_content["media_url"] == f"/media/videos/{cid}.mp4"
 
     async def run() -> None:
-        monkeypatch.setattr(app.mcp, "state", state)
+        ns = types.SimpleNamespace(media=state)
+        monkeypatch.setattr(app.mcp, "state", ns)
 
         probed_audio = await app.mcp.call_tool(
             "probe_media",

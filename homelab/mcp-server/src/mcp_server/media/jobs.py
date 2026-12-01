@@ -11,7 +11,7 @@ from mcp.server import mcpserver
 import pydantic
 
 from mcp_server import models
-from mcp_server import net
+from mcp_server.media import net
 
 MAX_JOBS: Final[int] = 8
 
@@ -55,7 +55,7 @@ def create_job(
 
 
 def spawn_job(
-    state: models.AppState,
+    state: models.MediaState,
     coro: Coroutine[Any, Any, None],
 ) -> None:
     """Schedule a background job task and track it on app state."""
@@ -97,7 +97,7 @@ async def settle_job(job: models.MediaJob, wait_seconds: float) -> None:
 
 
 def _find_persisted_kind(
-    state: models.AppState,
+    state: models.MediaState,
     job_id: str,
 ) -> tuple[models.AsyncMediaKind, str, str] | None:
     for kind in ("images", "videos"):
@@ -121,7 +121,7 @@ def register(server: models.AppServer) -> None:
         ctx: mcpserver.Context[models.AppState] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, models.JobStatus]:
         """Return an async media job's status and full-resolution URL."""
-        state = server.state
+        state = server.state.media
         base_url = net.resolve_base_url(
             net.request_headers(ctx),
             state.allowed_hosts,

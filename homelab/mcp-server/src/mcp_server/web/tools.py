@@ -12,7 +12,7 @@ import markdownify
 import pydantic
 
 from mcp_server import models
-from mcp_server import net
+from mcp_server.media import net
 
 _MAX_WEB_BYTES: Final[int] = 2 * 1024 * 1024
 
@@ -112,7 +112,7 @@ def register(server: models.AppServer) -> None:
     ) -> str:
         """Fetch a public HTTP or HTTPS web page as Markdown or plain text."""
         raw_bytes, _, content_type, encoding = await net.fetch_limited(
-            server.state.http_client,
+            server.state.web.http_client,
             url,
             max_bytes=_MAX_WEB_BYTES,
         )
@@ -152,8 +152,8 @@ def register(server: models.AppServer) -> None:
             params["time_range"] = time_range
         if categories is not None:
             params["categories"] = categories
-        response = await server.state.http_client.get(
-            f"{server.state.searxng_base_url}/search",
+        response = await server.state.web.http_client.get(
+            f"{server.state.web.searxng_base_url}/search",
             params=params,
         )
         response.raise_for_status()
