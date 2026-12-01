@@ -3,11 +3,11 @@
 
 import asyncio
 import base64
-import collections
 from collections.abc import Awaitable, Callable, Sequence
 import contextlib
 import dataclasses
 import json
+import pathlib
 from typing import Final, Literal, override
 import uuid
 import weakref
@@ -23,6 +23,8 @@ import mcp_types
 import openai
 from openai.types import chat
 import pydantic
+
+from a2a_server import history
 
 SILENT_REPLY: Final[str] = "NO_REPLY"
 _SILENT_REPLY_INSTRUCTION: Final[str] = (
@@ -96,6 +98,7 @@ class Settings:
     model: str
     token_limit: int
     max_contexts: int = 64
+    history_database_path: pathlib.Path | None = None
     connect: Callable[[str], mcp.Client] = mcp.Client
 
 
@@ -126,8 +129,13 @@ class Agent(agent_execution.AgentExecutor):
             raise ValueError("max_contexts must be positive")
         self._config = config
         self._settings = settings
-        self._histories: collections.OrderedDict[str, list[Message]] = (
-            collections.OrderedDict()
+        self._history_store: history.HistoryStore = (
+            history.SqliteHistoryStore(
+                settings.history_database_path,
+                settings.max_contexts,
+            )
+            if settings.history_database_path is not None
+            else history.InMemoryHistoryStore(settings.max_contexts)
         )
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
             weakref.WeakValueDictionary()
@@ -140,17 +148,6 @@ class Agent(agent_execution.AgentExecutor):
             lock = asyncio.Lock()
             self._locks[context_id] = lock
         return lock
-
-    def _save_history(self, context_id: str, messages: list[Message]) -> None:
-        self._histories[context_id] = messages
-        self._histories.move_to_end(context_id)
-        while len(self._histories) > self._settings.max_contexts:
-            for oldest in self._histories:
-                if oldest not in self._locks:
-                    del self._histories[oldest]
-                    break
-            else:
-                break
 
     @override
     async def execute(
@@ -222,12 +219,19 @@ class Agent(agent_execution.AgentExecutor):
     ) -> list[a2a_types.Part]:
         async with self._lock_for(context_id):
             await updater.start_work()
-            history = list(self._histories.get(context_id, ()))
-            turn: list[Message] = [_user_message(message)]
-            files, budget = await self._run_turn(history, turn, sink)
-            self._save_history(
+            loaded = await asyncio.to_thread(
+                self._history_store.load,
+                self._config.name,
                 context_id,
-                _trim([*history, *turn], budget),
+            )
+            turn: list[Message] = [_user_message(message)]
+            files, budget = await self._run_turn(loaded, turn, sink)
+            await asyncio.to_thread(
+                self._history_store.save,
+                self._config.name,
+                context_id,
+                _trim([*loaded, *turn], budget),
+                active_contexts=set(self._locks),
             )
             return files
 

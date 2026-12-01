@@ -74,10 +74,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
+    history_db = os.environ.get("HISTORY_DATABASE_PATH", "")
     settings = agent.Settings(
         llm=openai.AsyncOpenAI(),
         model=os.environ["LLM_MODEL"],
         token_limit=int(os.environ["HISTORY_TOKEN_LIMIT"]),
+        history_database_path=pathlib.Path(history_db) if history_db else None,
     )
     app = create_app(args.agents_dir, settings, os.environ["PUBLIC_URL"])
     uvicorn.run(app, host=args.host, port=args.port)

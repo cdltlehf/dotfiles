@@ -15,8 +15,10 @@ services:
       - OPENAI_BASE_URL=${SELFHOST_A2A_LLM_BASE_URL:-http://gateway:8000/v1}
       - LLM_MODEL=${SELFHOST_A2A_LLM_MODEL:-${SELFHOST_RESPONSES_MODEL:-default}}
       - HISTORY_TOKEN_LIMIT=${SELFHOST_A2A_HISTORY_TOKEN_LIMIT:-16384}
+      - HISTORY_DATABASE_PATH=/data/history.db
     volumes:
       - ./agents:/app/agents:ro
+      - ${XDG_STATE_HOME:-${HOME}/.local/state}/a2a:/data:rw
     depends_on:
       mcp-server:
         condition: service_started
