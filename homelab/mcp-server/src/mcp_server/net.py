@@ -6,9 +6,12 @@ from collections.abc import Mapping
 import contextlib
 import ipaddress
 import socket
+from typing import Final
 import urllib.parse
 
 import httpx
+
+_MAX_REDIRECTS: Final[int] = 5
 
 
 def get_request_headers(ctx: object) -> Mapping[str, str] | None:
@@ -48,8 +51,8 @@ def _check_public_host(hostname: str) -> None:
         raise ValueError(f"Could not resolve host: {hostname}") from error
     if not addr_info:
         raise ValueError(f"Could not resolve host: {hostname}")
-    for entry in addr_info:
-        raw_ip = entry[4][0]
+    for _, _, _, _, sockaddr in addr_info:
+        raw_ip = sockaddr[0]
         ip = ipaddress.ip_address(raw_ip.split("%", 1)[0])
         if not ip.is_global:
             raise ValueError(f"Refusing non-public IP address: {ip}")
@@ -88,7 +91,7 @@ async def fetch_limited(
 ) -> tuple[bytes, str, str, str]:
     """Fetch a public URL with redirect validation and a byte cap."""
     current_url = url
-    for _ in range(5):
+    for _ in range(_MAX_REDIRECTS):
         await validate_public_url(current_url)
         async with http_client.stream(
             "GET",

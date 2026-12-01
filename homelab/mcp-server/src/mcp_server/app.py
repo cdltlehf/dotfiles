@@ -8,6 +8,7 @@ import contextlib
 import logging
 import os
 import pathlib
+from typing import Final
 import urllib.parse
 
 import httpx
@@ -23,6 +24,8 @@ from mcp_server import speech
 from mcp_server import tool
 from mcp_server import video
 from mcp_server import web
+
+_CLIENT_TIMEOUT: Final[float] = 1800.0
 
 
 def _collect_allowed_hosts(public_url: str) -> frozenset[str]:
@@ -56,7 +59,7 @@ def _create_image_client(
     return openai.AsyncClient(
         base_url=image_base_url,
         api_key=os.environ.get("IMAGE_API_KEY") or gateway_api_key,
-        timeout=1800.0,
+        timeout=_CLIENT_TIMEOUT,
     )
 
 
@@ -143,10 +146,10 @@ def create_mcp() -> mcpserver.MCPServer[object]:
     gateway_client = openai.AsyncClient(
         base_url=os.environ["GATEWAY_BASE_URL"],
         api_key=gateway_api_key,
-        timeout=1800.0,
+        timeout=_CLIENT_TIMEOUT,
     )
     image_client = _create_image_client(gateway_client, gateway_api_key)
-    http_client = httpx.AsyncClient(timeout=1800.0)
+    http_client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT)
     media_store = _build_media_store()
 
     @contextlib.asynccontextmanager

@@ -19,8 +19,9 @@ from mcp_server import media
 from mcp_server import tool
 from mcp_server.image import sd_cpp
 
-_MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_INLINE_IMAGE_BYTES: Final[int] = 700 * 1024
+_PREVIEW_SCALES: Final[tuple[float, ...]] = (1.0, 0.75, 0.5, 0.35)
+_PREVIEW_QUALITIES: Final[tuple[int, ...]] = (85, 70, 55)
 _IMAGE_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
     OSError,
     httpx.HTTPError,
@@ -197,7 +198,7 @@ async def _edit_and_save(
         deps.http_client,
         source,
         expected_kind="images",
-        max_bytes=_MAX_IMAGE_BYTES,
+        max_bytes=media.MAX_IMAGE_BYTES,
     )
     response = await deps.openai_client.images.edit(
         image=source_bytes,
@@ -284,8 +285,8 @@ def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
     with PilImage.open(io.BytesIO(raw_bytes)) as img:
         rgb = img.convert("RGB")
         for scale, quality in itertools.product(
-            (1.0, 0.75, 0.5, 0.35),
-            (85, 70, 55),
+            _PREVIEW_SCALES,
+            _PREVIEW_QUALITIES,
         ):
             candidate = rgb
             if scale < 1.0:

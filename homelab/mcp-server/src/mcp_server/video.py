@@ -17,8 +17,9 @@ import pydantic
 from mcp_server import media
 from mcp_server import tool
 
-_MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_VIDEO_BYTES: Final[int] = 200 * 1024 * 1024
+_DEFAULT_VIDEO_SIZE: Final[tuple[int, int]] = (1280, 720)
+_MAX_FADE_RATIO: Final[float] = 0.4
 _H264_ARGS: Final[tuple[str, ...]] = (
     "-c:v",
     "libx264",
@@ -235,7 +236,7 @@ async def _render_image_clip(
                 http_client,
                 image,
                 expected_kind="images",
-                max_bytes=_MAX_IMAGE_BYTES,
+                max_bytes=media.MAX_IMAGE_BYTES,
             )
             image_path = tmp / "input.png"
             await asyncio.to_thread(image_path.write_bytes, data)
@@ -249,8 +250,9 @@ def _build_concat_filters(
     infos: list[MediaInfo],
     options: _ConcatOptions,
 ) -> list[str]:
-    base_w = infos[0].width or 1280
-    base_h = infos[0].height or 720
+    default_w, default_h = _DEFAULT_VIDEO_SIZE
+    base_w = infos[0].width or default_w
+    base_h = infos[0].height or default_h
     filters = [
         f"[{i}:v]scale={base_w}:{base_h}:force_original_aspect_ratio=decrease,"
         f"pad={base_w}:{base_h}:(ow-iw)/2:(oh-ih)/2:color=#000000,"
@@ -267,8 +269,8 @@ def _build_concat_filters(
         prev_dur = infos[index - 1].duration
         fade = min(
             options.transition_seconds,
-            prev_dur * 0.4,
-            infos[index].duration * 0.4,
+            prev_dur * _MAX_FADE_RATIO,
+            infos[index].duration * _MAX_FADE_RATIO,
         )
         elapsed += prev_dur - fade
         out = "[vout]" if index == len(infos) - 1 else f"[vx{index}]"

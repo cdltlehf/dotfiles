@@ -42,7 +42,8 @@ MEDIA_TYPES: Final[dict[MediaKind, tuple[str, str]]] = {
     "videos": ("mp4", "video/mp4"),
 }
 
-MAX_JOBS: Final[int] = 8
+MAX_JOBS: Final[int] = 16
+MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
 
 

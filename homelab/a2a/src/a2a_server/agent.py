@@ -30,7 +30,7 @@ _SILENT_REPLY_INSTRUCTION: Final[str] = (
     " addressed to another participant or your reply would only repeat what"
     f" others have said, respond with exactly {SILENT_REPLY} and nothing else."
 )
-_MAX_STEPS: Final[int] = 16
+_MAX_STEPS: Final[int] = 64
 _CHARS_PER_TOKEN: Final[int] = 3
 _IMAGE_TOKENS: Final[int] = 1024
 _MESSAGE_TOKENS: Final[int] = 4
