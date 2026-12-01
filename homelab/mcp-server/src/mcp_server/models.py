@@ -8,6 +8,7 @@ import pathlib
 from typing import Annotated, Literal
 
 import httpx
+from mcp import types as mcp_types
 from mcp.server import mcpserver
 import openai
 import pydantic
@@ -110,6 +111,35 @@ class SpeechResult(pydantic.BaseModel):
     audio_url: str
 
 
+def with_resource_link(
+    result: pydantic.BaseModel,
+    uri: str | None,
+    mime_type: str,
+) -> mcp_types.CallToolResult:
+    """Return a structured tool result that also links its file, if any.
+
+    Args:
+        result: The structured result, also serialized as text content.
+        uri: The URL of the file the result describes, or ``None``.
+        mime_type: The media type of the file at ``uri``.
+    """
+    content: list[mcp_types.ContentBlock] = [
+        mcp_types.TextContent(text=result.model_dump_json(indent=2)),
+    ]
+    if uri is not None:
+        content.append(
+            mcp_types.ResourceLink(
+                name=uri.rsplit("/", 1)[-1],
+                uri=uri,
+                mime_type=mime_type,
+            ),
+        )
+    return mcp_types.CallToolResult(
+        content=content,
+        structured_content=result.model_dump(mode="json", by_alias=True),
+    )
+
+
 class CurrentTimeResult(pydantic.BaseModel):
     """Represents the current local date, time, and weekday."""
 
@@ -144,10 +174,10 @@ class AppState:
     default_positive_prompt: str
     default_negative_prompt: str
     jobs: dict[str, ImageJob] = dataclasses.field(
-        default_factory=dict[str, ImageJob]
+        default_factory=dict[str, ImageJob],
     )
     running_tasks: set[asyncio.Task[None]] = dataclasses.field(
-        default_factory=set[asyncio.Task[None]]
+        default_factory=set[asyncio.Task[None]],
     )
 
 
