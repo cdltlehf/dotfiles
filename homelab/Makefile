@@ -21,102 +21,48 @@ upgrade: ## Upgrade locked dependencies of every container
 
 COMPOSE ?= $(shell command -v podman >/dev/null 2>&1 && echo "podman compose" || echo "docker compose")
 
-ifeq ($(SELFHOST_MODELS_DIR),)
-  SELFHOST_MODELS_DIR := $(XDG_DATA_HOME)/models
-endif
+SELFHOST_MODELS_DIR := $(or $(SELFHOST_MODELS_DIR),$(XDG_DATA_HOME)/models)
 
-responses_files  := $(wildcard $(SELFHOST_MODELS_DIR)/responses/*)
-embeddings_files := $(wildcard $(SELFHOST_MODELS_DIR)/embeddings/*)
-speech_files     := $(wildcard $(SELFHOST_MODELS_DIR)/speech/*)
-transcriptions_file    := $(notdir $(firstword $(wildcard $(SELFHOST_MODELS_DIR)/transcriptions/*.bin)))
-image_generations_file := $(notdir $(firstword $(wildcard $(SELFHOST_MODELS_DIR)/image-generations/*.gguf)))
-image_edits_dir        := $(notdir $(patsubst %/,%,$(firstword $(wildcard $(SELFHOST_MODELS_DIR)/image-edits/*/))))
+capabilities := responses embeddings speech transcriptions image-generations image-edits
+responses_glob := responses/*
+embeddings_glob := embeddings/*
+speech_glob := speech/*
+transcriptions_glob := transcriptions/*.bin
+image-generations_glob := image-generations/*.gguf
+image-edits_glob := image-edits/*/
 
-detected_profiles :=
-compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)"
+first_model = $(firstword $(wildcard $(SELFHOST_MODELS_DIR)/$($(1)_glob)))
+detected_profiles := $(foreach c,$(capabilities),$(if $(call first_model,$(c)),$(c)))
 
-ifneq ($(responses_files),)
-  detected_profiles += responses mcp a2a
-  ifeq ($(SELFHOST_RESPONSES_MODEL),)
-    SELFHOST_RESPONSES_MODEL := $(patsubst %.gguf,%,$(notdir $(firstword $(responses_files))))
-  endif
-  compose_env += SELFHOST_RESPONSES_MODEL="$(SELFHOST_RESPONSES_MODEL)"
-endif
-
-ifneq ($(embeddings_files),)
-  detected_profiles += embeddings
-endif
-
-ifneq ($(speech_files),)
-  detected_profiles += speech
-  ifeq ($(SELFHOST_SPEECH_MODEL),)
-    SELFHOST_SPEECH_MODEL := $(patsubst %.gguf,%,$(notdir $(firstword $(speech_files))))
-  endif
-  compose_env += SELFHOST_SPEECH_MODEL="$(SELFHOST_SPEECH_MODEL)"
-endif
-
-ifneq ($(transcriptions_file),)
-  detected_profiles += transcriptions
-  ifeq ($(SELFHOST_TRANSCRIPTIONS_MODEL),)
-    SELFHOST_TRANSCRIPTIONS_MODEL := $(transcriptions_file)
-  endif
-  compose_env += SELFHOST_TRANSCRIPTIONS_MODEL="$(SELFHOST_TRANSCRIPTIONS_MODEL)"
-endif
-
-ifneq ($(image_generations_file),)
-  detected_profiles += image-generations
-  ifeq ($(SELFHOST_IMAGE_GENERATIONS_MODEL),)
-    SELFHOST_IMAGE_GENERATIONS_MODEL := $(image_generations_file)
-  endif
-  compose_env += SELFHOST_IMAGE_GENERATIONS_MODEL="$(SELFHOST_IMAGE_GENERATIONS_MODEL)"
-endif
-
-ifneq ($(image_edits_dir),)
-  detected_profiles += image-edits
-  ifeq ($(SELFHOST_IMAGE_EDITS_MODEL),)
-    SELFHOST_IMAGE_EDITS_MODEL := $(image_edits_dir)
-  endif
-  image_edits_root := $(SELFHOST_MODELS_DIR)/image-edits/$(SELFHOST_IMAGE_EDITS_MODEL)
-  ifeq ($(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL),)
-    SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/diffusion/*.gguf)))
-  endif
-  ifeq ($(SELFHOST_IMAGE_EDITS_LLM_MODEL),)
-    SELFHOST_IMAGE_EDITS_LLM_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(filter-out $(image_edits_root)/llm/mmproj%,$(wildcard $(image_edits_root)/llm/*.gguf))))
-  endif
-  ifeq ($(SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL),)
-    SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/llm/mmproj*.gguf)))
-  endif
-  ifeq ($(SELFHOST_IMAGE_EDITS_VAE_MODEL),)
-    SELFHOST_IMAGE_EDITS_VAE_MODEL := $(patsubst $(image_edits_root)/%,%,$(firstword $(wildcard $(image_edits_root)/vae/*.safetensors $(image_edits_root)/*.safetensors)))
-  endif
-  compose_env += SELFHOST_IMAGE_EDITS_MODEL="$(SELFHOST_IMAGE_EDITS_MODEL)"
-  compose_env += SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL="$(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL)"
-  compose_env += SELFHOST_IMAGE_EDITS_LLM_MODEL="$(SELFHOST_IMAGE_EDITS_LLM_MODEL)"
-  compose_env += SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL="$(SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL)"
-  compose_env += SELFHOST_IMAGE_EDITS_VAE_MODEL="$(SELFHOST_IMAGE_EDITS_VAE_MODEL)"
-endif
-
-# Compose reads COMPOSE_PROFILES itself; set it in the shell or on the command
-# line to replace the profiles detected from the model files.
 comma := ,
-empty :=
-space := $(empty) $(empty)
-ifeq ($(COMPOSE_PROFILES),)
-  COMPOSE_PROFILES := $(subst $(space),$(comma),$(detected_profiles))
-endif
+space := $() $()
+COMPOSE_PROFILES := $(or $(COMPOSE_PROFILES),$(subst $(space),$(comma),$(strip $(detected_profiles))))
 export COMPOSE_PROFILES
+profiles := $(patsubst *,$(capabilities),$(subst $(comma),$(space),$(COMPOSE_PROFILES)))
 
-active_profiles := $(subst $(comma),$(space),$(COMPOSE_PROFILES))
-required_dirs :=
-ifneq ($(filter mcp,$(active_profiles)),)
-  required_dirs += $(XDG_DATA_HOME)/mcp-server/images $(XDG_DATA_HOME)/mcp-server/audio
-endif
-ifneq ($(filter image-generations sd,$(active_profiles)),)
-  required_dirs += $(SELFHOST_MODELS_DIR)/upscalers $(SELFHOST_MODELS_DIR)/loras
-endif
-ifneq ($(filter image-edits,$(active_profiles)),)
-  required_dirs += $(SELFHOST_MODELS_DIR)/loras
-endif
+SELFHOST_RESPONSES_MODEL := $(or $(SELFHOST_RESPONSES_MODEL),$(patsubst %.gguf,%,$(notdir $(call first_model,responses))))
+SELFHOST_SPEECH_MODEL := $(or $(SELFHOST_SPEECH_MODEL),$(patsubst %.gguf,%,$(notdir $(call first_model,speech))))
+SELFHOST_TRANSCRIPTIONS_MODEL := $(or $(SELFHOST_TRANSCRIPTIONS_MODEL),$(notdir $(call first_model,transcriptions)))
+SELFHOST_IMAGE_GENERATIONS_MODEL := $(or $(SELFHOST_IMAGE_GENERATIONS_MODEL),$(notdir $(call first_model,image-generations)))
+SELFHOST_IMAGE_EDITS_MODEL := $(or $(SELFHOST_IMAGE_EDITS_MODEL),$(notdir $(patsubst %/,%,$(call first_model,image-edits))))
+
+image_edits_root := $(SELFHOST_MODELS_DIR)/image-edits/$(SELFHOST_IMAGE_EDITS_MODEL)
+image_edits_file = $(patsubst $(image_edits_root)/%,%,$(firstword $(1)))
+SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL := $(or $(SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL),$(call image_edits_file,$(wildcard $(image_edits_root)/diffusion/*.gguf)))
+SELFHOST_IMAGE_EDITS_LLM_MODEL := $(or $(SELFHOST_IMAGE_EDITS_LLM_MODEL),$(call image_edits_file,$(filter-out $(image_edits_root)/llm/mmproj%,$(wildcard $(image_edits_root)/llm/*.gguf))))
+SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL := $(or $(SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL),$(call image_edits_file,$(wildcard $(image_edits_root)/llm/mmproj*.gguf)))
+SELFHOST_IMAGE_EDITS_VAE_MODEL := $(or $(SELFHOST_IMAGE_EDITS_VAE_MODEL),$(call image_edits_file,$(wildcard $(image_edits_root)/vae/*.safetensors $(image_edits_root)/*.safetensors)))
+
+responses_vars := SELFHOST_RESPONSES_MODEL
+speech_vars := SELFHOST_SPEECH_MODEL
+transcriptions_vars := SELFHOST_TRANSCRIPTIONS_MODEL
+image-generations_vars := SELFHOST_IMAGE_GENERATIONS_MODEL
+image-generations_dirs := $(SELFHOST_MODELS_DIR)/upscalers $(SELFHOST_MODELS_DIR)/loras
+image-edits_vars := SELFHOST_IMAGE_EDITS_MODEL SELFHOST_IMAGE_EDITS_DIFFUSION_MODEL SELFHOST_IMAGE_EDITS_LLM_MODEL SELFHOST_IMAGE_EDITS_LLM_VISION_MODEL SELFHOST_IMAGE_EDITS_VAE_MODEL
+image-edits_dirs := $(SELFHOST_MODELS_DIR)/loras
+
+compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)" $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
+required_dirs := $(XDG_DATA_HOME)/mcp-server/images $(XDG_DATA_HOME)/mcp-server/audio $(foreach p,$(profiles),$($(p)_dirs))
 
 .PHONY: up
 up: ## Start services (COMPOSE_PROFILES=...)
@@ -125,7 +71,7 @@ up: ## Start services (COMPOSE_PROFILES=...)
 
 .PHONY: down
 down: ## Stop services
-	@$(compose_env) $(COMPOSE) down
+	@$(compose_env) $(COMPOSE) --profile "*" down
 
 .PHONY: build
 build: ## Build services (SERVICE=...)

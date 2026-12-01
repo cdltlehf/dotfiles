@@ -8,7 +8,6 @@ services:
     restart: unless-stopped
     profiles:
       - image-generations
-      - sd
     devices:
       - /dev/dri:/dev/dri
     volumes:
