@@ -1,0 +1,286 @@
+# SPDX-License-Identifier: MIT
+"""Tests for unified media serving, local URL reuse, and video generation."""
+
+import asyncio
+import io
+import math
+import pathlib
+import struct
+import uuid
+import wave
+
+import httpx
+import openai
+from PIL import Image as PilImage
+import pytest
+from starlette import testclient
+
+from mcp_server import app
+from mcp_server import models
+from mcp_server import net
+
+
+def _make_png(color: tuple[int, int, int]) -> bytes:
+    buf = io.BytesIO()
+    PilImage.new("RGB", (64, 64), color).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _make_wav(seconds: float = 0.4, sample_rate: int = 8000) -> bytes:
+    buf = io.BytesIO()
+    frames = int(seconds * sample_rate)
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(sample_rate)
+        samples = [
+            int(8000 * math.sin(2 * math.pi * 440 * i / sample_rate))
+            for i in range(frames)
+        ]
+        wav.writeframes(struct.pack(f"<{frames}h", *samples))
+    return buf.getvalue()
+
+
+@pytest.fixture
+def state(tmp_path: pathlib.Path) -> models.AppState:
+    image_dir = tmp_path / "images"
+    audio_dir = tmp_path / "audio"
+    video_dir = tmp_path / "videos"
+    image_dir.mkdir()
+    audio_dir.mkdir()
+    video_dir.mkdir()
+    return models.AppState(
+        openai_client=openai.AsyncClient(
+            api_key="test",
+            base_url="http://llm.invalid/v1",
+        ),
+        image_client=openai.AsyncClient(
+            api_key="test",
+            base_url="http://sd.invalid/v1",
+        ),
+        http_client=httpx.AsyncClient(),
+        allowed_hosts=frozenset({"localhost", "127.0.0.1", "mcp-server"}),
+        public_url="",
+        searxng_base_url="http://searxng.invalid",
+        image_dir=image_dir,
+        audio_dir=audio_dir,
+        video_dir=video_dir,
+        speech_model="default",
+        transcribe_model="default",
+        default_positive_prompt="",
+        default_negative_prompt="",
+    )
+
+
+def test_serves_media_kinds_and_rejects_invalid(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    image_dir = tmp_path / "images"
+    audio_dir = tmp_path / "audio"
+    video_dir = tmp_path / "videos"
+    image_dir.mkdir()
+    audio_dir.mkdir()
+    video_dir.mkdir()
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://llm.invalid/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setenv("IMAGE_DIR", str(image_dir))
+    monkeypatch.setenv("AUDIO_DIR", str(audio_dir))
+    monkeypatch.setenv("VIDEO_DIR", str(video_dir))
+
+    image_id = uuid.uuid4().hex
+    audio_id = uuid.uuid4().hex
+    video_id = uuid.uuid4().hex
+    (image_dir / f"{image_id}.png").write_bytes(_make_png((255, 0, 0)))
+    (audio_dir / f"{audio_id}.wav").write_bytes(_make_wav())
+    (video_dir / f"{video_id}.mp4").write_bytes(b"mp4bytes")
+
+    with testclient.TestClient(app.mcp.streamable_http_app()) as client:
+        img = client.get(f"/media/images/{image_id}.png")
+        aud = client.get(f"/media/audio/{audio_id}.wav")
+        vid = client.get(f"/media/videos/{video_id}.mp4")
+        bad_kind = client.get(f"/media/other/{image_id}.png")
+        bad_ext = client.get(f"/media/images/{image_id}.jpg")
+        missing = client.get(f"/media/images/{'0' * 32}.png")
+
+    assert img.status_code == 200
+    assert img.headers["content-type"].startswith("image/png")
+    assert aud.status_code == 200
+    assert aud.headers["content-type"].startswith("audio/wav")
+    assert vid.status_code == 200
+    assert vid.headers["content-type"].startswith("video/mp4")
+    assert bad_kind.status_code == 404
+    assert bad_ext.status_code == 404
+    assert missing.status_code == 404
+
+
+def test_fetch_media_reads_local_urls_and_blocks_ssrf(
+    state: models.AppState,
+) -> None:
+    image_id = uuid.uuid4().hex
+    audio_id = uuid.uuid4().hex
+    png_bytes = _make_png((0, 255, 0))
+    wav_bytes = _make_wav()
+    (state.image_dir / f"{image_id}.png").write_bytes(png_bytes)
+    (state.audio_dir / f"{audio_id}.wav").write_bytes(wav_bytes)
+
+    async def run() -> None:
+        by_id, _, _ = await net.fetch_media(
+            state,
+            image_id,
+            expected_kind="images",
+            max_bytes=1024 * 1024,
+        )
+        assert by_id == png_bytes
+
+        by_local_url, _, _ = await net.fetch_media(
+            state,
+            f"http://localhost:18001/media/images/{image_id}.png",
+            expected_kind="images",
+            max_bytes=1024 * 1024,
+        )
+        assert by_local_url == png_bytes
+
+        by_internal_url, _, _ = await net.fetch_media(
+            state,
+            f"http://mcp-server:8000/media/audio/{audio_id}.wav",
+            expected_kind="audio",
+            max_bytes=1024 * 1024,
+        )
+        assert by_internal_url == wav_bytes
+
+        by_relative_url, _, _ = await net.fetch_media(
+            state,
+            f"/media/images/{image_id}.png",
+            expected_kind="images",
+            max_bytes=1024 * 1024,
+        )
+        assert by_relative_url == png_bytes
+
+        with pytest.raises(ValueError, match="non-public IP"):
+            await net.fetch_media(
+                state,
+                "http://127.0.0.1:9999/secret",
+                expected_kind="images",
+                max_bytes=1024 * 1024,
+            )
+
+    asyncio.run(run())
+
+
+def test_atomic_video_pipeline_end_to_end(
+    state: models.AppState,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    img1 = uuid.uuid4().hex
+    img2 = uuid.uuid4().hex
+    aud = uuid.uuid4().hex
+    (state.image_dir / f"{img1}.png").write_bytes(_make_png((255, 0, 0)))
+    (state.image_dir / f"{img2}.png").write_bytes(_make_png((0, 0, 255)))
+    (state.audio_dir / f"{aud}.wav").write_bytes(_make_wav(0.6))
+
+    async def _wait_video(cid: str) -> None:
+        st = await app.mcp.call_tool(
+            "get_media_url",
+            {"job_id": cid, "wait_seconds": 15.0},
+        )
+        assert st.structured_content["status"] == "completed"
+        assert st.structured_content["media_url"] == f"/media/videos/{cid}.mp4"
+
+    async def run() -> None:
+        monkeypatch.setattr(app.mcp, "state", state)
+
+        probed_audio = await app.mcp.call_tool(
+            "probe_media",
+            {"source": f"http://mcp-server:8000/media/audio/{aud}.wav"},
+        )
+        assert probed_audio.structured_content["has_audio"] is True
+        assert probed_audio.structured_content["has_video"] is False
+        assert probed_audio.structured_content["duration"] == pytest.approx(
+            0.6,
+            abs=0.05,
+        )
+
+        clip1 = (
+            await app.mcp.call_tool(
+                "start_image_to_video",
+                {
+                    "image": img1,
+                    "duration": 0.4,
+                    "width": 320,
+                    "height": 240,
+                    "fps": 12,
+                    "fit": "contain",
+                    "background_color": "#112233",
+                },
+            )
+        ).structured_content["job_id"]
+        clip2 = (
+            await app.mcp.call_tool(
+                "start_image_to_video",
+                {
+                    "image": f"http://localhost:18001/media/images/{img2}.png",
+                    "duration": 0.4,
+                    "width": 320,
+                    "height": 240,
+                    "fps": 12,
+                    "fit": "cover",
+                },
+            )
+        ).structured_content["job_id"]
+        blank = (
+            await app.mcp.call_tool(
+                "start_image_to_video",
+                {
+                    "duration": 0.3,
+                    "width": 320,
+                    "height": 240,
+                    "fps": 12,
+                    "background_color": "#000000",
+                },
+            )
+        ).structured_content["job_id"]
+
+        for cid in (clip1, clip2, blank):
+            await _wait_video(cid)
+
+        concat_id = (
+            await app.mcp.call_tool(
+                "start_concat_videos",
+                {
+                    "videos": [clip1, blank, f"/media/videos/{clip2}.mp4"],
+                    "transition": "fade",
+                    "transition_seconds": 0.1,
+                },
+            )
+        ).structured_content["job_id"]
+        await _wait_video(concat_id)
+
+        aud_concat = await app.mcp.call_tool(
+            "concat_audio",
+            {"audio_list": [aud, aud], "gap_seconds": 0.2},
+        )
+        joined_audio_id = aud_concat.structured_content["audio_id"]
+        assert (
+            aud_concat.structured_content["audio_url"]
+            == f"/media/audio/{joined_audio_id}.wav"
+        )
+
+        merged = await app.mcp.call_tool(
+            "merge_video_audio",
+            {"video": concat_id, "audio": joined_audio_id},
+        )
+        video_id = merged.structured_content["video_id"]
+        assert (
+            merged.structured_content["video_url"]
+            == f"/media/videos/{video_id}.mp4"
+        )
+
+        probed_final = await app.mcp.call_tool(
+            "probe_media",
+            {"source": video_id},
+        )
+        assert probed_final.structured_content["has_video"] is True
+        assert probed_final.structured_content["has_audio"] is True
+
+    asyncio.run(run())

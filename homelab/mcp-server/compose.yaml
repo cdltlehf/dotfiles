@@ -11,6 +11,7 @@ services:
       - PUBLIC_URL=${SELFHOST_MCP_PUBLIC_URL:-}
       - IMAGE_DIR=/data/images
       - AUDIO_DIR=/data/audio
+      - VIDEO_DIR=/data/videos
       - SPEECH_MODEL=${SELFHOST_SPEECH_MODEL:-}
       - MCP_ENABLE_IMAGE=${SELFHOST_IMAGE_GENERATIONS_MODEL:+1}
       - MCP_ENABLE_IMAGE_EDIT=${SELFHOST_IMAGE_EDITS_MODEL:+1}
@@ -25,6 +26,7 @@ services:
     volumes:
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/images:/data/images:rw
       - ${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/audio:/data/audio:rw
+      - ${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/videos:/data/videos:rw
     depends_on:
       sd-server:
         condition: service_started

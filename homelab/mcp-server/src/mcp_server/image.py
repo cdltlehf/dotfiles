@@ -3,24 +3,22 @@
 
 import asyncio
 import base64
-import contextlib
 import io
 import pathlib
 from typing import Annotated, Any, cast, Final
 import uuid
 
 import httpx
-from mcp import types as mcp_types
 from mcp.server import mcpserver
 import openai
 from PIL import Image as PilImage
 import pydantic
 
+from mcp_server import jobs
 from mcp_server import models
 from mcp_server import net
 from mcp_server import sd_cpp
 
-_MAX_JOBS: Final[int] = 4
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_INLINE_IMAGE_BYTES: Final[int] = 700 * 1024
 
@@ -56,26 +54,12 @@ EditStrength = Annotated[
         description="Denoising strength between 0.0 and 1.0.",
     ),
 ]
-JobId = Annotated[
-    str,
-    pydantic.Field(
-        description="Identifier of an image job (for status checking).",
-    ),
-]
 ImageSource = Annotated[
     str,
     pydantic.Field(
         description=(
             "Source image: an HTTP/HTTPS URL or a completed image job ID."
         ),
-    ),
-]
-WaitSeconds = Annotated[
-    float,
-    pydantic.Field(
-        ge=0.0,
-        le=30.0,
-        description="Maximum seconds to wait for job completion.",
     ),
 ]
 Seed = Annotated[
@@ -85,26 +69,6 @@ Seed = Annotated[
         description="Optional random seed for reproducible generation.",
     ),
 ]
-
-
-def _create_job(
-    jobs: dict[str, models.ImageJob],
-    job_id: str,
-) -> models.ImageJob:
-    if len(jobs) >= _MAX_JOBS:
-        finished = {models.JobState.COMPLETED, models.JobState.FAILED}
-        evictable = (
-            existing_id
-            for existing_id, existing_job in jobs.items()
-            if existing_job.status in finished
-        )
-        evictable_id = next(evictable, None)
-        if evictable_id is None:
-            raise RuntimeError("Server is busy.")
-        jobs.pop(evictable_id)
-    job = models.ImageJob(job_id=job_id)
-    jobs[job_id] = job
-    return job
 
 
 def _combine_prompt(user_val: str, default_val: str) -> str:
@@ -179,91 +143,47 @@ async def _generate_image_bytes(
     return _decode_image_response(response)
 
 
-async def _run_generation(
-    job: models.ImageJob,
+async def _generate_and_save(
+    job_id: str,
     state: models.AppState,
     spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> None:
-    job.status = models.JobState.PROCESSING
-    try:
-        image_bytes = await _generate_image_bytes(state, spec)
-        await _write_image(state.image_dir, job.job_id, image_bytes)
-        job.status = models.JobState.COMPLETED
-    except (OSError, httpx.HTTPError, openai.OpenAIError, ValueError) as error:
-        job.status = models.JobState.FAILED
-        job.error = str(error)
-    finally:
-        if job.status != models.JobState.COMPLETED:
-            job.status = models.JobState.FAILED
-            if not job.error:
-                job.error = "Job failed unexpectedly."
-        job.event.set()
+    image_bytes = await _generate_image_bytes(state, spec)
+    await _write_image(state.image_dir, job_id, image_bytes)
 
 
 async def _resolve_input(
     state: models.AppState,
     source: str,
 ) -> bytes:
-    if source.startswith(("http://", "https://")):
-        body, _, _, _ = await net.fetch_limited(
-            state.http_client,
-            source,
-            max_bytes=_MAX_IMAGE_BYTES,
-        )
-        return body
-
-    source_job = state.jobs.get(source)
-    if (
-        source_job is not None
-        and source_job.status != models.JobState.COMPLETED
-    ):
-        raise ValueError(f"Job {source} is not completed.")
-    source_path = net.artifact_path(state.image_dir, source, "png")
-    if source_path is None or not source_path.is_file():
-        raise ValueError(f"Job {source} not found.")
-    return await asyncio.to_thread(source_path.read_bytes)
+    data, _, _ = await net.fetch_media(
+        state,
+        source,
+        expected_kind="images",
+        max_bytes=_MAX_IMAGE_BYTES,
+    )
+    return data
 
 
-async def _run_edit(
-    job: models.ImageJob,
+async def _edit_and_save(
+    job_id: str,
     state: models.AppState,
     prompt: str,
     size: str,
     source: str,
 ) -> None:
-    job.status = models.JobState.PROCESSING
-    try:
-        source_bytes = await _resolve_input(state, source)
-        response = await state.image_client.images.edit(
-            image=source_bytes,
-            prompt=prompt,
-            size=cast("Any", size),
-            response_format="b64_json",
-        )
-        await _write_image(
-            state.image_dir,
-            job.job_id,
-            _decode_image_response(response),
-        )
-        job.status = models.JobState.COMPLETED
-    except (OSError, httpx.HTTPError, openai.OpenAIError, ValueError) as error:
-        job.status = models.JobState.FAILED
-        job.error = str(error)
-    finally:
-        if job.status != models.JobState.COMPLETED:
-            job.status = models.JobState.FAILED
-            if not job.error:
-                job.error = "Job failed unexpectedly."
-        job.event.set()
-
-
-async def _settle(job: models.ImageJob, wait_seconds: float) -> None:
-    if wait_seconds > 0 and job.status in {
-        models.JobState.PENDING,
-        models.JobState.PROCESSING,
-    }:
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(job.event.wait(), timeout=wait_seconds)
+    source_bytes = await _resolve_input(state, source)
+    response = await state.image_client.images.edit(
+        image=source_bytes,
+        prompt=prompt,
+        size=cast("Any", size),
+        response_format="b64_json",
+    )
+    await _write_image(
+        state.image_dir,
+        job_id,
+        _decode_image_response(response),
+    )
 
 
 def _register_generation(server: models.AppServer) -> None:
@@ -282,7 +202,7 @@ def _register_generation(server: models.AppServer) -> None:
         state = server.state
         await asyncio.sleep(0)
         job_id = uuid.uuid4().hex
-        job = _create_job(state.jobs, job_id)
+        job = jobs.create_job(state.jobs, job_id, kind="images")
         spec: sd_cpp.HiresRequest | tuple[str, str]
         if hires is not None:
             spec = sd_cpp.HiresRequest(
@@ -310,9 +230,19 @@ def _register_generation(server: models.AppServer) -> None:
                 ),
                 f"{width}x{height}",
             )
-        task = asyncio.create_task(_run_generation(job, state, spec))
-        state.running_tasks.add(task)
-        task.add_done_callback(state.running_tasks.discard)
+        jobs.spawn_job(
+            state,
+            jobs.run_job(
+                job,
+                _generate_and_save(job_id, state, spec),
+                handled_errors=(
+                    OSError,
+                    httpx.HTTPError,
+                    openai.OpenAIError,
+                    ValueError,
+                ),
+            ),
+        )
         return models.JobStatus(job_id=job_id, status=job.status)
 
 
@@ -333,26 +263,32 @@ def _register_edit(server: models.AppServer) -> None:
         state = server.state
         await asyncio.sleep(0)
         new_job_id = uuid.uuid4().hex
-        job = _create_job(state.jobs, new_job_id)
-        formatted = _format_prompt(
-            state,
-            prompt,
-            negative_prompt=negative_prompt,
+        job = jobs.create_job(state.jobs, new_job_id, kind="images")
+        formatted = sd_cpp.with_extra_args(
+            _append_loras(prompt.strip(), loras),
+            negative_prompt=negative_prompt.strip(),
             strength=strength,
             seed=seed,
-            loras=loras,
         )
-        task = asyncio.create_task(
-            _run_edit(
+        jobs.spawn_job(
+            state,
+            jobs.run_job(
                 job,
-                state,
-                formatted,
-                f"{width}x{height}",
-                source,
+                _edit_and_save(
+                    new_job_id,
+                    state,
+                    formatted,
+                    f"{width}x{height}",
+                    source,
+                ),
+                handled_errors=(
+                    OSError,
+                    httpx.HTTPError,
+                    openai.OpenAIError,
+                    ValueError,
+                ),
             ),
         )
-        state.running_tasks.add(task)
-        task.add_done_callback(state.running_tasks.discard)
         return models.JobStatus(job_id=new_job_id, status=job.status)
 
 
@@ -385,63 +321,11 @@ def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
     return mcpserver.Image(data=encoded, format="jpeg")
 
 
-def _job_result(status: models.JobStatus) -> mcp_types.CallToolResult:
-    return models.with_resource_link(status, status.image_url, "image/png")
-
-
 def _register_retrieval(server: models.AppServer) -> None:
     @server.tool()
-    async def get_image_url(
-        job_id: JobId,
-        wait_seconds: WaitSeconds = 0.0,
-        ctx: mcpserver.Context[models.AppState] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, models.JobStatus]:
-        """Return an image job's status and full-resolution PNG URL."""
-        state = server.state
-        headers = ctx.headers if ctx else None
-        base_url = net.resolve_base_url(
-            headers,
-            state.allowed_hosts,
-            state.public_url,
-        )
-        job = state.jobs.get(job_id)
-        if job is None:
-            persisted = net.artifact_path(state.image_dir, job_id, "png")
-            if persisted is not None and persisted.is_file():
-                return _job_result(
-                    models.JobStatus(
-                        job_id=job_id,
-                        status=models.JobState.COMPLETED,
-                        image_url=f"{base_url}/media/images/{job_id}.png",
-                    ),
-                )
-            return _job_result(
-                models.JobStatus(
-                    job_id=job_id,
-                    status=models.JobState.FAILED,
-                    error=f"Job {job_id} not found.",
-                ),
-            )
-
-        await _settle(job, wait_seconds)
-        image_url = (
-            f"{base_url}/media/images/{job_id}.png"
-            if job.status == models.JobState.COMPLETED
-            else None
-        )
-        return _job_result(
-            models.JobStatus(
-                job_id=job_id,
-                status=job.status,
-                image_url=image_url,
-                error=job.error,
-            ),
-        )
-
-    @server.tool()
     async def get_image_result(
-        job_id: JobId,
-        wait_seconds: WaitSeconds = 0.0,
+        job_id: jobs.JobId,
+        wait_seconds: jobs.WaitSeconds = 0.0,
     ) -> mcpserver.Image | models.JobStatus:
         """Return a compressed preview image, or the job status.
 
@@ -449,7 +333,7 @@ def _register_retrieval(server: models.AppServer) -> None:
         """
         state = server.state
         if job := state.jobs.get(job_id):
-            await _settle(job, wait_seconds)
+            await jobs.settle_job(job, wait_seconds)
             if job.status != models.JobState.COMPLETED:
                 return models.JobStatus(
                     job_id=job_id,

@@ -2,9 +2,7 @@
 """Audio transcription and speech synthesis tools for mcp-server."""
 
 import asyncio
-import pathlib
 from typing import Annotated, Final
-import urllib.parse
 import uuid
 
 from mcp import types as mcp_types
@@ -18,7 +16,11 @@ _MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
 
 AudioUrl = Annotated[
     str,
-    pydantic.Field(description="HTTP or HTTPS URL of the source audio file."),
+    pydantic.Field(
+        description=(
+            "Source audio: an HTTP/HTTPS URL or a generated audio ID."
+        ),
+    ),
 ]
 AudioLanguage = Annotated[
     str,
@@ -40,14 +42,11 @@ async def _fetch_audio_upload(
     state: models.AppState,
     audio_url: str,
 ) -> tuple[str, bytes, str]:
-    audio_bytes, final_url, content_type, _ = await net.fetch_limited(
-        state.http_client,
+    audio_bytes, filename, content_type = await net.fetch_media(
+        state,
         audio_url,
+        expected_kind="audio",
         max_bytes=_MAX_AUDIO_BYTES,
-    )
-    filename = (
-        pathlib.PurePosixPath(urllib.parse.urlsplit(final_url).path).name
-        or "audio.wav"
     )
     return filename, audio_bytes, content_type or "application/octet-stream"
 
@@ -114,9 +113,8 @@ def _register_speech(server: models.AppServer) -> None:
             response_format="wav",
         )
         await asyncio.to_thread(output_path.write_bytes, response.content)
-        headers = ctx.headers if ctx else None
         base_url = net.resolve_base_url(
-            headers,
+            net.request_headers(ctx),
             state.allowed_hosts,
             state.public_url,
         )

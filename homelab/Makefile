@@ -62,7 +62,7 @@ image-edits_vars := SELFHOST_IMAGE_EDITS_MODEL SELFHOST_IMAGE_EDITS_DIFFUSION_MO
 image-edits_dirs := $(SELFHOST_MODELS_DIR)/loras
 
 compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)" $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
-required_dirs := $(XDG_DATA_HOME)/mcp-server/images $(XDG_DATA_HOME)/mcp-server/audio $(foreach p,$(profiles),$($(p)_dirs))
+required_dirs := $(XDG_DATA_HOME)/mcp-server/images $(XDG_DATA_HOME)/mcp-server/audio $(XDG_DATA_HOME)/mcp-server/videos $(foreach p,$(profiles),$($(p)_dirs))
 
 .PHONY: up
 up: ## Start services (COMPOSE_PROFILES=...)

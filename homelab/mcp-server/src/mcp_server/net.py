@@ -3,6 +3,7 @@
 
 import asyncio
 from collections.abc import Mapping
+import contextlib
 import ipaddress
 import pathlib
 import re
@@ -28,6 +29,15 @@ def artifact_path(
     if not _ARTIFACT_ID_PATTERN.fullmatch(artifact_id):
         return None
     return base_dir / f"{artifact_id}.{extension}"
+
+
+def request_headers(ctx: object) -> Mapping[str, str] | None:
+    """Safely extract HTTP headers from an MCP context, if present."""
+    if ctx is None:
+        return None
+    with contextlib.suppress(LookupError, ValueError):
+        return getattr(ctx, "headers", None)
+    return None
 
 
 def resolve_base_url(
@@ -117,20 +127,102 @@ async def fetch_limited(
     raise ValueError(f"Too many redirects fetching: {url}")
 
 
+def media_spec(
+    state: models.AppState,
+    kind: str,
+) -> tuple[pathlib.Path, str, str] | None:
+    """Return ``(directory, extension, mime_type)`` for a media kind."""
+    specs: dict[str, tuple[pathlib.Path, str, str]] = {
+        "images": (state.image_dir, "png", "image/png"),
+        "audio": (state.audio_dir, "wav", "audio/wav"),
+        "videos": (state.video_dir, "mp4", "video/mp4"),
+    }
+    return specs.get(kind)
+
+
+def _local_media_path(
+    state: models.AppState,
+    source: str,
+    expected_kind: models.MediaKind,
+) -> pathlib.Path | None:
+    spec = media_spec(state, expected_kind)
+    if spec is None:
+        return None
+    directory, extension, _ = spec
+    prefix = f"/media/{expected_kind}/"
+    suffix = f".{extension}"
+
+    artifact_id: str | None = None
+    if source.startswith(prefix) and source.endswith(suffix):
+        artifact_id = source.removeprefix(prefix).removesuffix(suffix)
+    elif not source.startswith(("http://", "https://")):
+        artifact_id = source
+    else:
+        parsed = urllib.parse.urlsplit(source)
+        hostname = (parsed.hostname or "").lower()
+        if (
+            hostname in state.allowed_hosts
+            and parsed.path.startswith(prefix)
+            and parsed.path.endswith(suffix)
+        ):
+            artifact_id = parsed.path.removeprefix(prefix).removesuffix(suffix)
+
+    if artifact_id is None:
+        return None
+    source_job = state.jobs.get(artifact_id)
+    if (
+        source_job is not None
+        and source_job.status != models.JobState.COMPLETED
+    ):
+        raise ValueError(f"Job {artifact_id} is not completed.")
+    path = artifact_path(directory, artifact_id, extension)
+    if path is None or not path.is_file():
+        raise ValueError(f"Media {artifact_id} not found.")
+    return path
+
+
+async def fetch_media(
+    state: models.AppState,
+    source: str,
+    *,
+    expected_kind: models.MediaKind,
+    max_bytes: int,
+) -> tuple[bytes, str, str]:
+    """Read local server media directly, or fetch external public URLs."""
+    spec = media_spec(state, expected_kind)
+    if spec is None:
+        raise ValueError(f"Unsupported media kind: {expected_kind}")
+    _, extension, default_mime = spec
+    local_path = _local_media_path(state, source, expected_kind)
+    if local_path is not None:
+        size = await asyncio.to_thread(lambda: local_path.stat().st_size)
+        if size > max_bytes:
+            raise ValueError("Media file exceeds size limit.")
+        data = await asyncio.to_thread(local_path.read_bytes)
+        return data, local_path.name, default_mime
+
+    data, final_url, content_type, _ = await fetch_limited(
+        state.http_client,
+        source,
+        max_bytes=max_bytes,
+    )
+    filename = (
+        pathlib.PurePosixPath(urllib.parse.urlsplit(final_url).path).name
+        or f"media.{extension}"
+    )
+    return data, filename, content_type
+
+
 def register_media_route(server: models.AppServer) -> None:
     """Register the shared HTTP route that serves generated media files."""
 
     @server.custom_route("/media/{kind}/{filename}", methods=["GET"])
     async def serve_media(request: requests.Request) -> responses.Response:
-        """Serve a generated image or audio file by kind and hex ID."""
+        """Serve a generated media file by kind and hex ID."""
         await asyncio.sleep(0)
         kind = str(request.path_params.get("kind", ""))
         filename = str(request.path_params.get("filename", ""))
-        media_types = {
-            "images": (server.state.image_dir, "png", "image/png"),
-            "audio": (server.state.audio_dir, "wav", "audio/wav"),
-        }
-        spec = media_types.get(kind)
+        spec = media_spec(server.state, kind)
         if spec is None:
             return responses.Response(
                 content="Media not found.",

@@ -15,7 +15,7 @@ import pydantic
 
 
 class JobState(enum.StrEnum):
-    """Represents the execution state of an asynchronous image job."""
+    """Represents the execution state of an asynchronous media job."""
 
     PENDING = "pending"
     PROCESSING = "processing"
@@ -38,6 +38,8 @@ AudioResponseFormat = Annotated[
     Literal["json", "text", "srt", "vtt"],
     pydantic.Field(description="Output format for the transcription response."),
 ]
+MediaKind = Literal["images", "audio", "videos"]
+AsyncMediaKind = Literal["images", "videos"]
 
 
 class HiresOptions(pydantic.BaseModel):
@@ -86,21 +88,22 @@ class LoraOption(pydantic.BaseModel):
 
 
 @dataclasses.dataclass
-class ImageJob:
-    """Represents an asynchronous image generation or editing job."""
+class MediaJob:
+    """Represents an asynchronous media generation or editing job."""
 
     job_id: str
+    kind: AsyncMediaKind = "images"
     status: JobState = JobState.PENDING
     event: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     error: str | None = None
 
 
 class JobStatus(pydantic.BaseModel):
-    """Represents the serialized status of an asynchronous image job."""
+    """Represents the serialized status of an asynchronous media job."""
 
     job_id: str
     status: JobState
-    image_url: str | None = None
+    media_url: str | None = None
     error: str | None = None
 
 
@@ -109,6 +112,23 @@ class SpeechResult(pydantic.BaseModel):
 
     audio_id: str
     audio_url: str
+
+
+class VideoResult(pydantic.BaseModel):
+    """Represents a generated or merged video file and its URL."""
+
+    video_id: str
+    video_url: str
+
+
+class MediaInfo(pydantic.BaseModel):
+    """Probed metadata for a media file."""
+
+    duration: float
+    width: int | None = None
+    height: int | None = None
+    has_video: bool
+    has_audio: bool
 
 
 def with_resource_link(
@@ -169,12 +189,13 @@ class AppState:
     searxng_base_url: str
     image_dir: pathlib.Path
     audio_dir: pathlib.Path
+    video_dir: pathlib.Path
     speech_model: str
     transcribe_model: str
     default_positive_prompt: str
     default_negative_prompt: str
-    jobs: dict[str, ImageJob] = dataclasses.field(
-        default_factory=dict[str, ImageJob],
+    jobs: dict[str, MediaJob] = dataclasses.field(
+        default_factory=dict[str, MediaJob],
     )
     running_tasks: set[asyncio.Task[None]] = dataclasses.field(
         default_factory=set[asyncio.Task[None]],

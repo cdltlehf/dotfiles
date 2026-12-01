@@ -16,6 +16,8 @@ import openai
 
 from mcp_server import audio
 from mcp_server import image
+from mcp_server import jobs
+from mcp_server import media
 from mcp_server import models
 from mcp_server import net
 from mcp_server import web
@@ -57,8 +59,10 @@ async def lifespan(
             allowed_hosts.add(stripped)
     image_dir = pathlib.Path(os.environ.get("IMAGE_DIR", "/data/images"))
     audio_dir = pathlib.Path(os.environ.get("AUDIO_DIR", "/data/audio"))
+    video_dir = pathlib.Path(os.environ.get("VIDEO_DIR", "/data/videos"))
     await asyncio.to_thread(image_dir.mkdir, parents=True, exist_ok=True)
     await asyncio.to_thread(audio_dir.mkdir, parents=True, exist_ok=True)
+    await asyncio.to_thread(video_dir.mkdir, parents=True, exist_ok=True)
     state = models.AppState(
         openai_client=openai_client,
         image_client=image_client,
@@ -71,6 +75,7 @@ async def lifespan(
         .rstrip("/"),
         image_dir=image_dir,
         audio_dir=audio_dir,
+        video_dir=video_dir,
         speech_model=os.environ.get("SPEECH_MODEL", "default").strip(),
         transcribe_model=(
             os.environ.get("TRANSCRIBE_MODEL", "default").strip() or "default"
@@ -111,6 +116,8 @@ audio.register(
     enable_transcribe=_env_enabled("MCP_ENABLE_AUDIO", default=True),
     enable_speech=_env_enabled("MCP_ENABLE_SPEECH", default=True),
 )
+media.register(mcp)
+jobs.register(mcp)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
