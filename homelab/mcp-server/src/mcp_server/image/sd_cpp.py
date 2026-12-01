@@ -60,13 +60,12 @@ def inject_extra_args(
     seed: int | None = None,
 ) -> str:
     """Append stable-diffusion.cpp inline extra args to prompt when set."""
-    extra: dict[str, pydantic.JsonValue] = {}
-    if negative_prompt:
-        extra["negative_prompt"] = negative_prompt
-    if strength is not None:
-        extra["strength"] = strength
-    if seed is not None:
-        extra["seed"] = seed
+    candidates: tuple[tuple[str, pydantic.JsonValue | None], ...] = (
+        ("negative_prompt", negative_prompt or None),
+        ("strength", strength),
+        ("seed", seed),
+    )
+    extra = {key: value for key, value in candidates if value is not None}
     if not extra:
         return prompt
     return (
