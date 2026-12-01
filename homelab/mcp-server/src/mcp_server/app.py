@@ -75,10 +75,12 @@ async def lifespan(
             os.environ.get("TRANSCRIBE_MODEL", "default").strip() or "default"
         ),
         default_positive_prompt=os.environ.get(
-            "IMAGE_DEFAULT_POSITIVE_PROMPT", ""
+            "IMAGE_DEFAULT_POSITIVE_PROMPT",
+            "",
         ).strip(),
         default_negative_prompt=os.environ.get(
-            "IMAGE_DEFAULT_NEGATIVE_PROMPT", ""
+            "IMAGE_DEFAULT_NEGATIVE_PROMPT",
+            "",
         ).strip(),
     )
     mcp.state = state

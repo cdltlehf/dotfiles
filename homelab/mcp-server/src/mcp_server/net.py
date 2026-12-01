@@ -83,11 +83,14 @@ async def fetch_limited(
     for _ in range(5):
         await validate_public_url(current_url)
         async with http_client.stream(
-            "GET", current_url, follow_redirects=False
+            "GET",
+            current_url,
+            follow_redirects=False,
         ) as response:
             if response.is_redirect and "location" in response.headers:
                 current_url = urllib.parse.urljoin(
-                    current_url, response.headers["location"]
+                    current_url,
+                    response.headers["location"],
                 )
                 continue
             response.raise_for_status()
