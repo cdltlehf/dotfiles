@@ -22,6 +22,9 @@ _AUDIO_URL_FIELD = pydantic.Field(
 _TRANSCRIPTION_FORMAT_FIELD = pydantic.Field(
     description="Output format for the transcription response.",
 )
+_LANGUAGE_FIELD = pydantic.Field(
+    description="Optional ISO-639-1 language code.",
+)
 
 
 class SpeechResult(pydantic.BaseModel):
@@ -54,28 +57,24 @@ def _register_transcribe(
     *,
     transcribe_model: str,
 ) -> None:
+    type AnnotatedResponseFormat = Annotated[
+        AudioResponseFormat,
+        _TRANSCRIPTION_FORMAT_FIELD,
+    ]
+
     @server.tool()
     async def transcribe_audio(
         audio_url: Annotated[str, _AUDIO_URL_FIELD],
-        response_format: Annotated[
-            AudioResponseFormat,
-            _TRANSCRIPTION_FORMAT_FIELD,
-        ] = "json",
-        language: Annotated[
-            str | None,
-            pydantic.Field(description="Optional ISO-639-1 language code."),
-        ] = None,
+        response_format: AnnotatedResponseFormat = "json",
+        language: Annotated[str | None, _LANGUAGE_FIELD] = None,
     ) -> str:
         """Transcribe an audio file from a URL into text or subtitles."""
         file_tuple = await _fetch_audio_upload(store, http_client, audio_url)
-        optional_args: dict[str, str] = (
-            {"language": language} if language is not None else {}
-        )
         transcription = await openai_client.audio.transcriptions.create(
             model=transcribe_model,
             file=file_tuple,
             response_format=response_format,
-            **optional_args,
+            language=language or openai.omit,
         )
         return (
             transcription
@@ -108,13 +107,12 @@ def _register_speech(
     *,
     speech_model: str,
 ) -> None:
-    text_field: Final = pydantic.Field(
-        description="Text to synthesize into speech audio.",
-    )
-
     @server.tool()
     async def generate_speech(
-        text: Annotated[str, text_field],
+        text: Annotated[
+            str,
+            pydantic.Field(description="Text to synthesize into speech audio."),
+        ],
         voice: Annotated[
             str | None,
             pydantic.Field(description="Optional voice identifier."),
