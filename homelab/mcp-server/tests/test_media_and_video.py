@@ -6,18 +6,18 @@ import io
 import math
 import pathlib
 import struct
-import types
 import uuid
 import wave
 
 import httpx
+from mcp.server import mcpserver
 from PIL import Image as PilImage
 import pytest
 from starlette import testclient
 
 from mcp_server import app
 from mcp_server import media
-from mcp_server import state as server_state
+from mcp_server import video
 
 
 def _make_png(color: tuple[int, int, int]) -> bytes:
@@ -42,14 +42,14 @@ def _make_wav(seconds: float = 0.4, sample_rate: int = 8000) -> bytes:
 
 
 @pytest.fixture
-def media_store(tmp_path: pathlib.Path) -> server_state.MediaStore:
+def media_store(tmp_path: pathlib.Path) -> media.MediaStore:
     image_dir = tmp_path / "images"
     audio_dir = tmp_path / "audio"
     video_dir = tmp_path / "videos"
     image_dir.mkdir()
     audio_dir.mkdir()
     video_dir.mkdir()
-    return server_state.MediaStore(
+    return media.MediaStore(
         allowed_hosts=frozenset({"localhost", "127.0.0.1", "mcp-server"}),
         public_url="",
         dirs={
@@ -104,7 +104,7 @@ def test_serves_media_kinds_and_rejects_invalid(
 
 
 def test_fetch_media_reads_local_urls_and_blocks_ssrf(
-    media_store: server_state.MediaStore,
+    media_store: media.MediaStore,
 ) -> None:
     image_id = uuid.uuid4().hex
     audio_id = uuid.uuid4().hex
@@ -167,7 +167,7 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
 
 
 def test_atomic_video_pipeline_end_to_end(
-    media_store: server_state.MediaStore,
+    media_store: media.MediaStore,
 ) -> None:
     img1 = uuid.uuid4().hex
     img2 = uuid.uuid4().hex
@@ -180,7 +180,10 @@ def test_atomic_video_pipeline_end_to_end(
     )
     (media_store.dirs["audio"] / f"{aud}.wav").write_bytes(_make_wav(0.6))
 
-    mcp = app.create_mcp()
+    mcp = mcpserver.MCPServer("test-video")
+    client = httpx.AsyncClient()
+    video.register(mcp, media_store, client)
+    media.register(mcp, media_store)
 
     async def _wait_video(cid: str) -> None:
         st = await mcp.call_tool(
@@ -191,9 +194,6 @@ def test_atomic_video_pipeline_end_to_end(
         assert st.structured_content["media_url"] == f"/media/videos/{cid}.mp4"
 
     async def run() -> None:
-        client = httpx.AsyncClient()
-        ns = types.SimpleNamespace(media=media_store, http_client=client)
-        mcp.state = ns
 
         probed_audio = await mcp.call_tool(
             "probe_media",

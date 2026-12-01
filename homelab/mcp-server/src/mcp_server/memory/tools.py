@@ -5,19 +5,21 @@ import array
 import asyncio
 from collections.abc import Generator
 import contextlib
+import dataclasses
 import datetime as dt
 import importlib.resources
 import json
 import math
 import operator
+import pathlib
 import re
 import sqlite3
-from typing import Annotated, Final
+from typing import Annotated, Any, Final
 import uuid
 
+from mcp.server import mcpserver
+import openai
 import pydantic
-
-from mcp_server import state
 
 # Standard RRF smoothing constant (Cormack et al., 2009).
 _RRF_K: Final[int] = 60
@@ -29,6 +31,16 @@ _SCHEMA_SQL: Final[str] = (
     .joinpath("schema.sql")
     .read_text(encoding="utf-8")
 )
+
+
+@dataclasses.dataclass
+class MemoryStore:
+    """Database path, embedding model, and write lock for memory tools."""
+
+    database_path: pathlib.Path
+    embedding_model: str = "default"
+    lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
+    schema_initialized: bool = False
 
 
 class MemoryItem(pydantic.BaseModel):
@@ -105,7 +117,7 @@ def _build_fts_query(query: str) -> str | None:
 
 @contextlib.contextmanager
 def _open_database(
-    store: state.MemoryStore,
+    store: MemoryStore,
 ) -> Generator[sqlite3.Connection]:
     store.database_path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(store.database_path)
@@ -142,7 +154,7 @@ def _purge_expired(connection: sqlite3.Connection, now_iso: str) -> None:
 
 
 def _upsert_memory_sync(
-    store: state.MemoryStore,
+    store: MemoryStore,
     item: MemoryItem,
     embedding: tuple[float, ...],
     embedding_model: str,
@@ -267,7 +279,7 @@ def _row_to_memory(row: sqlite3.Row, score: float) -> MemoryItem:
 
 
 def _recall_sync(
-    store: state.MemoryStore,
+    store: MemoryStore,
     query_text: str,
     query_vec: tuple[float, ...],
     scope: str | None,
@@ -308,7 +320,7 @@ def _recall_sync(
     return [item for _, item in ranked[:limit]]
 
 
-def _forget_sync(store: state.MemoryStore, memory_id: str) -> bool:
+def _forget_sync(store: MemoryStore, memory_id: str) -> bool:
     if not store.database_path.exists():
         return False
     with _open_database(store) as connection:
@@ -324,11 +336,12 @@ def _forget_sync(store: state.MemoryStore, memory_id: str) -> bool:
 
 
 async def _embed_text(
-    app_state: state.AppState,
+    openai_client: openai.AsyncClient,
+    embedding_model: str,
     text: str,
 ) -> tuple[float, ...]:
-    model = app_state.memory.embedding_model or "default"
-    response = await app_state.openai_client.embeddings.create(
+    model = embedding_model or "default"
+    response = await openai_client.embeddings.create(
         model=model,
         input=text,
     )
@@ -375,10 +388,21 @@ MemoryId = Annotated[
 ]
 
 
-def register(mcp: state.AppServer, *, enable_memory: bool = True) -> None:
+def register(
+    mcp: mcpserver.MCPServer[Any],
+    openai_client: openai.AsyncClient,
+    *,
+    database_path: pathlib.Path,
+    embedding_model: str = "default",
+    enable_memory: bool = True,
+) -> None:
     """Register long-term memory tools on the MCP server."""
     if not enable_memory:
         return
+    store = MemoryStore(
+        database_path=database_path,
+        embedding_model=embedding_model,
+    )
 
     @mcp.tool()
     async def remember(
@@ -388,8 +412,6 @@ def register(mcp: state.AppServer, *, enable_memory: bool = True) -> None:
         ttl_days: MemoryTtlDays = None,
     ) -> MemoryItem:
         """Store a long-term memory entry with vector and keyword indexing."""
-        app_state = mcp.state
-        store = app_state.memory
         cleaned_content = _require_non_empty(content, "content")
         cleaned_scope = _require_non_empty(scope, "scope")
         cleaned_tags = _normalize_tags(tags)
@@ -399,7 +421,11 @@ def register(mcp: state.AppServer, *, enable_memory: bool = True) -> None:
             if ttl_days is not None
             else None
         )
-        embedding = await _embed_text(app_state, cleaned_content)
+        embedding = await _embed_text(
+            openai_client,
+            store.embedding_model,
+            cleaned_content,
+        )
         item = MemoryItem(
             memory_id=uuid.uuid4().hex,
             content=cleaned_content,
@@ -424,13 +450,15 @@ def register(mcp: state.AppServer, *, enable_memory: bool = True) -> None:
         limit: MemoryLimit = 5,
     ) -> MemoryRecallResult:
         """Search long-term memories by semantic similarity and keywords."""
-        app_state = mcp.state
-        store = app_state.memory
         cleaned_query = _require_non_empty(query, "query")
         cleaned_scope = (
             _require_non_empty(scope, "scope") if scope is not None else None
         )
-        query_vec = await _embed_text(app_state, cleaned_query)
+        query_vec = await _embed_text(
+            openai_client,
+            store.embedding_model,
+            cleaned_query,
+        )
         async with store.lock:
             memories = await asyncio.to_thread(
                 _recall_sync,
@@ -445,7 +473,6 @@ def register(mcp: state.AppServer, *, enable_memory: bool = True) -> None:
     @mcp.tool()
     async def forget(memory_id: MemoryId) -> MemoryForgetResult:
         """Delete a stored long-term memory entry by its ID."""
-        store = mcp.state.memory
         cleaned_id = _require_non_empty(memory_id, "memory_id")
         async with store.lock:
             deleted = await asyncio.to_thread(

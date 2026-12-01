@@ -16,7 +16,6 @@ import pydantic
 
 from mcp_server import media
 from mcp_server import sd_cpp
-from mcp_server import state
 
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_INLINE_IMAGE_BYTES: Final[int] = 700 * 1024
@@ -75,19 +74,17 @@ def _append_loras(
 
 
 def _format_prompt(
-    config: state.ImageConfig,
     prompt: str,
+    defaults: tuple[str, str],
     *,
     negative_prompt: str,
     strength: float | None = None,
     seed: int | None = None,
     loras: list[LoraOption] | None = None,
 ) -> str:
-    pos = _append_loras(
-        _combine_prompt(prompt, config.default_positive_prompt),
-        loras,
-    )
-    neg = _combine_prompt(negative_prompt, config.default_negative_prompt)
+    default_pos, default_neg = defaults
+    pos = _append_loras(_combine_prompt(prompt, default_pos), loras)
+    neg = _combine_prompt(negative_prompt, default_neg)
     return sd_cpp.with_extra_args(
         pos,
         negative_prompt=neg,
@@ -104,18 +101,19 @@ def _decode_image_response(response: openai.types.ImagesResponse) -> bytes:
 
 async def _generate_and_save(
     output_path: pathlib.Path,
-    app_state: state.AppState,
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
     spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> None:
     if isinstance(spec, sd_cpp.HiresRequest):
         image_bytes = await sd_cpp.generate_hires(
-            app_state.image.client,
-            app_state.http_client,
+            image_client,
+            http_client,
             spec,
         )
     else:
         formatted, size = spec
-        response = await app_state.image.client.images.generate(
+        response = await image_client.images.generate(
             prompt=formatted,
             size=cast("Any", size),
             response_format="b64_json",
@@ -126,19 +124,12 @@ async def _generate_and_save(
 
 async def _edit_and_save(
     output_path: pathlib.Path,
-    app_state: state.AppState,
+    image_client: openai.AsyncClient,
+    source_bytes: bytes,
     prompt: str,
     size: str,
-    source: str,
 ) -> None:
-    source_bytes, _, _ = await media.fetch_media(
-        app_state.media,
-        app_state.http_client,
-        source,
-        expected_kind="images",
-        max_bytes=_MAX_IMAGE_BYTES,
-    )
-    response = await app_state.image.client.images.edit(
+    response = await image_client.images.edit(
         image=source_bytes,
         prompt=prompt,
         size=cast("Any", size),
@@ -150,7 +141,15 @@ async def _edit_and_save(
     )
 
 
-def _register_generation(server: state.AppServer) -> None:
+def _register_generation(
+    server: mcpserver.MCPServer[Any],
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+    store: media.MediaStore,
+    *,
+    default_positive_prompt: str,
+    default_negative_prompt: str,
+) -> None:
     @server.tool()
     async def start_image_generation(  # ruff: ignore[too-many-arguments, unused-async]
         prompt: Annotated[
@@ -171,19 +170,17 @@ def _register_generation(server: state.AppServer) -> None:
         loras: list[LoraOption] | None = None,
     ) -> media.JobStatus:
         """Start an asynchronous image generation job."""
-        app_state = server.state
-        config = app_state.image
-        job_id, output_path = media.new_artifact(app_state.media, "images")
+        job_id, output_path = media.new_artifact(store, "images")
         spec: sd_cpp.HiresRequest | tuple[str, str]
         if hires is not None:
             spec = sd_cpp.HiresRequest(
                 prompt=_append_loras(
-                    _combine_prompt(prompt, config.default_positive_prompt),
+                    _combine_prompt(prompt, default_positive_prompt),
                     loras,
                 ),
                 negative_prompt=_combine_prompt(
                     negative_prompt,
-                    config.default_negative_prompt,
+                    default_negative_prompt,
                 ),
                 width=width,
                 height=height,
@@ -192,16 +189,16 @@ def _register_generation(server: state.AppServer) -> None:
             )
         else:
             formatted = _format_prompt(
-                config,
                 prompt,
+                (default_positive_prompt, default_negative_prompt),
                 negative_prompt=negative_prompt,
                 seed=seed,
                 loras=loras,
             )
             spec = (formatted, f"{width}x{height}")
-        work = _generate_and_save(output_path, app_state, spec)
+        work = _generate_and_save(output_path, image_client, http_client, spec)
         return media.submit_job(
-            app_state.media,
+            store,
             job_id,
             "images",
             work,
@@ -209,7 +206,15 @@ def _register_generation(server: state.AppServer) -> None:
         )
 
 
-def _register_edit(server: state.AppServer) -> None:
+def _register_edit(
+    server: mcpserver.MCPServer[Any],
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+    store: media.MediaStore,
+    *,
+    default_positive_prompt: str,
+    default_negative_prompt: str,
+) -> None:
     @server.tool()
     async def start_image_edit(  # ruff: ignore[too-many-arguments, unused-async]
         prompt: Annotated[
@@ -236,28 +241,37 @@ def _register_edit(server: state.AppServer) -> None:
         loras: list[LoraOption] | None = None,
     ) -> media.JobStatus:
         """Start an asynchronous image editing job from a job ID or URL."""
-        app_state = server.state
-        job_id, output_path = media.new_artifact(app_state.media, "images")
+        job_id, output_path = media.new_artifact(store, "images")
         formatted = _format_prompt(
-            app_state.image,
             prompt,
+            (default_positive_prompt, default_negative_prompt),
             negative_prompt=negative_prompt,
             strength=strength,
             seed=seed,
             loras=loras,
         )
-        work = _edit_and_save(
-            output_path,
-            app_state,
-            formatted,
-            f"{width}x{height}",
-            source,
-        )
+
+        async def _run_edit() -> None:
+            source_bytes, _, _ = await media.fetch_media(
+                store,
+                http_client,
+                source,
+                expected_kind="images",
+                max_bytes=_MAX_IMAGE_BYTES,
+            )
+            await _edit_and_save(
+                output_path,
+                image_client,
+                source_bytes,
+                formatted,
+                f"{width}x{height}",
+            )
+
         return media.submit_job(
-            app_state.media,
+            store,
             job_id,
             "images",
-            work,
+            _run_edit(),
             handled_errors=_IMAGE_JOB_ERRORS,
         )
 
@@ -289,17 +303,19 @@ def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
     return mcpserver.Image(data=encoded, format="jpeg")
 
 
-def _register_retrieval(server: state.AppServer) -> None:
+def _register_retrieval(
+    server: mcpserver.MCPServer[Any],
+    store: media.MediaStore,
+) -> None:
     @server.tool()
     async def get_image_result(
         job_id: Annotated[str, media.JOB_ID_FIELD],
         wait_seconds: Annotated[float, media.WAIT_SECONDS_FIELD] = 0.0,
     ) -> mcpserver.Image | media.JobStatus:
         """Return a compressed preview image, or the job status."""
-        store = server.state.media
         if job := store.jobs.get(job_id):
             await media.settle_job(job, wait_seconds)
-            if job.status != state.JobState.COMPLETED:
+            if job.status != media.JobState.COMPLETED:
                 return media.JobStatus(
                     job_id=job_id,
                     status=job.status,
@@ -309,15 +325,20 @@ def _register_retrieval(server: state.AppServer) -> None:
         if image_path is None or not image_path.is_file():
             return media.JobStatus(
                 job_id=job_id,
-                status=state.JobState.FAILED,
+                status=media.JobState.FAILED,
                 error=f"Job {job_id} not found.",
             )
         return await asyncio.to_thread(_encode_inline_image, image_path)
 
 
-def register(
-    server: state.AppServer,
+def register(  # ruff: ignore[too-many-arguments]
+    server: mcpserver.MCPServer[Any],
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+    store: media.MediaStore,
     *,
+    default_positive_prompt: str = "",
+    default_negative_prompt: str = "",
     enable_generate: bool = True,
     enable_edit: bool = True,
 ) -> None:
@@ -325,7 +346,21 @@ def register(
     if not (enable_generate or enable_edit):
         return
     if enable_generate:
-        _register_generation(server)
+        _register_generation(
+            server,
+            image_client,
+            http_client,
+            store,
+            default_positive_prompt=default_positive_prompt,
+            default_negative_prompt=default_negative_prompt,
+        )
     if enable_edit:
-        _register_edit(server)
-    _register_retrieval(server)
+        _register_edit(
+            server,
+            image_client,
+            http_client,
+            store,
+            default_positive_prompt=default_positive_prompt,
+            default_negative_prompt=default_negative_prompt,
+        )
+    _register_retrieval(server, store)

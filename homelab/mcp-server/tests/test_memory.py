@@ -7,8 +7,9 @@ import pathlib
 import sqlite3
 import types
 
+from mcp.server import mcpserver
+
 from mcp_server import memory
-from mcp_server import state as server_state
 
 
 class _FakeEmbeddings:
@@ -41,24 +42,24 @@ def _make_server(
     *,
     enable_memory: bool = True,
     embeddings: dict[str, list[float]] | None = None,
-) -> server_state.AppServer:
+) -> tuple[mcpserver.MCPServer[object], pathlib.Path]:
     fake_openai = types.SimpleNamespace(
         embeddings=_FakeEmbeddings(embeddings or {}),
     )
-    server = server_state.AppServer("test-memory")
-    server.state = types.SimpleNamespace(
-        openai_client=fake_openai,
-        memory=server_state.MemoryStore(
-            database_path=tmp_path / "memory.db",
-            embedding_model="embeddinggemma-2-UD-Q4_K_XL",
-        ),
+    server = mcpserver.MCPServer("test-memory")
+    database_path = tmp_path / "memory.db"
+    memory.register(
+        server,
+        fake_openai,
+        database_path=database_path,
+        embedding_model="embeddinggemma-2-UD-Q4_K_XL",
+        enable_memory=enable_memory,
     )
-    memory.register(server, enable_memory=enable_memory)
-    return server
+    return server, database_path
 
 
 async def _call_tool(
-    server: server_state.AppServer,
+    server: mcpserver.MCPServer[object],
     name: str,
     arguments: dict[str, object],
 ) -> dict[str, object]:
@@ -68,7 +69,7 @@ async def _call_tool(
 
 
 def test_remember_recall_and_forget(tmp_path: pathlib.Path) -> None:
-    server = _make_server(tmp_path)
+    server, _ = _make_server(tmp_path)
 
     async def scenario() -> None:
         saved = await _call_tool(
@@ -131,7 +132,7 @@ def test_remember_recall_and_forget(tmp_path: pathlib.Path) -> None:
 
 
 def test_scope_isolation_and_deduplication(tmp_path: pathlib.Path) -> None:
-    server = _make_server(tmp_path)
+    server, _ = _make_server(tmp_path)
 
     async def scenario() -> None:
         first = await _call_tool(
@@ -174,7 +175,7 @@ def test_scope_isolation_and_deduplication(tmp_path: pathlib.Path) -> None:
 
 
 def test_expired_memories_are_excluded(tmp_path: pathlib.Path) -> None:
-    server = _make_server(tmp_path)
+    server, database_path = _make_server(tmp_path)
 
     async def scenario() -> None:
         saved = await _call_tool(
@@ -188,7 +189,7 @@ def test_expired_memories_are_excluded(tmp_path: pathlib.Path) -> None:
         assert saved["expires_at"] is not None
 
         past = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5)).isoformat()
-        with sqlite3.connect(server.state.memory.database_path) as connection:
+        with sqlite3.connect(database_path) as connection:
             connection.execute(
                 "UPDATE memories SET expires_at = ? WHERE id = ?",
                 (past, str(saved["memory_id"])),
@@ -205,7 +206,7 @@ def test_expired_memories_are_excluded(tmp_path: pathlib.Path) -> None:
 
 
 def test_disabled_memory_registers_no_tools(tmp_path: pathlib.Path) -> None:
-    server = _make_server(tmp_path, enable_memory=False)
+    server, _ = _make_server(tmp_path, enable_memory=False)
 
     async def scenario() -> None:
         tools = await server.list_tools()

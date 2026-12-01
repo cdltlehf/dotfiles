@@ -7,7 +7,7 @@ import json
 import pathlib
 import shutil
 import tempfile
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 import httpx
 from mcp import types as mcp_types
@@ -16,7 +16,6 @@ import pydantic
 
 from mcp_server import audio
 from mcp_server import media
-from mcp_server import state
 
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
@@ -252,7 +251,8 @@ def _scale_filter(options: _ImageClipOptions) -> str:
 
 
 async def _render_image_clip(
-    app_state: state.AppState,
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
     output_path: pathlib.Path,
     options: _ImageClipOptions,
 ) -> None:
@@ -277,8 +277,8 @@ async def _render_image_clip(
             )
         else:
             data, _, _ = await media.fetch_media(
-                app_state.media,
-                app_state.http_client,
+                store,
+                http_client,
                 options.image,
                 expected_kind="images",
                 max_bytes=_MAX_IMAGE_BYTES,
@@ -353,7 +353,8 @@ def _build_concat_command(
 
 
 async def _render_concat(
-    app_state: state.AppState,
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
     output_path: pathlib.Path,
     options: _ConcatOptions,
 ) -> None:
@@ -363,8 +364,8 @@ async def _render_concat(
         infos: list[MediaInfo] = []
         for index, source in enumerate(options.videos):
             data, _, _ = await media.fetch_media(
-                app_state.media,
-                app_state.http_client,
+                store,
+                http_client,
                 source,
                 expected_kind="videos",
                 max_bytes=_MAX_VIDEO_BYTES,
@@ -380,15 +381,18 @@ async def _render_concat(
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
-def _register_probe(server: state.AppServer) -> None:
+def _register_probe(
+    server: mcpserver.MCPServer[Any],
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
+) -> None:
     @server.tool()
     async def probe_media(source: AnyMediaSource) -> MediaInfo:
         """Inspect duration, dimensions, and stream presence of media."""
-        app_state = server.state
         with tempfile.TemporaryDirectory() as tmpdir:
             data, name = await media.fetch_any_media(
-                app_state.media,
-                app_state.http_client,
+                store,
+                http_client,
                 source,
                 max_bytes=_MAX_VIDEO_BYTES,
             )
@@ -398,7 +402,11 @@ def _register_probe(server: state.AppServer) -> None:
             return await _probe_path(path)
 
 
-def _register_clips(server: state.AppServer) -> None:
+def _register_clips(
+    server: mcpserver.MCPServer[Any],
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
+) -> None:
     @server.tool()
     async def start_image_to_video(  # ruff: ignore[too-many-arguments, unused-async]
         image: ImageSource | None = None,
@@ -411,8 +419,7 @@ def _register_clips(server: state.AppServer) -> None:
         background_color: HexColor = "#000000",
     ) -> media.JobStatus:
         """Start an async job turning an image (or blank color) into MP4."""
-        app_state = server.state
-        job_id, output_path = media.new_artifact(app_state.media, "videos")
+        job_id, output_path = media.new_artifact(store, "videos")
         options = _ImageClipOptions(
             image=image,
             duration=duration,
@@ -422,9 +429,9 @@ def _register_clips(server: state.AppServer) -> None:
             fit=fit,
             background_color=background_color,
         )
-        work = _render_image_clip(app_state, output_path, options)
+        work = _render_image_clip(store, http_client, output_path, options)
         return media.submit_job(
-            app_state.media,
+            store,
             job_id,
             "videos",
             work,
@@ -439,16 +446,15 @@ def _register_clips(server: state.AppServer) -> None:
         transition_seconds: TransitionSeconds = 0.5,
     ) -> media.JobStatus:
         """Start an async job concatenating video clips in sequence."""
-        app_state = server.state
-        job_id, output_path = media.new_artifact(app_state.media, "videos")
+        job_id, output_path = media.new_artifact(store, "videos")
         options = _ConcatOptions(
             videos=videos,
             transition=transition,
             transition_seconds=transition_seconds,
         )
-        work = _render_concat(app_state, output_path, options)
+        work = _render_concat(store, http_client, output_path, options)
         return media.submit_job(
-            app_state.media,
+            store,
             job_id,
             "videos",
             work,
@@ -457,7 +463,8 @@ def _register_clips(server: state.AppServer) -> None:
 
 
 async def _concat_audio_files(
-    app_state: state.AppState,
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
     audio_list: list[str],
     gap_seconds: float,
     output_path: pathlib.Path,
@@ -469,8 +476,8 @@ async def _concat_audio_files(
         inputs: list[str] = []
         for index, source in enumerate(audio_list):
             data, name, _ = await media.fetch_media(
-                app_state.media,
-                app_state.http_client,
+                store,
+                http_client,
                 source,
                 expected_kind="audio",
                 max_bytes=_MAX_AUDIO_BYTES,
@@ -511,29 +518,32 @@ async def _concat_audio_files(
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
-def _register_audio_merge(server: state.AppServer) -> None:
+def _register_audio_merge(
+    server: mcpserver.MCPServer[Any],
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
+) -> None:
     @server.tool()
     async def merge_video_audio(
         video: VideoSource,
         audio: AudioSource,
-        ctx: mcpserver.Context[state.AppState] | None = None,
+        ctx: mcpserver.Context[Any] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, VideoResult]:
         """Mux an audio track onto a video without re-encoding video."""
-        app_state = server.state
-        video_id, output_path = media.new_artifact(app_state.media, "videos")
+        video_id, output_path = media.new_artifact(store, "videos")
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = pathlib.Path(tmpdir)
             vid_bytes, _, _ = await media.fetch_media(
-                app_state.media,
-                app_state.http_client,
+                store,
+                http_client,
                 video,
                 expected_kind="videos",
                 max_bytes=_MAX_VIDEO_BYTES,
             )
             aud_bytes, aud_name, _ = await media.fetch_media(
-                app_state.media,
-                app_state.http_client,
+                store,
+                http_client,
                 audio,
                 expected_kind="audio",
                 max_bytes=_MAX_AUDIO_BYTES,
@@ -572,14 +582,9 @@ def _register_audio_merge(server: state.AppServer) -> None:
                 str(output_path),
             )
 
-        video_url = media.media_url_for(
-            app_state.media,
-            ctx,
-            "videos",
-            video_id,
-        )
+        video_url = media.media_url_for(store, ctx, "videos", video_id)
         return media.artifact_result(
-            app_state.media,
+            store,
             ctx,
             "videos",
             video_id,
@@ -591,25 +596,20 @@ def _register_audio_merge(server: state.AppServer) -> None:
         audio_list: AudioList,
         *,
         gap_seconds: GapSeconds = 0.0,
-        ctx: mcpserver.Context[state.AppState] | None = None,
+        ctx: mcpserver.Context[Any] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, audio.SpeechResult]:
         """Concatenate audio files into one WAV with optional silence gaps."""
-        app_state = server.state
-        audio_id, output_path = media.new_artifact(app_state.media, "audio")
+        audio_id, output_path = media.new_artifact(store, "audio")
         await _concat_audio_files(
-            app_state,
+            store,
+            http_client,
             audio_list,
             gap_seconds,
             output_path,
         )
-        audio_url = media.media_url_for(
-            app_state.media,
-            ctx,
-            "audio",
-            audio_id,
-        )
+        audio_url = media.media_url_for(store, ctx, "audio", audio_id)
         return media.artifact_result(
-            app_state.media,
+            store,
             ctx,
             "audio",
             audio_id,
@@ -617,8 +617,12 @@ def _register_audio_merge(server: state.AppServer) -> None:
         )
 
 
-def register(server: state.AppServer) -> None:
+def register(
+    server: mcpserver.MCPServer[Any],
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
+) -> None:
     """Register atomic video tools on ``server``."""
-    _register_probe(server)
-    _register_clips(server)
-    _register_audio_merge(server)
+    _register_probe(server, store, http_client)
+    _register_clips(server, store, http_client)
+    _register_audio_merge(server, store, http_client)

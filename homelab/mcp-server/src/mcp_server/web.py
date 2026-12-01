@@ -4,15 +4,16 @@
 import asyncio
 import datetime as dt
 import re
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 import zoneinfo
 
 import bs4
+import httpx
 import markdownify
+from mcp.server import mcpserver
 import pydantic
 
 from mcp_server import net
-from mcp_server import state
 
 _MAX_WEB_BYTES: Final[int] = 2 * 1024 * 1024
 
@@ -42,7 +43,12 @@ def _html_to_markdown(html: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", rendered).strip()
 
 
-def register(server: state.AppServer) -> None:
+def register(
+    server: mcpserver.MCPServer[Any],
+    http_client: httpx.AsyncClient,
+    *,
+    searxng_base_url: str,
+) -> None:
     """Register time and web fetch tools on server."""
 
     @server.tool()
@@ -82,7 +88,7 @@ def register(server: state.AppServer) -> None:
     ) -> str:
         """Fetch a public HTTP or HTTPS web page as Markdown or plain text."""
         raw_bytes, _, content_type, encoding = await net.fetch_limited(
-            server.state.http_client,
+            http_client,
             url,
             max_bytes=_MAX_WEB_BYTES,
         )
@@ -137,8 +143,8 @@ def register(server: state.AppServer) -> None:
             params["time_range"] = time_range
         if categories is not None:
             params["categories"] = categories
-        response = await server.state.http_client.get(
-            f"{server.state.web.searxng_base_url}/search",
+        response = await http_client.get(
+            f"{searxng_base_url}/search",
             params=params,
         )
         response.raise_for_status()

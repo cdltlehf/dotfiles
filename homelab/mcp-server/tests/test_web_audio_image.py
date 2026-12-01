@@ -8,13 +8,13 @@ import pathlib
 import types
 
 import httpx
+from mcp.server import mcpserver
 from PIL import Image as PilImage
 import pytest
 
 from mcp_server import audio
 from mcp_server import image
 from mcp_server import media
-from mcp_server import state as server_state
 from mcp_server import web
 
 
@@ -25,15 +25,16 @@ def _make_png(width: int = 64, height: int = 64) -> bytes:
 
 
 def test_web_tools(monkeypatch: pytest.MonkeyPatch) -> None:
-    server = server_state.AppServer("test-web")
+    server = mcpserver.MCPServer("test-web")
 
-    async def fake_fetch_limited(  # ruff: ignore[unused-async]
+    async def fake_fetch_limited(
         http_client: object,
         url: str,
         *,
         max_bytes: int,
     ) -> tuple[bytes, str, str, str]:
         del http_client, max_bytes
+        await asyncio.sleep(0)
         return (
             b"<h1>Hello</h1><script>x</script><p>World</p>",
             url,
@@ -41,11 +42,8 @@ def test_web_tools(monkeypatch: pytest.MonkeyPatch) -> None:
             "utf-8",
         )
 
-    async def fake_get(  # ruff: ignore[unused-async]
-        url: str,
-        *,
-        params: dict[str, str],
-    ) -> httpx.Response:
+    async def fake_get(url: str, *, params: dict[str, str]) -> httpx.Response:
+        await asyncio.sleep(0)
         assert url == "http://searxng.invalid/search"
         assert params["q"] == "homelab"
         return httpx.Response(
@@ -63,11 +61,8 @@ def test_web_tools(monkeypatch: pytest.MonkeyPatch) -> None:
             },
         )
 
-    server.state = types.SimpleNamespace(
-        http_client=types.SimpleNamespace(get=fake_get),
-        web=server_state.WebConfig(searxng_base_url="http://searxng.invalid"),
-    )
-    web.register(server)
+    http_client = types.SimpleNamespace(get=fake_get)
+    web.register(server, http_client, searxng_base_url="http://searxng.invalid")
     monkeypatch.setattr(web.net, "fetch_limited", fake_fetch_limited)
 
     async def run() -> None:
@@ -95,34 +90,35 @@ def test_web_tools(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
-    server = server_state.AppServer("test-audio")
+    server = mcpserver.MCPServer("test-audio")
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
 
-    async def fake_speech_create(  # ruff: ignore[unused-async]
-        **kwargs: object,
-    ) -> types.SimpleNamespace:
+    async def fake_speech_create(**kwargs: object) -> types.SimpleNamespace:
+        await asyncio.sleep(0)
         assert kwargs["input"] == "hello"
         return types.SimpleNamespace(content=b"RIFFfakewav")
 
-    server.state = types.SimpleNamespace(
-        http_client=None,
-        openai_client=types.SimpleNamespace(
-            audio=types.SimpleNamespace(
-                speech=types.SimpleNamespace(create=fake_speech_create),
-            ),
-        ),
-        audio=server_state.AudioConfig(
-            speech_model="qwen-tts",
-            transcribe_model="whisper",
-        ),
-        media=server_state.MediaStore(
-            allowed_hosts=frozenset({"localhost"}),
-            public_url="http://localhost:18001",
-            dirs={"images": tmp_path, "audio": audio_dir, "videos": tmp_path},
+    openai_client = types.SimpleNamespace(
+        audio=types.SimpleNamespace(
+            speech=types.SimpleNamespace(create=fake_speech_create),
         ),
     )
-    audio.register(server, enable_transcribe=False, enable_speech=True)
+    store = media.MediaStore(
+        allowed_hosts=frozenset({"localhost"}),
+        public_url="http://localhost:18001",
+        dirs={"images": tmp_path, "audio": audio_dir, "videos": tmp_path},
+    )
+    audio.register(
+        server,
+        openai_client,
+        store,
+        types.SimpleNamespace(),
+        speech_model="qwen-tts",
+        transcribe_model="whisper",
+        enable_transcribe=False,
+        enable_speech=True,
+    )
 
     async def run() -> None:
         res = await server.call_tool("generate_speech", {"text": "hello"})
@@ -136,37 +132,37 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
 
 
 def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
-    server = server_state.AppServer("test-image")
+    server = mcpserver.MCPServer("test-image")
     image_dir = tmp_path / "images"
     image_dir.mkdir()
     png_b64 = base64.b64encode(_make_png()).decode("ascii")
 
-    async def fake_generate(  # ruff: ignore[unused-async]
-        **kwargs: object,
-    ) -> types.SimpleNamespace:
+    async def fake_generate(**kwargs: object) -> types.SimpleNamespace:
+        await asyncio.sleep(0)
         assert "cat" in str(kwargs["prompt"])
         return types.SimpleNamespace(
             data=[types.SimpleNamespace(b64_json=png_b64)],
         )
 
-    store = server_state.MediaStore(
+    store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),
         public_url="",
         dirs={"images": image_dir, "audio": tmp_path, "videos": tmp_path},
     )
-    server.state = types.SimpleNamespace(
-        http_client=None,
-        media=store,
-        image=server_state.ImageConfig(
-            client=types.SimpleNamespace(
-                images=types.SimpleNamespace(generate=fake_generate),
-            ),
-            default_positive_prompt="masterpiece",
-            default_negative_prompt="blurry",
-        ),
+    image_client = types.SimpleNamespace(
+        images=types.SimpleNamespace(generate=fake_generate),
     )
-    image.register(server, enable_generate=True, enable_edit=False)
-    media.register(server)
+    image.register(
+        server,
+        image_client,
+        types.SimpleNamespace(),
+        store,
+        default_positive_prompt="masterpiece",
+        default_negative_prompt="blurry",
+        enable_generate=True,
+        enable_edit=False,
+    )
+    media.register(server, store)
 
     async def run() -> None:
         started = await server.call_tool(
