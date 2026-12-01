@@ -16,8 +16,8 @@ import pytest
 from starlette import testclient
 
 from mcp_server import app
-from mcp_server import models
-from mcp_server.media import net
+from mcp_server import media
+from mcp_server import state as server_state
 
 
 def _make_png(color: tuple[int, int, int]) -> bytes:
@@ -42,20 +42,21 @@ def _make_wav(seconds: float = 0.4, sample_rate: int = 8000) -> bytes:
 
 
 @pytest.fixture
-def state(tmp_path: pathlib.Path) -> models.MediaState:
+def media_store(tmp_path: pathlib.Path) -> server_state.MediaStore:
     image_dir = tmp_path / "images"
     audio_dir = tmp_path / "audio"
     video_dir = tmp_path / "videos"
     image_dir.mkdir()
     audio_dir.mkdir()
     video_dir.mkdir()
-    return models.MediaState(
-        http_client=httpx.AsyncClient(),
+    return server_state.MediaStore(
         allowed_hosts=frozenset({"localhost", "127.0.0.1", "mcp-server"}),
         public_url="",
-        image_dir=image_dir,
-        audio_dir=audio_dir,
-        video_dir=video_dir,
+        dirs={
+            "images": image_dir,
+            "audio": audio_dir,
+            "videos": video_dir,
+        },
     )
 
 
@@ -82,7 +83,8 @@ def test_serves_media_kinds_and_rejects_invalid(
     (audio_dir / f"{audio_id}.wav").write_bytes(_make_wav())
     (video_dir / f"{video_id}.mp4").write_bytes(b"mp4bytes")
 
-    with testclient.TestClient(app.mcp.streamable_http_app()) as client:
+    mcp = app.create_mcp()
+    with testclient.TestClient(mcp.streamable_http_app()) as client:
         img = client.get(f"/media/images/{image_id}.png")
         aud = client.get(f"/media/audio/{audio_id}.wav")
         vid = client.get(f"/media/videos/{video_id}.mp4")
@@ -102,72 +104,86 @@ def test_serves_media_kinds_and_rejects_invalid(
 
 
 def test_fetch_media_reads_local_urls_and_blocks_ssrf(
-    state: models.AppState,
+    media_store: server_state.MediaStore,
 ) -> None:
     image_id = uuid.uuid4().hex
     audio_id = uuid.uuid4().hex
     png_bytes = _make_png((0, 255, 0))
     wav_bytes = _make_wav()
-    (state.image_dir / f"{image_id}.png").write_bytes(png_bytes)
-    (state.audio_dir / f"{audio_id}.wav").write_bytes(wav_bytes)
+    (media_store.dirs["images"] / f"{image_id}.png").write_bytes(png_bytes)
+    (media_store.dirs["audio"] / f"{audio_id}.wav").write_bytes(wav_bytes)
+    client = httpx.AsyncClient()
 
     async def run() -> None:
-        by_id, _, _ = await net.fetch_media(
-            state,
-            image_id,
-            expected_kind="images",
-            max_bytes=1024 * 1024,
-        )
-        assert by_id == png_bytes
-
-        by_local_url, _, _ = await net.fetch_media(
-            state,
-            f"http://localhost:18001/media/images/{image_id}.png",
-            expected_kind="images",
-            max_bytes=1024 * 1024,
-        )
-        assert by_local_url == png_bytes
-
-        by_internal_url, _, _ = await net.fetch_media(
-            state,
-            f"http://mcp-server:8000/media/audio/{audio_id}.wav",
-            expected_kind="audio",
-            max_bytes=1024 * 1024,
-        )
-        assert by_internal_url == wav_bytes
-
-        by_relative_url, _, _ = await net.fetch_media(
-            state,
-            f"/media/images/{image_id}.png",
-            expected_kind="images",
-            max_bytes=1024 * 1024,
-        )
-        assert by_relative_url == png_bytes
-
-        with pytest.raises(ValueError, match="non-public IP"):
-            await net.fetch_media(
-                state,
-                "http://127.0.0.1:9999/secret",
+        try:
+            by_id, _, _ = await media.fetch_media(
+                media_store,
+                client,
+                image_id,
                 expected_kind="images",
                 max_bytes=1024 * 1024,
             )
+            assert by_id == png_bytes
+
+            by_local_url, _, _ = await media.fetch_media(
+                media_store,
+                client,
+                f"http://localhost:18001/media/images/{image_id}.png",
+                expected_kind="images",
+                max_bytes=1024 * 1024,
+            )
+            assert by_local_url == png_bytes
+
+            by_internal_url, _, _ = await media.fetch_media(
+                media_store,
+                client,
+                f"http://mcp-server:8000/media/audio/{audio_id}.wav",
+                expected_kind="audio",
+                max_bytes=1024 * 1024,
+            )
+            assert by_internal_url == wav_bytes
+
+            by_relative_url, _, _ = await media.fetch_media(
+                media_store,
+                client,
+                f"/media/images/{image_id}.png",
+                expected_kind="images",
+                max_bytes=1024 * 1024,
+            )
+            assert by_relative_url == png_bytes
+
+            with pytest.raises(ValueError, match="non-public IP"):
+                await media.fetch_media(
+                    media_store,
+                    client,
+                    "http://127.0.0.1:9999/secret",
+                    expected_kind="images",
+                    max_bytes=1024 * 1024,
+                )
+        finally:
+            await client.aclose()
 
     asyncio.run(run())
 
 
 def test_atomic_video_pipeline_end_to_end(
-    state: models.AppState,
-    monkeypatch: pytest.MonkeyPatch,
+    media_store: server_state.MediaStore,
 ) -> None:
     img1 = uuid.uuid4().hex
     img2 = uuid.uuid4().hex
     aud = uuid.uuid4().hex
-    (state.image_dir / f"{img1}.png").write_bytes(_make_png((255, 0, 0)))
-    (state.image_dir / f"{img2}.png").write_bytes(_make_png((0, 0, 255)))
-    (state.audio_dir / f"{aud}.wav").write_bytes(_make_wav(0.6))
+    (media_store.dirs["images"] / f"{img1}.png").write_bytes(
+        _make_png((255, 0, 0)),
+    )
+    (media_store.dirs["images"] / f"{img2}.png").write_bytes(
+        _make_png((0, 0, 255)),
+    )
+    (media_store.dirs["audio"] / f"{aud}.wav").write_bytes(_make_wav(0.6))
+
+    mcp = app.create_mcp()
 
     async def _wait_video(cid: str) -> None:
-        st = await app.mcp.call_tool(
+        st = await mcp.call_tool(
             "get_media_url",
             {"job_id": cid, "wait_seconds": 15.0},
         )
@@ -175,10 +191,11 @@ def test_atomic_video_pipeline_end_to_end(
         assert st.structured_content["media_url"] == f"/media/videos/{cid}.mp4"
 
     async def run() -> None:
-        ns = types.SimpleNamespace(media=state)
-        monkeypatch.setattr(app.mcp, "state", ns)
+        client = httpx.AsyncClient()
+        ns = types.SimpleNamespace(media=media_store, http_client=client)
+        mcp.state = ns
 
-        probed_audio = await app.mcp.call_tool(
+        probed_audio = await mcp.call_tool(
             "probe_media",
             {"source": f"http://mcp-server:8000/media/audio/{aud}.wav"},
         )
@@ -190,7 +207,7 @@ def test_atomic_video_pipeline_end_to_end(
         )
 
         clip1 = (
-            await app.mcp.call_tool(
+            await mcp.call_tool(
                 "start_image_to_video",
                 {
                     "image": img1,
@@ -204,7 +221,7 @@ def test_atomic_video_pipeline_end_to_end(
             )
         ).structured_content["job_id"]
         clip2 = (
-            await app.mcp.call_tool(
+            await mcp.call_tool(
                 "start_image_to_video",
                 {
                     "image": f"http://localhost:18001/media/images/{img2}.png",
@@ -217,7 +234,7 @@ def test_atomic_video_pipeline_end_to_end(
             )
         ).structured_content["job_id"]
         blank = (
-            await app.mcp.call_tool(
+            await mcp.call_tool(
                 "start_image_to_video",
                 {
                     "duration": 0.3,
@@ -233,7 +250,7 @@ def test_atomic_video_pipeline_end_to_end(
             await _wait_video(cid)
 
         concat_id = (
-            await app.mcp.call_tool(
+            await mcp.call_tool(
                 "start_concat_videos",
                 {
                     "videos": [clip1, blank, f"/media/videos/{clip2}.mp4"],
@@ -244,7 +261,7 @@ def test_atomic_video_pipeline_end_to_end(
         ).structured_content["job_id"]
         await _wait_video(concat_id)
 
-        aud_concat = await app.mcp.call_tool(
+        aud_concat = await mcp.call_tool(
             "concat_audio",
             {"audio_list": [aud, aud], "gap_seconds": 0.2},
         )
@@ -254,7 +271,7 @@ def test_atomic_video_pipeline_end_to_end(
             == f"/media/audio/{joined_audio_id}.wav"
         )
 
-        merged = await app.mcp.call_tool(
+        merged = await mcp.call_tool(
             "merge_video_audio",
             {"video": concat_id, "audio": joined_audio_id},
         )
@@ -264,7 +281,7 @@ def test_atomic_video_pipeline_end_to_end(
             == f"/media/videos/{video_id}.mp4"
         )
 
-        probed_final = await app.mcp.call_tool(
+        probed_final = await mcp.call_tool(
             "probe_media",
             {"source": video_id},
         )

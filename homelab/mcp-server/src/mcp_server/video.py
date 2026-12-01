@@ -8,21 +8,55 @@ import pathlib
 import shutil
 import tempfile
 from typing import Annotated, Final, Literal
-import uuid
 
 import httpx
 from mcp import types as mcp_types
 from mcp.server import mcpserver
 import pydantic
 
-from mcp_server import models
-from mcp_server.media import jobs
-from mcp_server.media import net
+from mcp_server import audio
+from mcp_server import media
+from mcp_server import state
 
 _MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_VIDEO_BYTES: Final[int] = 200 * 1024 * 1024
 _FFMPEG_TIMEOUT: Final[float] = 600.0
+_H264_ARGS: Final[tuple[str, ...]] = (
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+faststart",
+)
+_MEDIA_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
+    OSError,
+    httpx.HTTPError,
+    RuntimeError,
+    TimeoutError,
+    ValueError,
+)
+
+
+class MediaInfo(pydantic.BaseModel):
+    """Probed metadata for a media file."""
+
+    duration: float
+    width: int | None = None
+    height: int | None = None
+    has_video: bool
+    has_audio: bool
+
+
+class VideoResult(pydantic.BaseModel):
+    """Represents a generated or merged video file and its URL."""
+
+    video_id: str
+    video_url: str
+
 
 FitMode = Literal["contain", "cover", "stretch"]
 TransitionKind = Literal[
@@ -163,7 +197,7 @@ async def _run_process(*args: str) -> bytes:
     return stdout
 
 
-async def _probe_path(path: pathlib.Path) -> models.MediaInfo:
+async def _probe_path(path: pathlib.Path) -> MediaInfo:
     stdout = await _run_process(
         "ffprobe",
         "-v",
@@ -192,36 +226,13 @@ async def _probe_path(path: pathlib.Path) -> models.MediaInfo:
         None,
     )
     has_audio = any(s.get("codec_type") == "audio" for s in streams)
-    return models.MediaInfo(
+    return MediaInfo(
         duration=duration,
         width=video_stream.get("width") if video_stream else None,
         height=video_stream.get("height") if video_stream else None,
         has_video=video_stream is not None,
         has_audio=has_audio,
     )
-
-
-async def _fetch_any_media(
-    state: models.MediaState,
-    source: str,
-) -> tuple[bytes, str]:
-    for kind in ("images", "audio", "videos"):
-        try:
-            data, name, _ = await net.fetch_media(
-                state,
-                source,
-                expected_kind=kind,
-                max_bytes=_MAX_VIDEO_BYTES,
-            )
-        except ValueError:
-            if source.startswith(("http://", "https://")) and not any(
-                f"/media/{k}/" in source for k in ("images", "audio", "videos")
-            ):
-                raise
-            continue
-        else:
-            return data, name
-    raise ValueError(f"Media {source} not found.")
 
 
 def _scale_filter(options: _ImageClipOptions) -> str:
@@ -241,14 +252,10 @@ def _scale_filter(options: _ImageClipOptions) -> str:
 
 
 async def _render_image_clip(
-    state: models.MediaState,
-    job_id: str,
+    app_state: state.AppState,
+    output_path: pathlib.Path,
     options: _ImageClipOptions,
 ) -> None:
-    output_path = net.artifact_path(state.video_dir, job_id, "mp4")
-    if output_path is None:
-        raise ValueError(f"Invalid job ID: {job_id}")
-
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         rendered = tmp / "output.mp4"
@@ -265,19 +272,13 @@ async def _render_image_clip(
                 "lavfi",
                 "-i",
                 color_src,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
+                *_H264_ARGS,
                 str(rendered),
             )
         else:
-            data, _, _ = await net.fetch_media(
-                state,
+            data, _, _ = await media.fetch_media(
+                app_state.media,
+                app_state.http_client,
                 options.image,
                 expected_kind="images",
                 max_bytes=_MAX_IMAGE_BYTES,
@@ -295,14 +296,7 @@ async def _render_image_clip(
                 str(img_path),
                 "-vf",
                 _scale_filter(options),
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
+                *_H264_ARGS,
                 str(rendered),
             )
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
@@ -310,7 +304,7 @@ async def _render_image_clip(
 
 def _build_concat_command(
     clip_paths: list[pathlib.Path],
-    infos: list[models.MediaInfo],
+    infos: list[MediaInfo],
     rendered: pathlib.Path,
     options: _ConcatOptions,
 ) -> list[str]:
@@ -352,35 +346,25 @@ def _build_concat_command(
         ";".join(filters),
         "-map",
         "[vout]",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
+        *_H264_ARGS,
         str(rendered),
     ])
     return cmd
 
 
 async def _render_concat(
-    state: models.MediaState,
-    job_id: str,
+    app_state: state.AppState,
+    output_path: pathlib.Path,
     options: _ConcatOptions,
 ) -> None:
-    output_path = net.artifact_path(state.video_dir, job_id, "mp4")
-    if output_path is None:
-        raise ValueError(f"Invalid job ID: {job_id}")
-
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         clip_paths: list[pathlib.Path] = []
-        infos: list[models.MediaInfo] = []
+        infos: list[MediaInfo] = []
         for index, source in enumerate(options.videos):
-            data, _, _ = await net.fetch_media(
-                state,
+            data, _, _ = await media.fetch_media(
+                app_state.media,
+                app_state.http_client,
                 source,
                 expected_kind="videos",
                 max_bytes=_MAX_VIDEO_BYTES,
@@ -396,22 +380,27 @@ async def _render_concat(
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
-def _register_probe(server: models.AppServer) -> None:
+def _register_probe(server: state.AppServer) -> None:
     @server.tool()
-    async def probe_media(source: AnyMediaSource) -> models.MediaInfo:
+    async def probe_media(source: AnyMediaSource) -> MediaInfo:
         """Inspect duration, dimensions, and stream presence of media."""
-        state = server.state.media
+        app_state = server.state
         with tempfile.TemporaryDirectory() as tmpdir:
-            data, name = await _fetch_any_media(state, source)
+            data, name = await media.fetch_any_media(
+                app_state.media,
+                app_state.http_client,
+                source,
+                max_bytes=_MAX_VIDEO_BYTES,
+            )
             suffix = pathlib.PurePosixPath(name).suffix or ".bin"
             path = pathlib.Path(tmpdir) / f"probe{suffix}"
             await asyncio.to_thread(path.write_bytes, data)
             return await _probe_path(path)
 
 
-def _register_clips(server: models.AppServer) -> None:
+def _register_clips(server: state.AppServer) -> None:
     @server.tool()
-    async def start_image_to_video(  # ruff: ignore[too-many-arguments] - MCP tool flat parameters
+    async def start_image_to_video(  # ruff: ignore[too-many-arguments, unused-async]
         image: ImageSource | None = None,
         *,
         duration: ClipDuration = 3.0,
@@ -420,12 +409,10 @@ def _register_clips(server: models.AppServer) -> None:
         fps: VideoFps = 24,
         fit: FitMode = "contain",
         background_color: HexColor = "#000000",
-    ) -> models.JobStatus:
+    ) -> media.JobStatus:
         """Start an async job turning an image (or blank color) into MP4."""
-        state = server.state.media
-        await asyncio.sleep(0)
-        job_id = uuid.uuid4().hex
-        job = jobs.create_job(state.jobs, job_id, kind="videos")
+        app_state = server.state
+        job_id, output_path = media.new_artifact(app_state.media, "videos")
         options = _ImageClipOptions(
             image=image,
             duration=duration,
@@ -435,58 +422,42 @@ def _register_clips(server: models.AppServer) -> None:
             fit=fit,
             background_color=background_color,
         )
-        jobs.spawn_job(
-            state,
-            jobs.run_job(
-                job,
-                _render_image_clip(state, job_id, options),
-                handled_errors=(
-                    OSError,
-                    httpx.HTTPError,
-                    RuntimeError,
-                    TimeoutError,
-                    ValueError,
-                ),
-            ),
+        work = _render_image_clip(app_state, output_path, options)
+        return media.submit_job(
+            app_state.media,
+            job_id,
+            "videos",
+            work,
+            handled_errors=_MEDIA_JOB_ERRORS,
         )
-        return models.JobStatus(job_id=job_id, status=job.status)
 
     @server.tool()
-    async def start_concat_videos(
+    async def start_concat_videos(  # ruff: ignore[unused-async]
         videos: VideoList,
         *,
         transition: TransitionKind = "none",
         transition_seconds: TransitionSeconds = 0.5,
-    ) -> models.JobStatus:
+    ) -> media.JobStatus:
         """Start an async job concatenating video clips in sequence."""
-        state = server.state.media
-        await asyncio.sleep(0)
-        job_id = uuid.uuid4().hex
-        job = jobs.create_job(state.jobs, job_id, kind="videos")
+        app_state = server.state
+        job_id, output_path = media.new_artifact(app_state.media, "videos")
         options = _ConcatOptions(
             videos=videos,
             transition=transition,
             transition_seconds=transition_seconds,
         )
-        jobs.spawn_job(
-            state,
-            jobs.run_job(
-                job,
-                _render_concat(state, job_id, options),
-                handled_errors=(
-                    OSError,
-                    httpx.HTTPError,
-                    RuntimeError,
-                    TimeoutError,
-                    ValueError,
-                ),
-            ),
+        work = _render_concat(app_state, output_path, options)
+        return media.submit_job(
+            app_state.media,
+            job_id,
+            "videos",
+            work,
+            handled_errors=_MEDIA_JOB_ERRORS,
         )
-        return models.JobStatus(job_id=job_id, status=job.status)
 
 
 async def _concat_audio_files(
-    state: models.MediaState,
+    app_state: state.AppState,
     audio_list: list[str],
     gap_seconds: float,
     output_path: pathlib.Path,
@@ -497,8 +468,9 @@ async def _concat_audio_files(
         filters: list[str] = []
         inputs: list[str] = []
         for index, source in enumerate(audio_list):
-            data, name, _ = await net.fetch_media(
-                state,
+            data, name, _ = await media.fetch_media(
+                app_state.media,
+                app_state.http_client,
                 source,
                 expected_kind="audio",
                 max_bytes=_MAX_AUDIO_BYTES,
@@ -539,30 +511,29 @@ async def _concat_audio_files(
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
-def _register_audio_merge(server: models.AppServer) -> None:
+def _register_audio_merge(server: state.AppServer) -> None:
     @server.tool()
     async def merge_video_audio(
         video: VideoSource,
         audio: AudioSource,
-        ctx: mcpserver.Context[models.AppState] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, models.VideoResult]:
+        ctx: mcpserver.Context[state.AppState] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, VideoResult]:
         """Mux an audio track onto a video without re-encoding video."""
-        state = server.state.media
-        video_id = uuid.uuid4().hex
-        output_path = net.artifact_path(state.video_dir, video_id, "mp4")
-        if output_path is None:
-            raise ValueError(f"Invalid video ID: {video_id}")
+        app_state = server.state
+        video_id, output_path = media.new_artifact(app_state.media, "videos")
 
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = pathlib.Path(tmpdir)
-            vid_bytes, _, _ = await net.fetch_media(
-                state,
+            vid_bytes, _, _ = await media.fetch_media(
+                app_state.media,
+                app_state.http_client,
                 video,
                 expected_kind="videos",
                 max_bytes=_MAX_VIDEO_BYTES,
             )
-            aud_bytes, aud_name, _ = await net.fetch_media(
-                state,
+            aud_bytes, aud_name, _ = await media.fetch_media(
+                app_state.media,
+                app_state.http_client,
                 audio,
                 expected_kind="audio",
                 max_bytes=_MAX_AUDIO_BYTES,
@@ -601,16 +572,18 @@ def _register_audio_merge(server: models.AppServer) -> None:
                 str(output_path),
             )
 
-        base_url = net.resolve_base_url(
-            net.request_headers(ctx),
-            state.allowed_hosts,
-            state.public_url,
+        video_url = media.media_url_for(
+            app_state.media,
+            ctx,
+            "videos",
+            video_id,
         )
-        video_url = f"{base_url}/media/videos/{video_id}.mp4"
-        return models.with_resource_link(
-            models.VideoResult(video_id=video_id, video_url=video_url),
-            video_url,
-            "video/mp4",
+        return media.artifact_result(
+            app_state.media,
+            ctx,
+            "videos",
+            video_id,
+            VideoResult(video_id=video_id, video_url=video_url),
         )
 
     @server.tool()
@@ -618,29 +591,33 @@ def _register_audio_merge(server: models.AppServer) -> None:
         audio_list: AudioList,
         *,
         gap_seconds: GapSeconds = 0.0,
-        ctx: mcpserver.Context[models.AppState] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, models.SpeechResult]:
+        ctx: mcpserver.Context[state.AppState] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, audio.SpeechResult]:
         """Concatenate audio files into one WAV with optional silence gaps."""
-        state = server.state.media
-        audio_id = uuid.uuid4().hex
-        output_path = net.artifact_path(state.audio_dir, audio_id, "wav")
-        if output_path is None:
-            raise ValueError(f"Invalid audio ID: {audio_id}")
-        await _concat_audio_files(state, audio_list, gap_seconds, output_path)
-        base_url = net.resolve_base_url(
-            net.request_headers(ctx),
-            state.allowed_hosts,
-            state.public_url,
+        app_state = server.state
+        audio_id, output_path = media.new_artifact(app_state.media, "audio")
+        await _concat_audio_files(
+            app_state,
+            audio_list,
+            gap_seconds,
+            output_path,
         )
-        audio_url = f"{base_url}/media/audio/{audio_id}.wav"
-        return models.with_resource_link(
-            models.SpeechResult(audio_id=audio_id, audio_url=audio_url),
-            audio_url,
-            "audio/wav",
+        audio_url = media.media_url_for(
+            app_state.media,
+            ctx,
+            "audio",
+            audio_id,
+        )
+        return media.artifact_result(
+            app_state.media,
+            ctx,
+            "audio",
+            audio_id,
+            audio.SpeechResult(audio_id=audio_id, audio_url=audio_url),
         )
 
 
-def register(server: models.AppServer) -> None:
+def register(server: state.AppServer) -> None:
     """Register atomic video tools on ``server``."""
     _register_probe(server)
     _register_clips(server)

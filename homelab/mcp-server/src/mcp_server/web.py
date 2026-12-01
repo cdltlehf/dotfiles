@@ -11,69 +11,27 @@ import bs4
 import markdownify
 import pydantic
 
-from mcp_server import models
-from mcp_server.media import net
+from mcp_server import net
+from mcp_server import state
 
 _MAX_WEB_BYTES: Final[int] = 2 * 1024 * 1024
 
-TimeZone = Annotated[
-    str,
-    pydantic.Field(
-        description="IANA time zone name (e.g., 'UTC', 'Asia/Seoul').",
-    ),
-]
-WebUrl = Annotated[
-    str,
-    pydantic.Field(description="HTTP or HTTPS URL of a public web page."),
-]
-FetchMaxLength = Annotated[
-    int,
-    pydantic.Field(
-        ge=1,
-        le=32000,
-        description="Maximum number of characters to return.",
-    ),
-]
-FetchStartIndex = Annotated[
-    int,
-    pydantic.Field(
-        ge=0,
-        description="Character offset to start reading from.",
-    ),
-]
-SearchQuery = Annotated[
-    str,
-    pydantic.Field(description="Search query string."),
-]
-SearchMaxResults = Annotated[
-    int,
-    pydantic.Field(
-        ge=1,
-        le=20,
-        description="Maximum number of search results to return.",
-    ),
-]
-SearchLanguage = Annotated[
-    str,
-    pydantic.Field(
-        description="Language code for search results (e.g., 'all', 'en', 'ko').",
-    ),
-]
-SearchTimeRange = Annotated[
-    Literal["day", "week", "month", "year"],
-    pydantic.Field(
-        description="Optional recency filter ('day', 'week', 'month', 'year').",
-    ),
-]
-SearchCategories = Annotated[
-    str,
-    pydantic.Field(
-        description=(
-            "Optional comma-separated SearXNG categories "
-            "(e.g., 'general', 'news', 'it', 'science')."
-        ),
-    ),
-]
+
+class CurrentTimeResult(pydantic.BaseModel):
+    """Represents the current local date, time, and weekday."""
+
+    timezone: str
+    iso_datetime: str
+    weekday: str
+
+
+class SearchResultItem(pydantic.BaseModel):
+    """Represents a single web search result."""
+
+    title: str
+    url: str
+    snippet: str
+    engine: str | None = None
 
 
 def _html_to_markdown(html: str) -> str:
@@ -84,13 +42,16 @@ def _html_to_markdown(html: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", rendered).strip()
 
 
-def register(server: models.AppServer) -> None:
+def register(server: state.AppServer) -> None:
     """Register time and web fetch tools on server."""
 
     @server.tool()
     async def get_current_time(
-        timezone: TimeZone = "UTC",
-    ) -> models.CurrentTimeResult:
+        timezone: Annotated[
+            str,
+            pydantic.Field(description="IANA time zone (e.g. 'Asia/Seoul')."),
+        ] = "UTC",
+    ) -> CurrentTimeResult:
         """Return the current date, time, and weekday for an IANA time zone."""
         await asyncio.sleep(0)
         try:
@@ -98,7 +59,7 @@ def register(server: models.AppServer) -> None:
         except zoneinfo.ZoneInfoNotFoundError as error:
             raise ValueError(f"Unknown time zone: {timezone}") from error
         now = dt.datetime.now(tz=tz)
-        return models.CurrentTimeResult(
+        return CurrentTimeResult(
             timezone=timezone,
             iso_datetime=now.isoformat(),
             weekday=now.strftime("%A"),
@@ -106,22 +67,31 @@ def register(server: models.AppServer) -> None:
 
     @server.tool()
     async def fetch_web(
-        url: WebUrl,
-        max_length: FetchMaxLength = 8000,
-        start_index: FetchStartIndex = 0,
+        url: Annotated[
+            str,
+            pydantic.Field(description="Public HTTP or HTTPS URL."),
+        ],
+        max_length: Annotated[
+            int,
+            pydantic.Field(ge=1, le=32000, description="Max chars to return."),
+        ] = 8000,
+        start_index: Annotated[
+            int,
+            pydantic.Field(ge=0, description="Character offset to read from."),
+        ] = 0,
     ) -> str:
         """Fetch a public HTTP or HTTPS web page as Markdown or plain text."""
         raw_bytes, _, content_type, encoding = await net.fetch_limited(
-            server.state.web.http_client,
+            server.state.http_client,
             url,
             max_bytes=_MAX_WEB_BYTES,
         )
         raw_text = raw_bytes.decode(encoding, errors="replace")
-        if "html" in content_type or not content_type:
-            content = _html_to_markdown(raw_text)
-        else:
-            content = raw_text
-
+        content = (
+            _html_to_markdown(raw_text)
+            if "html" in content_type or not content_type
+            else raw_text
+        )
         total = len(content)
         if start_index >= total:
             return ""
@@ -136,12 +106,27 @@ def register(server: models.AppServer) -> None:
 
     @server.tool()
     async def search_web(
-        query: SearchQuery,
-        max_results: SearchMaxResults = 5,
-        language: SearchLanguage = "all",
-        time_range: SearchTimeRange | None = None,
-        categories: SearchCategories | None = None,
-    ) -> list[models.SearchResultItem]:
+        query: Annotated[
+            str,
+            pydantic.Field(description="Search query string."),
+        ],
+        max_results: Annotated[
+            int,
+            pydantic.Field(ge=1, le=20, description="Max results to return."),
+        ] = 5,
+        language: Annotated[
+            str,
+            pydantic.Field(description="Language code (e.g. 'all', 'ko')."),
+        ] = "all",
+        time_range: Annotated[
+            Literal["day", "week", "month", "year"] | None,
+            pydantic.Field(description="Optional recency filter."),
+        ] = None,
+        categories: Annotated[
+            str | None,
+            pydantic.Field(description="Optional SearXNG categories."),
+        ] = None,
+    ) -> list[SearchResultItem]:
         """Search the web via SearXNG for titles, URLs, and snippets."""
         params: dict[str, str] = {
             "q": query,
@@ -152,15 +137,14 @@ def register(server: models.AppServer) -> None:
             params["time_range"] = time_range
         if categories is not None:
             params["categories"] = categories
-        response = await server.state.web.http_client.get(
+        response = await server.state.http_client.get(
             f"{server.state.web.searxng_base_url}/search",
             params=params,
         )
         response.raise_for_status()
-        payload = response.json()
-        raw_results = payload.get("results", [])
+        raw_results = response.json().get("results", [])
         return [
-            models.SearchResultItem(
+            SearchResultItem(
                 title=str(item.get("title", "")),
                 url=str(item.get("url", "")),
                 snippet=str(item.get("content", "")),

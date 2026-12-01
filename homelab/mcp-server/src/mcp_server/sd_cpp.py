@@ -9,7 +9,35 @@ import httpx
 import openai
 import pydantic
 
-from mcp_server import models
+
+class HiresOptions(pydantic.BaseModel):
+    """Options for two-pass hires fix image generation."""
+
+    scale: float | None = pydantic.Field(
+        default=None,
+        gt=1.0,
+        le=4.0,
+        description=(
+            "Upscale multiplier (1.0 < scale <= 4.0); generates at "
+            "size / scale and upscales back to target dimensions."
+        ),
+    )
+    hr_steps: int | None = pydantic.Field(
+        default=None,
+        gt=0,
+        le=50,
+        description="Sampling steps for the second-pass hires fix.",
+    )
+    denoising_strength: float | None = pydantic.Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Denoising strength for the second-pass hires fix.",
+    )
+    upscaler: str | None = pydantic.Field(
+        default=None,
+        description="Upscaler name or filename for the second-pass hires fix.",
+    )
 
 
 @dataclasses.dataclass(frozen=True)
@@ -20,7 +48,7 @@ class HiresRequest:
     negative_prompt: str
     width: int
     height: int
-    hires: models.HiresOptions
+    hires: HiresOptions
     seed: int | None = None
 
 

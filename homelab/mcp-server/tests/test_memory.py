@@ -8,7 +8,7 @@ import sqlite3
 import types
 
 from mcp_server import memory
-from mcp_server import models
+from mcp_server import state as server_state
 
 
 class _FakeEmbeddings:
@@ -41,15 +41,15 @@ def _make_server(
     *,
     enable_memory: bool = True,
     embeddings: dict[str, list[float]] | None = None,
-) -> models.AppServer:
+) -> server_state.AppServer:
     fake_openai = types.SimpleNamespace(
         embeddings=_FakeEmbeddings(embeddings or {}),
     )
-    server = models.AppServer("test-memory")
+    server = server_state.AppServer("test-memory")
     server.state = types.SimpleNamespace(
-        memory=models.MemoryState(
+        openai_client=fake_openai,
+        memory=server_state.MemoryStore(
             database_path=tmp_path / "memory.db",
-            openai_client=fake_openai,
             embedding_model="embeddinggemma-2-UD-Q4_K_XL",
         ),
     )
@@ -58,7 +58,7 @@ def _make_server(
 
 
 async def _call_tool(
-    server: models.AppServer,
+    server: server_state.AppServer,
     name: str,
     arguments: dict[str, object],
 ) -> dict[str, object]:

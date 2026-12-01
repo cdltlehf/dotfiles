@@ -11,30 +11,39 @@ import pathlib
 import urllib.parse
 
 import httpx
-from mcp.server import mcpserver
 import openai
 
 from mcp_server import audio
 from mcp_server import image
 from mcp_server import media
 from mcp_server import memory
-from mcp_server import models
+from mcp_server import state
+from mcp_server import video
 from mcp_server import web
 
 
 def _env_enabled(name: str, *, default: bool = False) -> bool:
     raw = os.environ.get(name)
-    if raw is None:
-        return default
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return default if raw is None else raw == "1"
+
+
+def _allowed_hosts(public_url: str) -> frozenset[str]:
+    hosts = {"localhost", "127.0.0.1"}
+    if public_url:
+        parsed_host = urllib.parse.urlsplit(public_url).hostname
+        if parsed_host:
+            hosts.add(parsed_host.lower())
+    for host in os.environ.get("ALLOWED_HOSTS", "").split(","):
+        if stripped := host.strip().lower():
+            hosts.add(stripped)
+    return frozenset(hosts)
 
 
 @contextlib.asynccontextmanager
 async def lifespan(
-    server: mcpserver.MCPServer[models.AppState],
-) -> AsyncGenerator[models.AppState]:
+    server: state.AppServer,
+) -> AsyncGenerator[state.AppState]:
     """Manage app-scoped HTTP/OpenAI clients and background tasks."""
-    del server
     openai_client = openai.AsyncClient(
         base_url=os.environ["OPENAI_BASE_URL"],
         api_key=os.environ["OPENAI_API_KEY"],
@@ -47,42 +56,30 @@ async def lifespan(
     )
     http_client = httpx.AsyncClient(timeout=1800.0)
     public_url = os.environ.get("PUBLIC_URL", "").strip().rstrip("/")
-    allowed_hosts = {"localhost", "127.0.0.1"}
-    if public_url:
-        parsed_host = urllib.parse.urlsplit(public_url).hostname
-        if parsed_host:
-            allowed_hosts.add(parsed_host.lower())
-    for host in os.environ.get("ALLOWED_HOSTS", "").split(","):
-        stripped = host.strip().lower()
-        if stripped:
-            allowed_hosts.add(stripped)
-    image_dir = pathlib.Path(os.environ.get("IMAGE_DIR", "/data/images"))
-    audio_dir = pathlib.Path(os.environ.get("AUDIO_DIR", "/data/audio"))
-    video_dir = pathlib.Path(os.environ.get("VIDEO_DIR", "/data/videos"))
-    memory_database_path = pathlib.Path(
-        os.environ.get("MEMORY_DATABASE_PATH", "/data/memory/memory.db"),
-    )
-    await asyncio.to_thread(image_dir.mkdir, parents=True, exist_ok=True)
-    await asyncio.to_thread(audio_dir.mkdir, parents=True, exist_ok=True)
-    await asyncio.to_thread(video_dir.mkdir, parents=True, exist_ok=True)
-    state = models.AppState(
-        web=models.WebState(
-            http_client=http_client,
+    dirs: dict[state.MediaKind, pathlib.Path] = {
+        "images": pathlib.Path(os.environ.get("IMAGE_DIR", "/data/images")),
+        "audio": pathlib.Path(os.environ.get("AUDIO_DIR", "/data/audio")),
+        "videos": pathlib.Path(os.environ.get("VIDEO_DIR", "/data/videos")),
+    }
+    for directory in dirs.values():
+        await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
+
+    app_state = state.AppState(
+        http_client=http_client,
+        openai_client=openai_client,
+        web=state.WebConfig(
             searxng_base_url=os.environ
             .get("SEARXNG_BASE_URL", "http://searxng:8080")
             .strip()
             .rstrip("/"),
         ),
-        media=models.MediaState(
-            http_client=http_client,
-            allowed_hosts=frozenset(allowed_hosts),
+        media=state.MediaStore(
+            allowed_hosts=_allowed_hosts(public_url),
             public_url=public_url,
-            image_dir=image_dir,
-            audio_dir=audio_dir,
-            video_dir=video_dir,
+            dirs=dirs,
         ),
-        image=models.ImageState(
-            image_client=image_client,
+        image=state.ImageConfig(
+            client=image_client,
             default_positive_prompt=os.environ.get(
                 "IMAGE_DEFAULT_POSITIVE_PROMPT",
                 "",
@@ -92,56 +89,62 @@ async def lifespan(
                 "",
             ).strip(),
         ),
-        audio=models.AudioState(
-            openai_client=openai_client,
+        audio=state.AudioConfig(
             speech_model=os.environ.get("SPEECH_MODEL", "default").strip(),
             transcribe_model=(
                 os.environ.get("TRANSCRIBE_MODEL", "default").strip()
                 or "default"
             ),
         ),
-        memory=models.MemoryState(
-            database_path=memory_database_path,
-            openai_client=openai_client,
+        memory=state.MemoryStore(
+            database_path=pathlib.Path(
+                os.environ.get(
+                    "MEMORY_DATABASE_PATH",
+                    "/data/memory/memory.db",
+                ),
+            ),
             embedding_model=(
                 os.environ.get("EMBEDDING_MODEL", "default").strip()
                 or "default"
             ),
         ),
     )
-    mcp.state = state
+    server.state = app_state
     try:
-        yield state
+        yield app_state
     finally:
-        pending_tasks = tuple(state.media.running_tasks)
+        pending_tasks = tuple(app_state.media.running_tasks)
         for task in pending_tasks:
             task.cancel()
         if pending_tasks:
             await asyncio.gather(*pending_tasks, return_exceptions=True)
-        await state.media.http_client.aclose()
-        await state.image.image_client.close()
-        await state.audio.openai_client.close()
+        await http_client.aclose()
+        await image_client.close()
+        await openai_client.close()
 
 
-mcp = models.AppServer("local-ai-tools", lifespan=lifespan)
-media.net.register_media_route(mcp)
-web.register(mcp)
-image.register(
-    mcp,
-    enable_generate=_env_enabled("MCP_ENABLE_IMAGE", default=True),
-    enable_edit=_env_enabled("MCP_ENABLE_IMAGE", default=True),
-)
-audio.register(
-    mcp,
-    enable_transcribe=_env_enabled("MCP_ENABLE_AUDIO", default=True),
-    enable_speech=_env_enabled("MCP_ENABLE_SPEECH", default=True),
-)
-media.tools.register(mcp)
-memory.register(
-    mcp,
-    enable_memory=_env_enabled("MCP_ENABLE_MEMORY", default=True),
-)
-media.jobs.register(mcp)
+def create_mcp() -> state.AppServer:
+    """Create and configure the MCP server with all enabled tools."""
+    mcp = state.AppServer("local-ai-tools", lifespan=lifespan)
+    media.register_routes(mcp)
+    web.register(mcp)
+    image.register(
+        mcp,
+        enable_generate=_env_enabled("MCP_ENABLE_IMAGE", default=True),
+        enable_edit=_env_enabled("MCP_ENABLE_IMAGE", default=True),
+    )
+    audio.register(
+        mcp,
+        enable_transcribe=_env_enabled("MCP_ENABLE_AUDIO", default=True),
+        enable_speech=_env_enabled("MCP_ENABLE_SPEECH", default=True),
+    )
+    video.register(mcp)
+    memory.register(
+        mcp,
+        enable_memory=_env_enabled("MCP_ENABLE_MEMORY", default=True),
+    )
+    media.register(mcp)
+    return mcp
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -153,6 +156,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="mcp-server")
     parser.add_argument("--host", type=str, default="127.0.0.1")
     args = parser.parse_args(argv)
+    mcp = create_mcp()
     mcp.run(
         transport="streamable-http",
         host=args.host,
