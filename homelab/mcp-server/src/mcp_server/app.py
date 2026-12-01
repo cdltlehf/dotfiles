@@ -15,6 +15,7 @@ from mcp.server import mcpserver
 import openai
 
 from mcp_server import audio
+from mcp_server import clock
 from mcp_server import image
 from mcp_server import media
 from mcp_server import memory
@@ -123,6 +124,7 @@ def _build_tools(
         os.environ.get("WEB_SEARCH_BASE_URL") or "http://searxng:8080"
     ).rstrip("/")
     return [
+        *clock.build_tools(),
         *web.build_tools(http_client, search_base_url=search_base_url),
         *video.build_tools(media_store, http_client),
         *_build_optional_tools(

@@ -12,6 +12,7 @@ from mcp.server import mcpserver
 from PIL import Image as PilImage
 import pytest
 
+from mcp_server import clock
 from mcp_server import image
 from mcp_server import media
 from mcp_server import speech
@@ -72,9 +73,12 @@ def test_web_tools(monkeypatch: pytest.MonkeyPatch) -> None:
         )
 
     http_client = types.SimpleNamespace(get=fake_get)
-    for tool in web.build_tools(
-        http_client,
-        search_base_url="http://searxng.invalid",
+    for tool in (
+        *clock.build_tools(),
+        *web.build_tools(
+            http_client,
+            search_base_url="http://searxng.invalid",
+        ),
     ):
         server.add_tool(tool)
     monkeypatch.setattr(web.net, "fetch_limited", fake_fetch_limited)
