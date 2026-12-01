@@ -10,8 +10,6 @@ import uuid
 from mcp import types as mcp_types
 from mcp.server import mcpserver
 import pydantic
-from starlette import requests
-from starlette import responses
 
 from mcp_server import models
 from mcp_server import net
@@ -122,32 +120,11 @@ def _register_speech(server: models.AppServer) -> None:
             state.allowed_hosts,
             state.public_url,
         )
-        audio_url = f"{base_url}/audio/{audio_id}.wav"
+        audio_url = f"{base_url}/media/audio/{audio_id}.wav"
         return models.with_resource_link(
             models.SpeechResult(audio_id=audio_id, audio_url=audio_url),
             audio_url,
             "audio/wav",
-        )
-
-    @server.custom_route("/audio/{filename}", methods=["GET"])
-    async def serve_audio(request: requests.Request) -> responses.Response:
-        """Serve a generated speech clip as a WAV response."""
-        await asyncio.sleep(0)
-        filename = str(request.path_params.get("filename", ""))
-        if not filename.endswith(".wav"):
-            return responses.Response(
-                content="Audio not found.",
-                status_code=404,
-                media_type="text/plain",
-            )
-        audio_id = filename.removesuffix(".wav")
-        audio_path = net.artifact_path(server.state.audio_dir, audio_id, "wav")
-        if audio_path is not None and audio_path.is_file():
-            return responses.FileResponse(audio_path, media_type="audio/wav")
-        return responses.Response(
-            content="Audio not found.",
-            status_code=404,
-            media_type="text/plain",
         )
 
 

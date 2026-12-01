@@ -11,6 +11,10 @@ from typing import Final
 import urllib.parse
 
 import httpx
+from starlette import requests
+from starlette import responses
+
+from mcp_server import models
 
 _ARTIFACT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{32}$")
 
@@ -111,3 +115,42 @@ async def fetch_limited(
             encoding = response.encoding or "utf-8"
             return b"".join(chunks), current_url, content_type, encoding
     raise ValueError(f"Too many redirects fetching: {url}")
+
+
+def register_media_route(server: models.AppServer) -> None:
+    """Register the shared HTTP route that serves generated media files."""
+
+    @server.custom_route("/media/{kind}/{filename}", methods=["GET"])
+    async def serve_media(request: requests.Request) -> responses.Response:
+        """Serve a generated image or audio file by kind and hex ID."""
+        await asyncio.sleep(0)
+        kind = str(request.path_params.get("kind", ""))
+        filename = str(request.path_params.get("filename", ""))
+        media_types = {
+            "images": (server.state.image_dir, "png", "image/png"),
+            "audio": (server.state.audio_dir, "wav", "audio/wav"),
+        }
+        spec = media_types.get(kind)
+        if spec is None:
+            return responses.Response(
+                content="Media not found.",
+                status_code=404,
+                media_type="text/plain",
+            )
+        directory, extension, mime_type = spec
+        suffix = f".{extension}"
+        if not filename.endswith(suffix):
+            return responses.Response(
+                content="Media not found.",
+                status_code=404,
+                media_type="text/plain",
+            )
+        artifact_id = filename.removesuffix(suffix)
+        path = artifact_path(directory, artifact_id, extension)
+        if path is not None and path.is_file():
+            return responses.FileResponse(path, media_type=mime_type)
+        return responses.Response(
+            content="Media not found.",
+            status_code=404,
+            media_type="text/plain",
+        )

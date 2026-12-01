@@ -17,6 +17,7 @@ import openai
 from mcp_server import audio
 from mcp_server import image
 from mcp_server import models
+from mcp_server import net
 from mcp_server import web
 
 
@@ -98,6 +99,7 @@ async def lifespan(
 
 
 mcp = models.AppServer("local-ai-tools", lifespan=lifespan)
+net.register_media_route(mcp)
 web.register(mcp)
 image.register(
     mcp,

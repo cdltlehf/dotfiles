@@ -15,8 +15,6 @@ from mcp.server import mcpserver
 import openai
 from PIL import Image as PilImage
 import pydantic
-from starlette import requests
-from starlette import responses
 
 from mcp_server import models
 from mcp_server import net
@@ -414,7 +412,7 @@ def _register_retrieval(server: models.AppServer) -> None:
                     models.JobStatus(
                         job_id=job_id,
                         status=models.JobState.COMPLETED,
-                        image_url=f"{base_url}/images/{job_id}.png",
+                        image_url=f"{base_url}/media/images/{job_id}.png",
                     ),
                 )
             return _job_result(
@@ -427,7 +425,7 @@ def _register_retrieval(server: models.AppServer) -> None:
 
         await _settle(job, wait_seconds)
         image_url = (
-            f"{base_url}/images/{job_id}.png"
+            f"{base_url}/media/images/{job_id}.png"
             if job.status == models.JobState.COMPLETED
             else None
         )
@@ -468,36 +466,13 @@ def _register_retrieval(server: models.AppServer) -> None:
         return await asyncio.to_thread(_encode_inline_image, image_path)
 
 
-def _register_routes(server: models.AppServer) -> None:
-    @server.custom_route("/images/{filename}", methods=["GET"])
-    async def serve_image(request: requests.Request) -> responses.Response:
-        """Serve a completed job image as a PNG response."""
-        await asyncio.sleep(0)
-        filename = str(request.path_params.get("filename", ""))
-        if not filename.endswith(".png"):
-            return responses.Response(
-                content="Image not found.",
-                status_code=404,
-                media_type="text/plain",
-            )
-        job_id = filename.removesuffix(".png")
-        image_path = net.artifact_path(server.state.image_dir, job_id, "png")
-        if image_path is not None and image_path.is_file():
-            return responses.FileResponse(image_path, media_type="image/png")
-        return responses.Response(
-            content="Image not found.",
-            status_code=404,
-            media_type="text/plain",
-        )
-
-
 def register(
     server: models.AppServer,
     *,
     enable_generate: bool = True,
     enable_edit: bool = True,
 ) -> None:
-    """Register enabled image tools and HTTP routes on server."""
+    """Register enabled image tools on server."""
     if not (enable_generate or enable_edit):
         return
     if enable_generate:
@@ -505,4 +480,3 @@ def register(
     if enable_edit:
         _register_edit(server)
     _register_retrieval(server)
-    _register_routes(server)

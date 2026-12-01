@@ -103,12 +103,7 @@
 		reverse_proxy mcp-server:8000
 	}
 
-	handle /images/* {
-		import allow-mcp-cors
-		reverse_proxy mcp-server:8000
-	}
-
-	handle /audio/* {
+	handle /media/* {
 		import allow-mcp-cors
 		reverse_proxy mcp-server:8000
 	}
