@@ -50,10 +50,10 @@ advertise it in `agents/*/agent.json` at the same time.
 The subagent review of the loop raised these. Each was left out to keep the
 first version simple. ADK's in-memory setup had the same limits.
 
-*   [ ] **Cap the history in memory.** `Agent._histories` and `_locks` gain an
-    entry per A2A context and never drop one. `InMemoryTaskStore` grows the same
-    way. Images stay in the history as base64 data. Evict idle or least recently
-    used contexts.
+*   [ ] **Cap `InMemoryTaskStore` in memory.** `Agent._histories` now evicts
+    least recently used contexts via `max_contexts` and `_locks` uses a
+    `WeakValueDictionary`, while `InMemoryTaskStore` still grows without
+    bound. Evict idle or oldest tasks there too.
 *   [ ] **Persist the history.** A restart forgets every conversation. a2a-sdk
     has a database task store, but the loop keeps its own history, so that alone
     isn't enough.
@@ -63,9 +63,9 @@ first version simple. ADK's in-memory setup had the same limits.
     need no tool. The per-turn connection matches the stateless `mcp-server`.
 *   [ ] **Reject duplicate tool names.** With two MCP toolsets that share a tool
     name, the later one wins silently. Only `kairos` has a toolset today.
-*   [ ] **Count the system prompt and tool schemas in the token budget.**
-    `HISTORY_TOKEN_LIMIT` covers the history only, so a request is larger than
-    the limit suggests. Lower the limit or subtract their estimate.
+*   [x] **Count the system prompt and tool schemas in the token budget.**
+    `HISTORY_TOKEN_LIMIT` now subtracts estimated `system` and `tools` tokens
+    before trimming, and caps oversized tool text outputs.
 *   [ ] **Consider a looser `NO_REPLY` match.** Only the exact token, ignoring
     surrounding whitespace, counts as silence. A small model may write
     `NO_REPLY.` or quote it, and that text then reaches the chat.

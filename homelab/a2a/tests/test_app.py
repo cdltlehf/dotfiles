@@ -34,11 +34,13 @@ class FakeLlm:
 
     replies: list[JsonObject] = dataclasses.field(default_factory=list)
     roles: list[list[str]] = dataclasses.field(default_factory=list)
+    requests: list[list[JsonObject]] = dataclasses.field(default_factory=list)
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         """Record the message roles of a request and return the next reply."""
         messages = json.loads(request.content)["messages"]
         self.roles.append([message["role"] for message in messages])
+        self.requests.append(messages)
         if not self.replies:
             return httpx2.Response(500, json={"error": {"message": "down"}})
         return httpx2.Response(
@@ -90,7 +92,12 @@ def _fake_mcp_server() -> mcpserver.MCPServer:
             ],
         )
 
-    del draw
+    @server.tool()
+    def verbose() -> str:
+        """Return a huge payload."""
+        return "z" * 5000
+
+    del draw, verbose
     return server
 
 
@@ -154,6 +161,7 @@ def client(
         ),
         model="fake",
         token_limit=1000,
+        max_contexts=2,
         connect=lambda _url: mcp.Client(mcp_server),
     )
     with testclient.TestClient(
@@ -332,3 +340,78 @@ def test_returns_bad_tool_arguments_to_model(
 
     assert _parts(task) == [proto_helpers.new_text_part("Sorry.")]
     assert llm.roles[1] == ["system", "user", "assistant", "tool"]
+
+
+def test_evicts_least_recently_used_context(
+    client: testclient.TestClient,
+    llm: FakeLlm,
+) -> None:
+    llm.replies += [
+        {"content": "A1"},
+        {"content": "B1"},
+        {"content": "A2"},
+        {"content": "C1"},
+        {"content": "A3"},
+        {"content": "B2"},
+    ]
+
+    _send(client, "plain", "hi", context_id="ctx-a")
+    _send(client, "plain", "hi", context_id="ctx-b")
+    _send(client, "plain", "again", context_id="ctx-a")
+    _send(client, "plain", "hi", context_id="ctx-c")
+
+    _send(client, "plain", "still here?", context_id="ctx-a")
+    _send(client, "plain", "still here?", context_id="ctx-b")
+
+    assert len(llm.roles[4]) > 2
+    assert llm.roles[5] == ["system", "user"]
+
+
+def test_counts_system_prompt_in_token_budget(
+    tmp_path: pathlib.Path,
+    llm: FakeLlm,
+) -> None:
+    agents_dir = tmp_path / "agents"
+    agents_dir.mkdir()
+    _write_agent(
+        agents_dir,
+        "wordy",
+        f"name: wordy\ninstruction: {'x' * 2400}\n",
+    )
+    settings = agent.Settings(
+        llm=openai.AsyncOpenAI(
+            api_key="test",
+            base_url="http://llm.invalid/v1",
+            max_retries=0,
+            http_client=openai.DefaultAsyncHttpxClient(
+                transport=httpx2.MockTransport(llm.handle),
+            ),
+        ),
+        model="fake",
+        token_limit=1000,
+    )
+    llm.replies += [{"content": "a" * 800}, {"content": "Short."}]
+
+    with testclient.TestClient(
+        app.create_app(agents_dir, settings, _PUBLIC_URL),
+    ) as wordy_client:
+        _send(wordy_client, "wordy", "First")
+        _send(wordy_client, "wordy", "Second")
+
+    assert llm.roles[1] == ["system", "user"]
+
+
+def test_truncates_oversized_tool_output(
+    client: testclient.TestClient,
+    llm: FakeLlm,
+) -> None:
+    llm.replies += [_tool_call("verbose"), {"content": "Done."}]
+
+    task = _send(client, "tooled", "Run verbose.")
+
+    assert _parts(task) == [proto_helpers.new_text_part("Done.")]
+    tool_message = llm.requests[1][-1]
+    assert tool_message["role"] == "tool"
+    content = str(tool_message["content"])
+    assert content.endswith("...[truncated]")
+    assert len(content) < 5000

@@ -9,6 +9,7 @@ import contextlib
 import dataclasses
 import json
 from typing import Final, Literal, override
+import weakref
 
 from a2a import types as a2a_types
 from a2a.helpers import proto_helpers
@@ -32,6 +33,7 @@ _MAX_STEPS: Final[int] = 16
 _CHARS_PER_TOKEN: Final[int] = 3
 _IMAGE_TOKENS: Final[int] = 1024
 _MESSAGE_TOKENS: Final[int] = 4
+_TRUNCATED_SUFFIX: Final[str] = "\n...[truncated]"
 
 type JsonValue = (
     str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
@@ -84,13 +86,15 @@ class Settings:
     Attributes:
         llm: The client of the OpenAI-compatible API.
         model: The model name to request.
-        token_limit: The estimated token budget for the conversation history.
+        token_limit: The estimated token budget for the request context.
+        max_contexts: Maximum number of idle conversation histories to retain.
         connect: Creates the MCP client for a server URL.
     """
 
     llm: openai.AsyncOpenAI
     model: str
     token_limit: int
+    max_contexts: int = 64
     connect: Callable[[str], mcp.Client] = mcp.Client
 
 
@@ -103,14 +107,34 @@ class Agent(agent_execution.AgentExecutor):
 
     def __init__(self, config: AgentConfig, settings: Settings) -> None:
         """Initialize the agent."""
+        if settings.max_contexts < 1:
+            raise ValueError("max_contexts must be positive")
         self._config = config
         self._settings = settings
-        self._histories: collections.defaultdict[str, list[Message]] = (
-            collections.defaultdict(list)
+        self._histories: collections.OrderedDict[str, list[Message]] = (
+            collections.OrderedDict()
         )
-        self._locks: collections.defaultdict[str, asyncio.Lock] = (
-            collections.defaultdict(asyncio.Lock)
+        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
+            weakref.WeakValueDictionary()
         )
+
+    def _lock_for(self, context_id: str) -> asyncio.Lock:
+        lock = self._locks.get(context_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[context_id] = lock
+        return lock
+
+    def _save_history(self, context_id: str, messages: list[Message]) -> None:
+        self._histories[context_id] = messages
+        self._histories.move_to_end(context_id)
+        while len(self._histories) > self._settings.max_contexts:
+            for oldest in self._histories:
+                if oldest not in self._locks:
+                    del self._histories[oldest]
+                    break
+            else:
+                break
 
     @override
     async def execute(
@@ -127,12 +151,15 @@ class Agent(agent_execution.AgentExecutor):
             await event_queue.enqueue_event(task)
         updater = tasks.TaskUpdater(event_queue, task.id, task.context_id)
 
-        async with self._locks[task.context_id]:
+        async with self._lock_for(task.context_id):
             await updater.start_work()
-            history = self._histories[task.context_id]
+            history = list(self._histories.get(task.context_id, ()))
             turn: list[Message] = [_user_message(context.message)]
-            reply, files = await self._run_turn(history, turn)
-            history[:] = _trim([*history, *turn], self._settings.token_limit)
+            reply, files, budget = await self._run_turn(history, turn)
+            self._save_history(
+                task.context_id,
+                _trim([*history, *turn], budget),
+            )
 
         parts = list(files)
         if reply.strip() not in {"", SILENT_REPLY}:
@@ -154,7 +181,7 @@ class Agent(agent_execution.AgentExecutor):
         self,
         history: list[Message],
         turn: list[Message],
-    ) -> tuple[str, list[a2a_types.Part]]:
+    ) -> tuple[str, list[a2a_types.Part], int]:
         """Call the LLM and tools until it replies, appending to ``turn``."""
         system: Message = {
             "role": "system",
@@ -176,12 +203,15 @@ class Agent(agent_execution.AgentExecutor):
                 for tool in (await client.list_tools()).tools:
                     routes[tool.name] = client
                     tools.append(_function_tool(tool))
+            overhead = _estimate_tokens(system) + _estimate_tools_tokens(tools)
+            budget = max(1, self._settings.token_limit - overhead)
+            max_tool_chars = max(1, budget * _CHARS_PER_TOKEN // 2)
             for _ in range(_MAX_STEPS):
                 completion = await self._settings.llm.chat.completions.create(
                     model=self._settings.model,
                     messages=[
                         system,
-                        *_trim([*history, *turn], self._settings.token_limit),
+                        *_trim([*history, *turn], budget),
                     ],
                     tools=tools or openai.omit,
                     extra_body=(
@@ -196,9 +226,13 @@ class Agent(agent_execution.AgentExecutor):
                 ]
                 turn.append(_assistant_message(message.content, calls))
                 if not calls:
-                    return message.content or "", files
+                    return message.content or "", files, budget
                 for call in calls:
-                    content, links = await _call_tool(routes, call)
+                    content, links = await _call_tool(
+                        routes,
+                        call,
+                        max_tool_chars,
+                    )
                     files += links
                     turn.append(
                         {
@@ -213,6 +247,7 @@ class Agent(agent_execution.AgentExecutor):
 async def _call_tool(
     routes: dict[str, mcp.Client],
     call: chat.ChatCompletionMessageFunctionToolCall,
+    max_tool_chars: int,
 ) -> tuple[str, list[a2a_types.Part]]:
     """Run a tool call and return its text for the LLM and its media."""
     client = routes.get(call.function.name)
@@ -225,7 +260,7 @@ async def _call_tool(
         result = await client.call_tool(call.function.name, arguments)
     except (json.JSONDecodeError, mcp.MCPError) as error:
         return f"Error: {error}", []
-    return _tool_text(result), _resource_links(result)
+    return _tool_text(result, max_tool_chars), _resource_links(result)
 
 
 def _user_message(message: a2a_types.Message) -> Message:
@@ -299,14 +334,18 @@ def _function_tool(tool: mcp_types.Tool) -> chat.ChatCompletionToolUnionParam:
     }
 
 
-def _tool_text(result: mcp_types.CallToolResult) -> str:
+def _tool_text(result: mcp_types.CallToolResult, max_chars: int) -> str:
     """Return the text content of a tool result for the LLM."""
     text = "\n".join(
         item.text
         for item in result.content
         if isinstance(item, mcp_types.TextContent)
     )
-    return f"Error: {text}" if result.is_error else text
+    if result.is_error:
+        text = f"Error: {text}"
+    if len(text) > max_chars:
+        return f"{text[:max_chars]}{_TRUNCATED_SUFFIX}"
+    return text
 
 
 def _resource_links(result: mcp_types.CallToolResult) -> list[a2a_types.Part]:
@@ -322,10 +361,20 @@ def _resource_links(result: mcp_types.CallToolResult) -> list[a2a_types.Part]:
     ]
 
 
+def _estimate_tools_tokens(
+    tools: list[chat.ChatCompletionToolUnionParam],
+) -> int:
+    """Estimate the tokens of the tool schemas."""
+    if not tools:
+        return 0
+    return len(json.dumps(tools)) // _CHARS_PER_TOKEN
+
+
 def _estimate_tokens(message: Message) -> int:
     """Estimate the tokens of a message from its length."""
     content = message.get("content")
-    chars = len(json.dumps(message.get("tool_calls", [])))
+    calls = message.get("tool_calls")
+    chars = len(json.dumps(calls)) if calls else 0
     images = 0
     if isinstance(content, str):
         chars += len(content)
