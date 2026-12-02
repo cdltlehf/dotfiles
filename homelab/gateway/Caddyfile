@@ -32,7 +32,7 @@
 }
 
 :8000 {
-	@mcp host mcp.*
+	@mcp header_regexp Host (?i)^mcp\.
 	handle @mcp {
 		handle /mcp {
 			import allow-mcp-cors
@@ -50,7 +50,7 @@
 		}
 	}
 
-	@a2a host a2a.*
+	@a2a header_regexp Host (?i)^a2a\.
 	handle @a2a {
 		handle /a2a* {
 			import protect
@@ -62,24 +62,24 @@
 		}
 	}
 
-	@llama host llama.*
+	@llama header_regexp Host (?i)^llama\.
 	handle @llama {
 		reverse_proxy llama-server:9931
 	}
 
-	@sd host sd.*
+	@sd header_regexp Host (?i)^sd\.
 	handle @sd {
 		reverse_proxy sd-server:1234 {
 			header_up Host localhost:1234
 		}
 	}
 
-	@whisper host whisper.*
+	@whisper header_regexp Host (?i)^whisper\.
 	handle @whisper {
 		reverse_proxy whisper-server:8080
 	}
 
-	@search host search.*
+	@search header_regexp Host (?i)^search\.
 	handle @search {
 		reverse_proxy searxng:8080
 	}
