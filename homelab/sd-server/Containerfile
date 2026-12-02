@@ -11,9 +11,18 @@ WORKDIR /src
 RUN cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON \
     && cmake --build build -j 2 --config Release --target sd-server
 
+FROM docker.io/library/node:alpine AS webui
+RUN apk add --no-cache git \
+    && npm install -g pnpm \
+    && git clone --depth 1 https://github.com/leejet/sdcpp-webui.git /webui \
+    && cd /webui \
+    && pnpm install \
+    && pnpm build
+
 FROM base
 RUN dnf -y install vulkan-loader && dnf clean all
 COPY --from=builder /src/build/bin/sd-server /usr/local/bin/sd-server
+COPY --from=webui /webui/dist/index.html /usr/local/share/sd-server/index.html
 ENV LD_LIBRARY_PATH=/usr/local/bin:${LD_LIBRARY_PATH:-}
 
 WORKDIR /models

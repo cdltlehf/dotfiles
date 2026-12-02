@@ -20,5 +20,6 @@ services:
       "--lora-model-dir", "/loras",
       "--vae-tiling",
       "--seed", "-1",
-      "--listen-ip", "0.0.0.0"
+      "--listen-ip", "0.0.0.0",
+      "--serve-html-path", "/usr/local/share/sd-server/index.html"
     ]
