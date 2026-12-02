@@ -19,7 +19,9 @@ _SPEECH_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
 _TEXT_FIELD = pydantic.Field(
     description="Text to synthesize into speech audio.",
 )
-_VOICE_FIELD = pydantic.Field(description="Optional voice identifier.")
+_VOICE_FIELD = pydantic.Field(
+    description="Optional voice identifier; omit to use the server default.",
+)
 
 
 async def _synthesize_and_save(

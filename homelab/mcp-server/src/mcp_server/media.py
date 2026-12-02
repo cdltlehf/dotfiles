@@ -212,7 +212,9 @@ _JOB_ID_FIELD = pydantic.Field(
 _WAIT_SECONDS_FIELD = pydantic.Field(
     ge=0.0,
     le=30.0,
-    description="Maximum seconds to wait for job completion.",
+    description=(
+        "Maximum seconds to wait for job completion (pass 15-30 when polling)."
+    ),
 )
 
 type JobId = Annotated[str, _JOB_ID_FIELD]
@@ -495,7 +497,7 @@ def build_tools(store: MediaStore) -> tuple[tool.Tool, ...]:
 
     async def get_media_url(
         job_id: JobId,
-        wait_seconds: WaitSeconds = 0.0,
+        wait_seconds: WaitSeconds = 10.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, JobStatus]:
         """Return an async media job's status and full-resolution URL."""

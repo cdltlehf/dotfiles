@@ -55,7 +55,10 @@ class LoraOption(pydantic.BaseModel):
 
     name: str = pydantic.Field(
         min_length=1,
-        description="LoRA model filename without extension.",
+        description=(
+            "LoRA model filename without extension "
+            "(only if known to exist on sd-server)."
+        ),
     )
     weight: float = pydantic.Field(
         default=1.0,
@@ -309,7 +312,7 @@ def _build_retrieval_tools(
 ) -> tuple[tool.Tool, ...]:
     async def get_image_result(
         job_id: media.JobId,
-        wait_seconds: media.WaitSeconds = 0.0,
+        wait_seconds: media.WaitSeconds = 10.0,
     ) -> mcpserver.Image | media.JobStatus:
         """Return a compressed preview image, or the job status."""
         if job := store.jobs.get(job_id):
