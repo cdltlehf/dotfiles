@@ -12,6 +12,7 @@ from mcp.server import mcpserver
 from PIL import Image as PilImage
 import pytest
 
+from mcp_server import audio
 from mcp_server import clock
 from mcp_server import image
 from mcp_server import media
@@ -212,3 +213,76 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
             await run()
 
     asyncio.run(run_with_jobs())
+
+
+def test_audio_async_transcription_and_translation(
+    tmp_path: pathlib.Path,
+) -> None:
+    server = mcpserver.MCPServer("test-whisper")
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    sample_id = "0123456789abcdef0123456789abcdef"
+    (audio_dir / f"{sample_id}.wav").write_bytes(b"RIFFfakewav")
+
+    def fake_transcribe(
+        **kwargs: object,
+    ) -> asyncio.Future[types.SimpleNamespace]:
+        assert kwargs["model"] == "whisper"
+        return _resolved(types.SimpleNamespace(text="hello world"))
+
+    def fake_translate(
+        **kwargs: object,
+    ) -> asyncio.Future[types.SimpleNamespace]:
+        assert kwargs["model"] == "whisper"
+        return _resolved(types.SimpleNamespace(text="translated text"))
+
+    gateway_client = types.SimpleNamespace(
+        audio=types.SimpleNamespace(
+            transcriptions=types.SimpleNamespace(create=fake_transcribe),
+            translations=types.SimpleNamespace(create=fake_translate),
+        ),
+    )
+    store = media.MediaStore(
+        allowed_hosts=frozenset({"localhost"}),
+        public_url="http://localhost:18001",
+        media_dir=tmp_path,
+    )
+    for tool in audio.build_tools(
+        gateway_client,
+        store,
+        types.SimpleNamespace(),
+        transcribe_model="whisper",
+    ):
+        server.add_tool(tool)
+
+    async def run() -> None:
+        async with store.jobs.running():
+            t_job = await server.call_tool(
+                "start_audio_transcription",
+                {"audio_url": sample_id},
+            )
+            t_res = await server.call_tool(
+                "get_transcription_result",
+                {
+                    "job_id": t_job.structured_content["job_id"],
+                    "wait_seconds": 5.0,
+                },
+            )
+            assert t_res.structured_content["status"] == "completed"
+            assert t_res.structured_content["text"] == "hello world"
+
+            tr_job = await server.call_tool(
+                "start_audio_translation",
+                {"audio_url": sample_id},
+            )
+            tr_res = await server.call_tool(
+                "get_transcription_result",
+                {
+                    "job_id": tr_job.structured_content["job_id"],
+                    "wait_seconds": 5.0,
+                },
+            )
+            assert tr_res.structured_content["status"] == "completed"
+            assert tr_res.structured_content["text"] == "translated text"
+
+    asyncio.run(run())

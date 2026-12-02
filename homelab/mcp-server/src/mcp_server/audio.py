@@ -2,10 +2,12 @@
 """Audio transcription, translation, and concatenation tools for mcp-server."""
 
 import asyncio
+import dataclasses
 import pathlib
 import shutil
 import tempfile
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
+import uuid
 
 import httpx
 from mcp import types as mcp_types
@@ -17,6 +19,13 @@ from mcp_server import media
 from mcp_server import tool
 
 type AudioResponseFormat = Literal["json", "text", "srt", "vtt"]
+
+_AUDIO_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
+    OSError,
+    httpx.HTTPError,
+    openai.OpenAIError,
+    ValueError,
+)
 
 _AUDIO_URL_FIELD = pydantic.Field(
     description="Source audio: an HTTP/HTTPS URL or a generated audio ID.",
@@ -120,6 +129,42 @@ async def _concat_audio_files(
     return audio_id
 
 
+@dataclasses.dataclass(frozen=True)
+class _WhisperRequest:
+    model: str
+    audio_url: str
+    response_format: AudioResponseFormat
+    language: str | None = None
+    translate: bool = False
+
+
+async def _run_whisper(
+    openai_client: openai.AsyncClient,
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
+    request: _WhisperRequest,
+) -> str:
+    file_tuple = await _fetch_audio_upload(
+        store,
+        http_client,
+        request.audio_url,
+    )
+    if request.translate:
+        result = await openai_client.audio.translations.create(
+            model=request.model,
+            file=file_tuple,
+            response_format=request.response_format,
+        )
+    else:
+        result = await openai_client.audio.transcriptions.create(
+            model=request.model,
+            file=file_tuple,
+            response_format=request.response_format,
+            language=request.language or openai.omit,
+        )
+    return result if isinstance(result, str) else result.text
+
+
 def build_tools(
     openai_client: openai.AsyncClient,
     store: media.MediaStore,
@@ -129,43 +174,78 @@ def build_tools(
 ) -> tuple[tool.Tool, ...]:
     """Build audio transcription, translation, and concat tools."""
 
-    async def transcribe_audio(
+    def start_audio_transcription(
         audio_url: Annotated[str, _AUDIO_URL_FIELD],
         response_format: Annotated[
             AudioResponseFormat,
             _TRANSCRIPTION_FORMAT_FIELD,
         ] = "json",
         language: Annotated[str | None, _LANGUAGE_FIELD] = None,
-    ) -> str:
-        """Transcribe an audio file from a URL into text or subtitles."""
-        file_tuple = await _fetch_audio_upload(store, http_client, audio_url)
-        transcription = await openai_client.audio.transcriptions.create(
-            model=transcribe_model,
-            file=file_tuple,
-            response_format=response_format,
-            language=language or openai.omit,
+    ) -> media.JobStatus:
+        """Start an async job transcribing an audio file into text."""
+        work = _run_whisper(
+            openai_client,
+            store,
+            http_client,
+            _WhisperRequest(
+                model=transcribe_model,
+                audio_url=audio_url,
+                response_format=response_format,
+                language=language,
+            ),
         )
-        return (
-            transcription
-            if isinstance(transcription, str)
-            else transcription.text
+        return store.jobs.submit(
+            uuid.uuid4().hex,
+            None,
+            work,
+            handled_errors=_AUDIO_JOB_ERRORS,
         )
 
-    async def translate_audio(
+    def start_audio_translation(
         audio_url: Annotated[str, _AUDIO_URL_FIELD],
         response_format: Annotated[
             AudioResponseFormat,
             _TRANSCRIPTION_FORMAT_FIELD,
         ] = "json",
-    ) -> str:
-        """Translate a spoken audio file from a URL into English text."""
-        file_tuple = await _fetch_audio_upload(store, http_client, audio_url)
-        translation = await openai_client.audio.translations.create(
-            model=transcribe_model,
-            file=file_tuple,
-            response_format=response_format,
+    ) -> media.JobStatus:
+        """Start an async job translating spoken audio into English text."""
+        work = _run_whisper(
+            openai_client,
+            store,
+            http_client,
+            _WhisperRequest(
+                model=transcribe_model,
+                audio_url=audio_url,
+                response_format=response_format,
+                translate=True,
+            ),
         )
-        return translation if isinstance(translation, str) else translation.text
+        return store.jobs.submit(
+            uuid.uuid4().hex,
+            None,
+            work,
+            handled_errors=_AUDIO_JOB_ERRORS,
+        )
+
+    async def get_transcription_result(
+        job_id: media.JobId,
+        wait_seconds: media.WaitSeconds = 10.0,
+    ) -> media.JobStatus:
+        """Return an async transcription job's status and text."""
+        job = store.jobs.get(job_id)
+        if job is None:
+            return media.JobStatus(
+                job_id=job_id,
+                status=media.JobState.FAILED,
+                error=f"Job {job_id} not found.",
+            )
+        await job.settle(wait_seconds)
+        return media.JobStatus(
+            job_id=job_id,
+            status=job.status,
+            text=job.text,
+            error=job.error,
+        )
 
     async def concat_audio(
         audio_list: Annotated[list[str], _AUDIO_LIST_FIELD],
@@ -182,4 +262,9 @@ def build_tools(
         )
         return media.build_artifact_result(store, ctx, "audio", audio_id)
 
-    return (transcribe_audio, translate_audio, concat_audio)
+    return (
+        start_audio_transcription,
+        start_audio_translation,
+        get_transcription_result,
+        concat_audio,
+    )

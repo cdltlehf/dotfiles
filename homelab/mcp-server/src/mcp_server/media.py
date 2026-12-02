@@ -51,21 +51,24 @@ class MediaJob:
     """Represents an asynchronous media generation or editing job."""
 
     job_id: str
-    kind: MediaKind = "images"
+    kind: MediaKind | None = "images"
     status: JobState = JobState.PENDING
     event: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
+    text: str | None = None
     error: str | None = None
 
     async def run(
         self,
-        work: Coroutine[object, object, None],
+        work: Coroutine[object, object, str | None],
         *,
         handled_errors: tuple[type[Exception], ...],
     ) -> None:
         """Execute ``work`` and transition through the job lifecycle."""
         self.status = JobState.PROCESSING
         try:
-            await work
+            result = await work
+            if isinstance(result, str):
+                self.text = result
             self.status = JobState.COMPLETED
         except handled_errors as error:
             self.status = JobState.FAILED
@@ -93,6 +96,7 @@ class JobStatus(pydantic.BaseModel):
     job_id: str
     status: JobState
     url: str | None = None
+    text: str | None = None
     error: str | None = None
 
 
@@ -126,8 +130,8 @@ class JobQueue:
     def submit(
         self,
         job_id: str,
-        kind: MediaKind,
-        work: Coroutine[object, object, None],
+        kind: MediaKind | None,
+        work: Coroutine[object, object, str | None],
         *,
         handled_errors: tuple[type[Exception], ...],
     ) -> JobStatus:
@@ -157,8 +161,8 @@ class JobQueue:
     def _enqueue(
         self,
         job_id: str,
-        kind: MediaKind,
-        work: Coroutine[object, object, None],
+        kind: MediaKind | None,
+        work: Coroutine[object, object, str | None],
         handled_errors: tuple[type[Exception], ...],
     ) -> JobStatus:
         if len(self._jobs) >= MAX_JOBS:
@@ -477,16 +481,19 @@ def _build_job_status(
     ctx: mcpserver.Context[object] | None,
     job: MediaJob,
 ) -> mcp_types.CallToolResult:
-    _, mime_type = MEDIA_TYPES[job.kind]
+    _, mime_type = (
+        MEDIA_TYPES[job.kind] if job.kind is not None else (None, "text/plain")
+    )
     uri = (
         build_media_url(store, ctx, job.kind, job.job_id)
-        if job.status == JobState.COMPLETED
+        if job.kind is not None and job.status == JobState.COMPLETED
         else None
     )
     status = JobStatus(
         job_id=job.job_id,
         status=job.status,
         url=uri,
+        text=job.text,
         error=job.error,
     )
     return wrap_resource_link(status, uri, mime_type)
