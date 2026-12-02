@@ -23,6 +23,7 @@ upgrade: ## Upgrade locked dependencies of every container
 COMPOSE ?= $(shell command -v podman >/dev/null 2>&1 && echo "podman compose" || echo "docker compose")
 
 SELFHOST_MODELS_DIR := $(or $(SELFHOST_MODELS_DIR),$(XDG_DATA_HOME)/models)
+SELFHOST_MCP_DATA_DIR := $(or $(SELFHOST_MCP_DATA_DIR),$(XDG_DATA_HOME)/mcp-server)
 SELFHOST_A2A_STATE_DIR := $(or $(SELFHOST_A2A_STATE_DIR),$(XDG_STATE_HOME)/a2a)
 
 capabilities := responses embeddings speech transcriptions image-generations
@@ -55,8 +56,7 @@ image-generations_vars := SELFHOST_IMAGE_GENERATIONS_MODEL
 image-generations_dirs := $(SELFHOST_MODELS_DIR)/upscalers $(SELFHOST_MODELS_DIR)/loras
 
 compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)" $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
-mcp_data_dirs := $(addprefix $(XDG_DATA_HOME)/mcp-server/,images audio videos memory)
-required_dirs := $(mcp_data_dirs) $(SELFHOST_A2A_STATE_DIR) $(foreach p,$(profiles),$($(p)_dirs))
+required_dirs := $(SELFHOST_MCP_DATA_DIR) $(SELFHOST_A2A_STATE_DIR) $(foreach p,$(profiles),$($(p)_dirs))
 
 .PHONY: up
 up: ## Start services (COMPOSE_PROFILES=...)

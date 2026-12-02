@@ -19,7 +19,7 @@ export SELFHOST_API_KEY="your-secret-api-key"
 # mcp-server (homelab/mcp-server/compose.yaml)
 # export SELFHOST_MCP_PUBLIC_URL=""  # default: each request's host
 # export SELFHOST_MCP_ALLOWED_HOSTS=""
-# export SELFHOST_MCP_MEMORY_DIR=""  # default: $XDG_DATA_HOME/mcp-server/memory
+# export SELFHOST_MCP_DATA_DIR=""  # default: $XDG_DATA_HOME/mcp-server
 # export SELFHOST_MCP_IMAGE_POSITIVE_PROMPT=""
 # export SELFHOST_MCP_IMAGE_NEGATIVE_PROMPT=""
 

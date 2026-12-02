@@ -23,10 +23,7 @@ services:
       - MCP_IMAGE_DEFAULT_POSITIVE_PROMPT=${SELFHOST_MCP_IMAGE_POSITIVE_PROMPT:-}
       - MCP_IMAGE_DEFAULT_NEGATIVE_PROMPT=${SELFHOST_MCP_IMAGE_NEGATIVE_PROMPT:-}
     volumes:
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/images:/data/images:rw
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/audio:/data/audio:rw
-      - ${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/videos:/data/videos:rw
-      - ${SELFHOST_MCP_MEMORY_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/memory}:/data/memory:rw
+      - ${SELFHOST_MCP_DATA_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server}:/data:rw
     depends_on:
       llama-embedding-server:
         condition: service_started
