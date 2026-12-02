@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: MIT
-"""Runs an agent's conversation loop over an OpenAI-compatible API."""
+"""Runs an agent's conversation loop via Pydantic AI over A2A."""
 
 import asyncio
-import base64
 from collections.abc import Callable, Sequence
-import contextlib
 import dataclasses
 import json
+import mimetypes
 import pathlib
-from typing import Final, Literal, override
+from typing import Any, Final, Literal, override
+from urllib import parse as urlparse
 import uuid
 import weakref
 
@@ -17,12 +17,15 @@ from a2a.helpers import proto_helpers
 from a2a.server import agent_execution
 from a2a.server import events
 from a2a.server import tasks
-from google.protobuf import json_format
-import mcp
-import mcp_types
 import openai
-from openai.types import chat
 import pydantic
+import pydantic_ai
+from pydantic_ai import capabilities
+from pydantic_ai import mcp as pydantic_ai_mcp
+from pydantic_ai import messages
+from pydantic_ai import usage
+from pydantic_ai.models import openai as openai_models
+from pydantic_ai.providers import openai as openai_providers
 
 from a2a_server import history
 
@@ -36,12 +39,10 @@ _MAX_STEPS: Final[int] = 64
 _CHARS_PER_TOKEN: Final[int] = 3
 _IMAGE_TOKENS: Final[int] = 1024
 _MESSAGE_TOKENS: Final[int] = 4
-_TRUNCATED_SUFFIX: Final[str] = "\n...[truncated]"
 
 type JsonValue = (
     str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
 )
-type Message = chat.ChatCompletionMessageParam
 
 
 class _Config(pydantic.BaseModel):
@@ -70,10 +71,7 @@ class _GenerateContentConfig(_Config):
 
 
 class AgentConfig(_Config):
-    """The subset of the ADK agent config format that the server supports.
-
-    Unsupported keys fail validation instead of being ignored.
-    """
+    """The subset of the ADK agent config format that the server supports."""
 
     name: str
     description: str = ""
@@ -82,28 +80,20 @@ class AgentConfig(_Config):
     generate_content_config: _GenerateContentConfig = _GenerateContentConfig()
 
 
-def _connect_mcp(url: str) -> mcp.Client:
-    return mcp.Client(url, read_timeout_seconds=300.0)
+def _connect_mcp(url: str) -> pydantic_ai_mcp.MCPToolset[None]:
+    return pydantic_ai_mcp.MCPToolset(url, read_timeout=300.0)
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class Settings:
-    """Settings shared by every agent.
-
-    Attributes:
-        llm: The client of the OpenAI-compatible API.
-        model: The model name to request.
-        token_limit: The estimated token budget for the request context.
-        max_contexts: Maximum number of idle conversation histories to retain.
-        connect: Creates the MCP client for a server URL.
-    """
+    """Settings shared by every agent."""
 
     llm: openai.AsyncOpenAI
     model: str
     token_limit: int
     max_contexts: int = 64
     history_database_path: pathlib.Path | None = None
-    connect: Callable[[str], mcp.Client] = _connect_mcp
+    connect: Callable[[str], pydantic_ai_mcp.MCPToolset[None]] = _connect_mcp
 
 
 class _StreamSink:
@@ -115,15 +105,36 @@ class _StreamSink:
         self._updater = updater
         self._artifact_id = artifact_id
         self._streamed_text = False
+        self._pending = ""
+        self._buffering = True
 
-    async def on_text(self, chunk: str) -> None:
+    async def _emit_text(self, text: str) -> None:
+        if not text:
+            return
         await self._updater.add_artifact(
-            [proto_helpers.new_text_part(chunk)],
+            [proto_helpers.new_text_part(text)],
             artifact_id=self._artifact_id,
             append=self._streamed_text,
             last_chunk=False,
         )
         self._streamed_text = True
+
+    async def on_text(self, chunk: str) -> None:
+        if not self._buffering:
+            await self._emit_text(chunk)
+            return
+        self._pending += chunk
+        stripped = self._pending.lstrip()
+        if SILENT_REPLY.startswith(stripped):
+            return
+        if (
+            stripped.startswith(SILENT_REPLY)
+            and not stripped[len(SILENT_REPLY) :].strip()
+        ):
+            return
+        self._buffering = False
+        pending, self._pending = self._pending, ""
+        await self._emit_text(pending)
 
     async def on_thought(self, chunk: str) -> None:
         part = a2a_types.Part(text=chunk, metadata={"adk_thought": True})
@@ -143,6 +154,8 @@ class _StreamSink:
             await self._updater.add_artifact(parts, last_chunk=True)
 
     async def finish(self) -> None:
+        if self._buffering and self._pending.strip() != SILENT_REPLY:
+            await self._emit_text(self._pending)
         if self._streamed_text:
             await self._updater.add_artifact(
                 [],
@@ -152,20 +165,8 @@ class _StreamSink:
             )
 
 
-def _extract_reasoning(delta: chat.chat_completion_chunk.ChoiceDelta) -> str:
-    extra = delta.model_extra
-    if not isinstance(extra, dict):
-        return ""
-    reasoning = extra.get("reasoning_content")
-    return reasoning if isinstance(reasoning, str) else ""
-
-
 class Agent(agent_execution.AgentExecutor):
-    """Answers A2A messages with an LLM that can call MCP tools.
-
-    Each A2A context keeps its own history. A turn joins the history only
-    when it succeeds, so a failed turn leaves no unanswered user message.
-    """
+    """Answers A2A messages with a Pydantic AI agent and MCP tools."""
 
     def __init__(
         self,
@@ -198,13 +199,54 @@ class Agent(agent_execution.AgentExecutor):
             self._locks[context_id] = lock
         return lock
 
+    def _build_agent(self) -> pydantic_ai.Agent[None, str]:
+        model = openai_models.OpenAIChatModel(
+            self._settings.model,
+            provider=openai_providers.OpenAIProvider(
+                openai_client=self._settings.llm,
+            ),
+        )
+        extra_body = (
+            self._config.generate_content_config.http_options.extra_body
+        )
+        model_settings: openai_models.OpenAIChatModelSettings | None = (
+            {"extra_body": extra_body} if extra_body else None
+        )
+        toolsets = [
+            self._settings.connect(
+                toolset.args.streamable_http_connection_params.url,
+            )
+            for toolset in self._config.tools
+        ]
+        instructions = (
+            f"{self._config.instruction}\n\n{_SILENT_REPLY_INSTRUCTION}"
+        )
+        overhead = (len(instructions) // _CHARS_PER_TOKEN) + _MESSAGE_TOKENS
+        budget = max(1, self._settings.token_limit - overhead)
+
+        def trim(
+            msgs: list[messages.ModelMessage],
+        ) -> list[messages.ModelMessage]:
+            return _trim_history(msgs, budget)
+
+        return pydantic_ai.Agent(
+            model,
+            instructions=instructions,
+            model_settings=model_settings,
+            toolsets=toolsets,
+            capabilities=[
+                capabilities.ProcessHistory(trim),
+                _GuardTools(budget),
+            ],
+        )
+
     @override
     async def execute(
         self,
         context: agent_execution.RequestContext,
         event_queue: events.EventQueue,
     ) -> None:
-        """Run one turn and publish the reply as the task's artifact."""
+        """Run one turn and stream updates/artifacts to A2A."""
         if context.message is None:
             raise ValueError("the request has no message")
         task = context.current_task
@@ -233,6 +275,18 @@ class Agent(agent_execution.AgentExecutor):
         await sink.finish()
         await updater.complete()
 
+    @override
+    async def cancel(
+        self,
+        context: agent_execution.RequestContext,
+        event_queue: events.EventQueue,
+    ) -> None:
+        """Cancel the running task for this request, if any."""
+        del event_queue
+        task_id = context.task_id
+        if task_id and (running := self._running.get(task_id)):
+            running.cancel()
+
     async def _execute_locked(
         self,
         context_id: str,
@@ -247,361 +301,244 @@ class Agent(agent_execution.AgentExecutor):
                 self._config.name,
                 context_id,
             )
-            turn: list[Message] = [_user_message(message)]
-            budget = await self._run_turn(loaded, turn, sink)
+            history_msgs = (
+                messages.ModelMessagesTypeAdapter.validate_python(loaded)
+                if loaded
+                else []
+            )
+            p_agent = self._build_agent()
+            async with p_agent.iter(
+                _user_prompt(message),
+                message_history=history_msgs,
+                usage_limits=usage.UsageLimits(request_limit=_MAX_STEPS),
+            ) as run:
+                async for node in run:
+                    await _stream_node(p_agent, node, run.ctx, sink)
+                result = run.result
+            if result is None:
+                raise RuntimeError("agent run produced no result")
+            saved = messages.ModelMessagesTypeAdapter.dump_python(
+                result.all_messages(),
+                mode="json",
+            )
+            trimmed = _trim_raw(saved, self._settings.token_limit)
             await asyncio.to_thread(
                 self._history_store.save,
                 self._config.name,
                 context_id,
-                _trim([*loaded, *turn], budget),
+                trimmed,
             )
 
-    @override
-    async def cancel(
-        self,
-        context: agent_execution.RequestContext,
-        event_queue: events.EventQueue,
-    ) -> None:
-        """Cancel the running task for this request, if any."""
-        del event_queue
-        task_id = context.task_id
-        if task_id and (running := self._running.get(task_id)):
-            running.cancel()
 
-    async def _run_turn(
-        self,
-        history: list[Message],
-        turn: list[Message],
-        sink: _StreamSink,
-    ) -> int:
-        """Call the LLM and tools until it replies, appending to ``turn``."""
-        system: Message = {
-            "role": "system",
-            "content": f"{self._config.instruction}\n\n{_SILENT_REPLY_INSTRUCTION}",
-        }
-        async with contextlib.AsyncExitStack() as stack:
-            clients = [
-                await stack.enter_async_context(
-                    self._settings.connect(
-                        toolset.args.streamable_http_connection_params.url,
+async def _stream_node(
+    p_agent: pydantic_ai.Agent[None, str],
+    node: object,
+    ctx: object,
+    sink: _StreamSink,
+) -> None:
+    if pydantic_ai.Agent.is_model_request_node(node):
+        async with node.stream(ctx) as stream:
+            async for event in stream:
+                await _handle_model_event(event, sink)
+    elif pydantic_ai.Agent.is_call_tools_node(node):
+        async with node.stream(ctx) as stream:
+            async for event in stream:
+                await _handle_tool_event(event, sink)
+    del p_agent
+
+
+async def _handle_model_event(event: object, sink: _StreamSink) -> None:
+    if isinstance(event, messages.PartStartEvent):
+        if isinstance(event.part, messages.TextPart) and event.part.content:
+            await sink.on_text(event.part.content)
+        elif (
+            isinstance(event.part, messages.ThinkingPart) and event.part.content
+        ):
+            await sink.on_thought(event.part.content)
+    elif isinstance(event, messages.PartDeltaEvent):
+        if (
+            isinstance(event.delta, messages.TextPartDelta)
+            and event.delta.content_delta
+        ):
+            await sink.on_text(event.delta.content_delta)
+        elif (
+            isinstance(event.delta, messages.ThinkingPartDelta)
+            and event.delta.content_delta
+        ):
+            await sink.on_thought(event.delta.content_delta)
+
+
+async def _handle_tool_event(event: object, sink: _StreamSink) -> None:
+    if isinstance(event, messages.FunctionToolCallEvent):
+        await sink.on_tool_start(event.part.tool_name)
+    elif isinstance(event, messages.FunctionToolResultEvent) and isinstance(
+        event.part,
+        messages.ToolReturnPart,
+    ):
+        links = _extract_resource_links(event.part.content)
+        await sink.on_files(links)
+
+
+def _extract_resource_links(content: object) -> list[a2a_types.Part]:
+    items = (
+        content
+        if isinstance(content, Sequence)
+        and not isinstance(content, str | bytes)
+        else [content]
+    )
+    parts: list[a2a_types.Part] = []
+    for item in items:
+        if isinstance(item, pydantic_ai_mcp.ResourceLink):
+            parts.append(
+                a2a_types.Part(
+                    url=item.uri,
+                    media_type=item.mime_type or "",
+                    filename=item.name or "",
+                ),
+            )
+        elif isinstance(item, str) and item.startswith((
+            "http://",
+            "https://",
+            "/",
+        )):
+            parsed = urlparse.urlparse(item)
+            filename = pathlib.PurePosixPath(parsed.path).name
+            mime_type, _ = mimetypes.guess_type(filename)
+            if mime_type:
+                parts.append(
+                    a2a_types.Part(
+                        url=item,
+                        media_type=mime_type,
+                        filename=filename,
                     ),
                 )
-                for toolset in self._config.tools
-            ]
-            routes: dict[str, mcp.Client] = {}
-            tools: list[chat.ChatCompletionToolUnionParam] = []
-            for client in clients:
-                for tool in (await client.list_tools()).tools:
-                    if tool.name in routes:
-                        raise ValueError(f"duplicate tool name {tool.name!r}")
-                    routes[tool.name] = client
-                    tools.append(_function_tool(tool))
-            overhead = _estimate_tokens(system) + _estimate_tools_tokens(tools)
-            budget = max(1, self._settings.token_limit - overhead)
-            max_tool_chars = max(1, budget * _CHARS_PER_TOKEN // 2)
-            for _ in range(_MAX_STEPS):
-                reply, calls = await self._stream_step(
-                    messages=[
-                        system,
-                        *_trim([*history, *turn], budget),
-                    ],
-                    tools=tools,
-                    sink=sink,
-                )
-                turn.append(_assistant_message(reply or None, calls))
-                if not calls:
-                    return budget
-                for call in calls:
-                    await sink.on_tool_start(call.function.name)
-                    content, links = await _call_tool(
-                        routes,
-                        call,
-                        max_tool_chars,
-                    )
-                    await sink.on_files(links)
-                    turn.append(
-                        {
-                            "role": "tool",
-                            "tool_call_id": call.id,
-                            "content": content,
-                        },
-                    )
-        raise RuntimeError(f"no reply after {_MAX_STEPS} steps")
-
-    async def _stream_step(
-        self,
-        *,
-        messages: list[Message],
-        tools: list[chat.ChatCompletionToolUnionParam],
-        sink: _StreamSink,
-    ) -> tuple[str, list[chat.ChatCompletionMessageFunctionToolCall]]:
-        """Stream one chat completion step, buffering any NO_REPLY prefix."""
-        stream = await self._settings.llm.chat.completions.create(
-            model=self._settings.model,
-            messages=messages,
-            tools=tools or openai.omit,
-            extra_body=(
-                self._config.generate_content_config.http_options.extra_body
-            ),
-            stream=True,
-        )
-        content_parts: list[str] = []
-        raw_calls: dict[int, dict[str, str]] = {}
-        pending = ""
-        streamed = False
-        async with stream:
-            async for chunk in stream:
-                if not chunk.choices:
-                    continue
-                delta = chunk.choices[0].delta
-                _merge_tool_calls(raw_calls, delta.tool_calls)
-                if reasoning := _extract_reasoning(delta):
-                    await sink.on_thought(reasoning)
-                if not delta.content:
-                    continue
-                content_parts.append(delta.content)
-                if streamed:
-                    await sink.on_text(delta.content)
-                elif not raw_calls:
-                    pending += delta.content
-                    if not SILENT_REPLY.startswith(pending.strip()):
-                        await sink.on_text(pending)
-                        pending = ""
-                        streamed = True
-        full_text = "".join(content_parts)
-        calls = _build_tool_calls(raw_calls)
-        if (
-            not calls
-            and not streamed
-            and full_text.strip() not in {"", SILENT_REPLY}
-        ):
-            await sink.on_text(full_text)
-        return full_text, calls
+    return parts
 
 
-def _merge_tool_calls(
-    raw_calls: dict[int, dict[str, str]],
-    deltas: Sequence[chat.chat_completion_chunk.ChoiceDeltaToolCall] | None,
-) -> None:
-    """Accumulate streamed tool-call deltas by index."""
-    for tool_call in deltas or ():
-        entry = raw_calls.setdefault(
-            tool_call.index,
-            {"id": "", "name": "", "arguments": ""},
-        )
-        if tool_call.id:
-            entry["id"] = tool_call.id
-        if tool_call.function:
-            if tool_call.function.name:
-                entry["name"] += tool_call.function.name
-            if tool_call.function.arguments:
-                entry["arguments"] += tool_call.function.arguments
-
-
-def _build_tool_calls(
-    raw_calls: dict[int, dict[str, str]],
-) -> list[chat.ChatCompletionMessageFunctionToolCall]:
-    """Convert accumulated tool-call buffers into OpenAI tool calls."""
-    return [
-        chat.ChatCompletionMessageFunctionToolCall(
-            id=raw_calls[index]["id"],
-            type="function",
-            function={
-                "name": raw_calls[index]["name"],
-                "arguments": raw_calls[index]["arguments"],
-            },
-        )
-        for index in sorted(raw_calls)
-    ]
-
-
-async def _call_tool(
-    routes: dict[str, mcp.Client],
-    call: chat.ChatCompletionMessageFunctionToolCall,
-    max_tool_chars: int,
-) -> tuple[str, list[a2a_types.Part]]:
-    """Run a tool call and return its text for the LLM and its media."""
-    client = routes.get(call.function.name)
-    if client is None:
-        return f"Error: unknown tool {call.function.name}", []
-    try:
-        arguments = json.loads(call.function.arguments or "{}")
-        if not isinstance(arguments, dict):
-            return "Error: arguments must be a JSON object", []
-        result = await client.call_tool(call.function.name, arguments)
-    except (json.JSONDecodeError, mcp.MCPError, TimeoutError, OSError) as error:
-        return f"Error: {error}", []
-    return _tool_text(result, max_tool_chars), _resource_links(result)
-
-
-def _user_message(message: a2a_types.Message) -> Message:
-    """Convert an A2A message into an OpenAI user message."""
-    content: list[chat.ChatCompletionContentPartParam] = []
+def _user_prompt(message: a2a_types.Message) -> list[messages.UserContent]:
+    parts: list[messages.UserContent] = []
     for part in message.parts:
-        match part.WhichOneof("content"):
-            case "text":
-                content.append({"type": "text", "text": part.text})
-            case "data":
-                content.append(
-                    {
-                        "type": "text",
-                        "text": json_format.MessageToJson(part.data),
-                    },
-                )
-            case "url":
-                if part.media_type.startswith("image/"):
-                    content.append(
-                        {"type": "image_url", "image_url": {"url": part.url}},
-                    )
-                else:
-                    label = part.media_type or "attachment"
-                    content.append(
-                        {"type": "text", "text": f"[{label}: {part.url}]"},
-                    )
-            case "raw":
-                if part.media_type.startswith("image/"):
-                    data = base64.b64encode(part.raw).decode()
-                    content.append(
-                        {
-                            "type": "image_url",
-                            "image_url": {
-                                "url": f"data:{part.media_type};base64,{data}",
-                            },
-                        },
-                    )
-                else:
-                    label = part.media_type or "binary"
-                    content.append(
-                        {
-                            "type": "text",
-                            "text": f"[unsupported {label} attachment omitted]",
-                        },
-                    )
-            case kind:
-                raise ValueError(
-                    f"unsupported {kind} part of type {part.media_type!r}",
-                )
-    return {"role": "user", "content": content}
+        if part.HasField("text"):
+            parts.append(part.text)
+        elif part.HasField("url") and part.media_type.startswith("image/"):
+            parts.append(
+                messages.ImageUrl(url=part.url, media_type=part.media_type),
+            )
+        elif part.HasField("raw") and part.media_type.startswith("image/"):
+            parts.append(
+                messages.BinaryContent(
+                    data=part.raw,
+                    media_type=part.media_type,
+                ),
+            )
+        elif part.HasField("url"):
+            media_type = part.media_type or "file"
+            parts.append(f"[{media_type}: {part.url}]")
+        else:
+            media_type = part.media_type or "attachment"
+            parts.append(f"[unsupported {media_type} attachment omitted]")
+    return parts
 
 
-def _assistant_message(
-    content: str | None,
-    calls: list[chat.ChatCompletionMessageFunctionToolCall],
-) -> Message:
-    """Build the history entry for an assistant reply."""
-    message: chat.ChatCompletionAssistantMessageParam = {
-        "role": "assistant",
-        "content": content if calls else content or "",
-    }
-    if calls:
-        message["tool_calls"] = [
-            {
-                "id": call.id,
-                "type": "function",
-                "function": {
-                    "name": call.function.name,
-                    "arguments": call.function.arguments,
-                },
-            }
-            for call in calls
-        ]
-    return message
+class _GuardTools(capabilities.AbstractCapability[None]):
+    """Catches tool transport errors and caps oversized string outputs."""
+
+    def __init__(self, token_limit: int) -> None:
+        self._max_chars = max(1, token_limit * _CHARS_PER_TOKEN // 2)
+
+    @override
+    async def after_tool_execute(
+        self,
+        ctx: pydantic_ai.RunContext[None],
+        *,
+        call: messages.ToolCallPart,
+        tool_def: Any,
+        args: Any,
+        result: Any,
+    ) -> Any:
+        del ctx, call, tool_def, args
+        if isinstance(result, str) and len(result) > self._max_chars:
+            return result[: self._max_chars] + "\n...[truncated]"
+        return result
+
+    @override
+    async def on_tool_execute_error(
+        self,
+        ctx: pydantic_ai.RunContext[None],
+        *,
+        call: messages.ToolCallPart,
+        tool_def: Any,
+        args: Any,
+        error: Exception,
+    ) -> Any:
+        del ctx, call, tool_def, args
+        return f"Error: {error}"
 
 
-def _function_tool(tool: mcp_types.Tool) -> chat.ChatCompletionToolUnionParam:
-    """Describe an MCP tool as an OpenAI function tool."""
-    return {
-        "type": "function",
-        "function": {
-            "name": tool.name,
-            "description": tool.description or "",
-            "parameters": tool.input_schema,
-        },
-    }
+def _estimate_message_tokens(msg: messages.ModelMessage) -> int:
+    total_chars = 0
+    media_tokens = 0
+    for part in msg.parts:
+        if isinstance(part, messages.UserPromptPart):
+            if isinstance(part.content, str):
+                total_chars += len(part.content)
+            else:
+                for item in part.content:
+                    if isinstance(item, str):
+                        total_chars += len(item)
+                    elif isinstance(
+                        item,
+                        (messages.ImageUrl, messages.BinaryContent),
+                    ):
+                        media_tokens += _IMAGE_TOKENS
+        elif isinstance(part, (messages.TextPart, messages.ThinkingPart)):
+            total_chars += len(part.content)
+        elif isinstance(part, messages.ToolCallPart):
+            total_chars += len(part.tool_name) + len(
+                json.dumps(part.args, default=str),
+            )
+        elif isinstance(
+            part,
+            (messages.ToolReturnPart, messages.RetryPromptPart),
+        ):
+            total_chars += len(str(part.content))
+    return (total_chars // _CHARS_PER_TOKEN) + media_tokens + _MESSAGE_TOKENS
 
 
-def _tool_content_text(item: mcp_types.ContentBlock) -> str:
-    """Format one MCP tool result content block as text for the LLM."""
-    match item:
-        case mcp_types.TextContent(text=text):
-            return text
-        case mcp_types.ImageContent(mime_type=mime_type):
-            return f"[{mime_type} image returned]"
-        case mcp_types.AudioContent(mime_type=mime_type):
-            return f"[{mime_type} audio returned]"
-        case mcp_types.ResourceLink(uri=uri, mime_type=mime_type):
-            return f"[{mime_type or 'resource'}: {uri}]"
-        case mcp_types.EmbeddedResource(resource=resource):
-            return f"[resource: {resource.uri}]"
-        case _:
-            return f"[{item.type} content returned]"
-
-
-def _tool_text(result: mcp_types.CallToolResult, max_chars: int) -> str:
-    """Return the text content of a tool result for the LLM."""
-    text = "\n".join(
-        line for item in result.content if (line := _tool_content_text(item))
+def _is_user_turn_start(msg: messages.ModelMessage) -> bool:
+    return isinstance(msg, messages.ModelRequest) and any(
+        isinstance(part, messages.UserPromptPart) for part in msg.parts
     )
-    if result.is_error:
-        text = f"Error: {text}"
-    if len(text) > max_chars:
-        return f"{text[:max_chars]}{_TRUNCATED_SUFFIX}"
-    return text
 
 
-def _resource_links(result: mcp_types.CallToolResult) -> list[a2a_types.Part]:
-    """Return the resource links of a tool result as A2A file parts."""
-    return [
-        proto_helpers.new_url_part(
-            str(item.uri),
-            media_type=item.mime_type,
-            filename=item.name,
-        )
-        for item in result.content
-        if isinstance(item, mcp_types.ResourceLink)
-    ]
+def _trim_history(
+    msgs: list[messages.ModelMessage],
+    token_limit: int,
+) -> list[messages.ModelMessage]:
+    if token_limit <= 0 or not msgs:
+        return []
+    turns: list[list[messages.ModelMessage]] = []
+    for msg in msgs:
+        if _is_user_turn_start(msg) or not turns:
+            turns.append([msg])
+        else:
+            turns[-1].append(msg)
+    kept_turns: list[list[messages.ModelMessage]] = []
+    used = 0
+    for turn in reversed(turns):
+        cost = sum(_estimate_message_tokens(m) for m in turn)
+        if kept_turns and used + cost > token_limit:
+            break
+        kept_turns.append(turn)
+        used += cost
+    kept_turns.reverse()
+    return [msg for turn in kept_turns for msg in turn]
 
 
-def _estimate_tools_tokens(
-    tools: list[chat.ChatCompletionToolUnionParam],
-) -> int:
-    """Estimate the tokens of the tool schemas."""
-    if not tools:
-        return 0
-    return len(json.dumps(tools)) // _CHARS_PER_TOKEN
-
-
-def _estimate_tokens(message: Message) -> int:
-    """Estimate the tokens of a message from its length."""
-    content = message.get("content")
-    calls = message.get("tool_calls")
-    chars = len(json.dumps(calls)) if calls else 0
-    images = 0
-    if isinstance(content, str):
-        chars += len(content)
-    else:
-        for part in content or ():
-            if part["type"] == "text":
-                chars += len(part["text"])
-            elif part["type"] == "image_url":
-                images += 1
-    return chars // _CHARS_PER_TOKEN + images * _IMAGE_TOKENS + _MESSAGE_TOKENS
-
-
-def _trim(messages: list[Message], limit: int) -> list[Message]:
-    """Drop the oldest turns until the messages fit the token budget.
-
-    The cut always falls before a user message, and the latest turn is kept
-    whole even when it alone exceeds the budget.
-    """
-    remaining = sum(_estimate_tokens(message) for message in messages)
-    starts = [
-        i for i, message in enumerate(messages) if message["role"] == "user"
-    ]
-    for start, end in zip(starts, [*starts[1:], len(messages)], strict=True):
-        if remaining <= limit or end == len(messages):
-            return messages[start:]
-        remaining -= sum(
-            _estimate_tokens(message) for message in messages[start:end]
-        )
-    return messages
+def _trim_raw(
+    raw_msgs: list[dict[str, object]],
+    token_limit: int,
+) -> list[dict[str, object]]:
+    validated = messages.ModelMessagesTypeAdapter.validate_python(raw_msgs)
+    trimmed = _trim_history(validated, token_limit)
+    return messages.ModelMessagesTypeAdapter.dump_python(trimmed, mode="json")

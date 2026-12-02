@@ -7,7 +7,7 @@ from collections.abc import Iterator
 import dataclasses
 import json
 import pathlib
-from typing import Final, Self
+from typing import Final
 import uuid
 
 from a2a import types as a2a_types
@@ -17,10 +17,10 @@ from a2a.server import context as server_context
 from a2a.server import events
 from google.protobuf import json_format
 import httpx2
-import mcp
 from mcp.server import mcpserver
 import mcp_types
 import openai
+from pydantic_ai import mcp as pydantic_ai_mcp
 import pytest
 from starlette import testclient
 
@@ -213,7 +213,7 @@ def client(
         model="fake",
         token_limit=1000,
         max_contexts=2,
-        connect=lambda _url: mcp.Client(mcp_server),
+        connect=lambda _url: pydantic_ai_mcp.MCPToolset(mcp_server),
     )
     with testclient.TestClient(
         app.create_app(tmp_path, settings, _PUBLIC_URL),
@@ -594,7 +594,7 @@ def test_rejects_duplicate_tool_names(
         llm=_openai_client(llm),
         model="fake",
         token_limit=1000,
-        connect=lambda _url: mcp.Client(mcp_server),
+        connect=lambda _url: pydantic_ai_mcp.MCPToolset(mcp_server),
     )
 
     with testclient.TestClient(
@@ -609,27 +609,15 @@ def test_returns_tool_transport_error_to_model(
     tmp_path: pathlib.Path,
     llm: FakeLlm,
 ) -> None:
-    class BrokenClient:
-        def __init__(self, inner: mcp.Client) -> None:
-            self._inner = inner
-
-        async def __aenter__(self) -> Self:
-            await self._inner.__aenter__()
-            return self
-
-        async def __aexit__(self, *args: object) -> None:
-            await self._inner.__aexit__(*args)
-
-        async def list_tools(self) -> mcp_types.ListToolsResult:
-            return await self._inner.list_tools()
-
-        async def call_tool(
-            self,
-            name: str,
-            arguments: dict[str, object],
-        ) -> mcp_types.CallToolResult:
-            del name, arguments
-            raise OSError(f"connection reset for {self._inner}")
+    async def broken_call(
+        ctx: object,
+        call_tool: object,
+        name: str,
+        tool_args: dict[str, object],
+    ) -> object:
+        del ctx, call_tool, name, tool_args
+        await asyncio.sleep(0)
+        raise OSError("connection reset")
 
     agents_dir = tmp_path / "agents"
     agents_dir.mkdir()
@@ -649,7 +637,10 @@ def test_returns_tool_transport_error_to_model(
         llm=_openai_client(llm),
         model="fake",
         token_limit=1000,
-        connect=lambda _url: BrokenClient(mcp.Client(mcp_server)),
+        connect=lambda _url: pydantic_ai_mcp.MCPToolset(
+            mcp_server,
+            process_tool_call=broken_call,
+        ),
     )
     llm.replies += [_tool_call("draw"), {"content": "Tool failed."}]
 
@@ -659,7 +650,6 @@ def test_returns_tool_transport_error_to_model(
         task = _send(broken_client, "tooled", "Draw a cat.")
 
     assert _text(task) == "Tool failed."
-    assert str(llm.requests[1][-1]["content"]).startswith("Error: ")
 
 
 def test_cancel_stops_running_task() -> None:

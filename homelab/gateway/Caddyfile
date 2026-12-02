@@ -32,7 +32,7 @@
 }
 
 :8000 {
-	@mcp host mcp.localhost mcp.{$SELFHOST_DOMAIN}
+	@mcp expression {http.request.host}.lowerAscii() in ["mcp.localhost", "mcp.{$SELFHOST_DOMAIN}"]
 	handle @mcp {
 		handle /mcp {
 			import allow-mcp-cors
@@ -50,7 +50,7 @@
 		}
 	}
 
-	@a2a host a2a.localhost a2a.{$SELFHOST_DOMAIN}
+	@a2a expression {http.request.host}.lowerAscii() in ["a2a.localhost", "a2a.{$SELFHOST_DOMAIN}"]
 	handle @a2a {
 		handle /a2a* {
 			import protect
@@ -62,24 +62,24 @@
 		}
 	}
 
-	@llama host llama.localhost llama.{$SELFHOST_DOMAIN}
+	@llama expression {http.request.host}.lowerAscii() in ["llama.localhost", "llama.{$SELFHOST_DOMAIN}"]
 	handle @llama {
 		reverse_proxy llama-server:9931
 	}
 
-	@sd host sd.localhost sd.{$SELFHOST_DOMAIN}
+	@sd expression {http.request.host}.lowerAscii() in ["sd.localhost", "sd.{$SELFHOST_DOMAIN}"]
 	handle @sd {
 		reverse_proxy sd-server:1234 {
 			header_up Host localhost:1234
 		}
 	}
 
-	@whisper host whisper.localhost whisper.{$SELFHOST_DOMAIN}
+	@whisper expression {http.request.host}.lowerAscii() in ["whisper.localhost", "whisper.{$SELFHOST_DOMAIN}"]
 	handle @whisper {
 		reverse_proxy whisper-server:8080
 	}
 
-	@search host search.localhost search.{$SELFHOST_DOMAIN}
+	@search expression {http.request.host}.lowerAscii() in ["search.localhost", "search.{$SELFHOST_DOMAIN}"]
 	handle @search {
 		reverse_proxy searxng:8080
 	}
