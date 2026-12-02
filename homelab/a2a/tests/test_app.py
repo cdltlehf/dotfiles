@@ -140,11 +140,24 @@ def _fake_mcp_server() -> mcpserver.MCPServer:
         )
 
     @server.tool()
+    def peek() -> mcp_types.CallToolResult:
+        """Return inline image bytes."""
+        return mcp_types.CallToolResult(
+            content=[
+                mcp_types.ImageContent(
+                    type="image",
+                    data=base64.b64encode(b"imgbytes").decode(),
+                    mime_type="image/jpeg",
+                ),
+            ],
+        )
+
+    @server.tool()
     def verbose() -> str:
         """Return a huge payload."""
         return "z" * 5000
 
-    del draw, verbose
+    del draw, peek, verbose
     return server
 
 
@@ -341,6 +354,20 @@ def test_attaches_resource_links_to_silent_reply(
 
     assert _parts(task) == [
         _IMAGE_PART,
+    ]
+
+
+def test_attaches_inline_image_content_to_reply(
+    client: testclient.TestClient,
+    llm: FakeLlm,
+) -> None:
+    llm.replies += [_tool_call("peek"), {"content": "Here is the preview."}]
+
+    task = _send(client, "tooled", "Preview it.")
+
+    assert _text(task) == "Here is the preview."
+    assert _files(task) == [
+        a2a_types.Part(raw=b"imgbytes", media_type="image/jpeg"),
     ]
 
 

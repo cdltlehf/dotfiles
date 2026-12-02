@@ -142,11 +142,29 @@ class _StreamSink:
             message=self._updater.new_agent_message([part]),
         )
 
-    async def on_tool_start(self, name: str) -> None:
+    async def on_tool_call(self, call: messages.ToolCallPart) -> None:
+        part = proto_helpers.new_data_part({
+            "id": call.tool_call_id,
+            "name": call.tool_name,
+            "args": call.args_as_dict(),
+        })
+        part.metadata["adk_type"] = "function_call"
         await self._updater.start_work(
-            message=self._updater.new_agent_message(
-                [proto_helpers.new_text_part(f"Calling {name}...")],
-            ),
+            message=self._updater.new_agent_message([part]),
+        )
+
+    async def on_tool_result(
+        self,
+        result: messages.ToolReturnPart,
+    ) -> None:
+        part = proto_helpers.new_data_part({
+            "id": result.tool_call_id,
+            "name": result.tool_name,
+            "response": {"result": result.model_response_str()},
+        })
+        part.metadata["adk_type"] = "function_response"
+        await self._updater.start_work(
+            message=self._updater.new_agent_message([part]),
         )
 
     async def on_files(self, parts: list[a2a_types.Part]) -> None:
@@ -370,11 +388,12 @@ async def _handle_model_event(event: object, sink: _StreamSink) -> None:
 
 async def _handle_tool_event(event: object, sink: _StreamSink) -> None:
     if isinstance(event, messages.FunctionToolCallEvent):
-        await sink.on_tool_start(event.part.tool_name)
+        await sink.on_tool_call(event.part)
     elif isinstance(event, messages.FunctionToolResultEvent) and isinstance(
         event.part,
         messages.ToolReturnPart,
     ):
+        await sink.on_tool_result(event.part)
         links = _extract_resource_links(event.part.content)
         await sink.on_files(links)
 
@@ -388,7 +407,14 @@ def _extract_resource_links(content: object) -> list[a2a_types.Part]:
     )
     parts: list[a2a_types.Part] = []
     for item in items:
-        if isinstance(item, pydantic_ai_mcp.ResourceLink):
+        if isinstance(item, messages.BinaryContent):
+            parts.append(
+                a2a_types.Part(
+                    raw=item.data,
+                    media_type=item.media_type,
+                ),
+            )
+        elif isinstance(item, pydantic_ai_mcp.ResourceLink):
             parts.append(
                 a2a_types.Part(
                     url=item.uri,
