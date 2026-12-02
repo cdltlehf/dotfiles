@@ -2,12 +2,11 @@
 """Tests for long-term memory MCP tools."""
 
 import asyncio
-import datetime as dt
 import pathlib
-import sqlite3
 import types
 
 from mcp.server import mcpserver
+from mcp.server.mcpserver import exceptions as mcp_exceptions
 import pytest
 
 from mcp_server import app
@@ -15,8 +14,8 @@ from mcp_server import memory
 
 
 class _FakeEmbeddings:
-    def __init__(self, mapping: dict[str, list[float]]) -> None:
-        self._mapping = mapping
+    def __init__(self) -> None:
+        self.calls: list[str] = []
 
     async def create(
         self,
@@ -26,15 +25,14 @@ class _FakeEmbeddings:
     ) -> types.SimpleNamespace:
         del model
         text = str(kwargs["input"])
-        vector = self._mapping.get(text)
-        if vector is None:
-            lowered = text.lower()
-            if "coffee" in lowered or "espresso" in lowered:
-                vector = [1.0, 0.0, 0.0, 0.0]
-            elif "podman" in lowered or "container" in lowered:
-                vector = [0.0, 1.0, 0.0, 0.0]
-            else:
-                vector = [0.0, 0.0, 1.0, 0.0]
+        self.calls.append(text)
+        lowered = text.lower()
+        if "coffee" in lowered or "espresso" in lowered:
+            vector = [1.0, 0.0, 0.0, 0.0]
+        elif "podman" in lowered or "container" in lowered:
+            vector = [0.0, 1.0, 0.0, 0.0]
+        else:
+            vector = [0.0, 0.0, 1.0, 0.0]
         return types.SimpleNamespace(
             data=[types.SimpleNamespace(embedding=vector)],
         )
@@ -42,21 +40,17 @@ class _FakeEmbeddings:
 
 def _make_server(
     tmp_path: pathlib.Path,
-    *,
-    embeddings: dict[str, list[float]] | None = None,
-) -> tuple[mcpserver.MCPServer[object], pathlib.Path]:
-    fake_openai = types.SimpleNamespace(
-        embeddings=_FakeEmbeddings(embeddings or {}),
-    )
+) -> tuple[mcpserver.MCPServer[object], _FakeEmbeddings]:
+    embedder = _FakeEmbeddings()
+    fake_openai = types.SimpleNamespace(embeddings=embedder)
     server = mcpserver.MCPServer("test-memory")
-    database_path = tmp_path / "memory.db"
     for tool in memory.build_tools(
         fake_openai,
-        database_path=database_path,
+        database_path=tmp_path / "memory.db",
         embedding_model="embeddinggemma-2-UD-Q4_K_XL",
     ):
         server.add_tool(tool)
-    return server, database_path
+    return server, embedder
 
 
 async def _call_tool(
@@ -77,24 +71,28 @@ def test_remember_recall_and_forget(tmp_path: pathlib.Path) -> None:
             server,
             "remember",
             {
+                "heading": "Coffee Preference",
                 "content": "User prefers iced espresso in the morning.",
-                "scope": "global",
-                "tags": ["coffee", "preference"],
             },
         )
-        assert saved["scope"] == "global"
-        assert saved["tags"] == ["coffee", "preference"]
+        assert saved["headings"] == ["Coffee Preference"]
         saved_id = str(saved["memory_id"])
 
         await _call_tool(
             server,
             "remember",
             {
+                "heading": "Homelab Infra",
                 "content": "Homelab runs on Podman with libkrun.",
-                "scope": "global",
-                "tags": ["infra"],
             },
         )
+
+        memories_md = (tmp_path / "memories.md").read_text(encoding="utf-8")
+        assert memories_md.startswith("# Memory\n")
+        assert (
+            "## Coffee Preference\n\nUser prefers iced espresso" in memories_md
+        )
+        assert (tmp_path / "index.db").is_file()
 
         recalled = await _call_tool(
             server,
@@ -103,7 +101,7 @@ def test_remember_recall_and_forget(tmp_path: pathlib.Path) -> None:
         )
         memories = recalled["memories"]
         assert isinstance(memories, list)
-        assert len(memories) >= 1
+        assert len(memories) == 1
         assert memories[0]["memory_id"] == saved_id
 
         forgotten = await _call_tool(
@@ -125,83 +123,84 @@ def test_remember_recall_and_forget(tmp_path: pathlib.Path) -> None:
             "recall",
             {"query": "espresso", "limit": 5},
         )
-        after_memories = after_forget["memories"]
-        assert isinstance(after_memories, list)
-        assert all(item["memory_id"] != saved_id for item in after_memories)
+        assert after_forget["memories"] == []
 
     asyncio.run(scenario())
 
 
-def test_scope_isolation_and_deduplication(tmp_path: pathlib.Path) -> None:
-    server, _ = _make_server(tmp_path)
+def test_nested_headings_subheadings_and_manual_edit(
+    tmp_path: pathlib.Path,
+) -> None:
+    server, embedder = _make_server(tmp_path)
 
     async def scenario() -> None:
-        first = await _call_tool(
+        await _call_tool(
             server,
             "remember",
             {
-                "content": "Secret project codename is Moonshot.",
-                "scope": "private",
+                "heading": "Coffee",
+                "content": "General coffee notes.",
             },
         )
-        second = await _call_tool(
+        await _call_tool(
             server,
             "remember",
             {
-                "content": "Secret project codename is Moonshot.",
-                "scope": "private",
-                "tags": ["codename"],
+                "heading": "Espresso",
+                "content": "Iced espresso only.",
+                "parent": "Coffee",
             },
         )
-        assert first["memory_id"] == second["memory_id"]
-        assert second["tags"] == ["codename"]
-
-        public_search = await _call_tool(
-            server,
-            "recall",
-            {"query": "Moonshot", "scope": "global"},
-        )
-        assert public_search["memories"] == []
-
-        private_search = await _call_tool(
-            server,
-            "recall",
-            {"query": "Moonshot", "scope": "private"},
-        )
-        private_memories = private_search["memories"]
-        assert isinstance(private_memories, list)
-        assert len(private_memories) == 1
-
-    asyncio.run(scenario())
-
-
-def test_expired_memories_are_excluded(tmp_path: pathlib.Path) -> None:
-    server, database_path = _make_server(tmp_path)
-
-    async def scenario() -> None:
-        saved = await _call_tool(
-            server,
-            "remember",
-            {
-                "content": "Temporary coffee note.",
-                "ttl_days": 1,
-            },
-        )
-        assert saved["expires_at"] is not None
-
-        past = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5)).isoformat()
-        with sqlite3.connect(database_path) as connection:
-            connection.execute(
-                "UPDATE memories SET expires_at = ? WHERE id = ?",
-                (past, str(saved["memory_id"])),
-            )
 
         recalled = await _call_tool(
             server,
             "recall",
-            {"query": "coffee"},
+            {"query": "coffee", "limit": 5},
         )
-        assert recalled["memories"] == []
+        memories = recalled["memories"]
+        assert isinstance(memories, list)
+        by_headings = {tuple(m["headings"]): m for m in memories}
+        assert by_headings["Coffee",]["subheadings"] == ["Espresso"]
+        assert by_headings["Coffee", "Espresso"]["subheadings"] == []
+
+        calls_before_noop = len(embedder.calls)
+        await _call_tool(server, "recall", {"query": "coffee", "limit": 5})
+        # Only the query itself is embedded; cached sections are reused.
+        assert len(embedder.calls) == calls_before_noop + 1
+
+        # Human edits memories.md directly to add a section.
+        md_path = tmp_path / "memories.md"
+        md_path.write_text(
+            md_path.read_text(encoding="utf-8")
+            + "\n## Container Setup\n\nPodman compose handles services.\n",
+            encoding="utf-8",
+        )
+        infra = await _call_tool(
+            server,
+            "recall",
+            {"query": "podman", "limit": 5},
+        )
+        infra_memories = infra["memories"]
+        assert isinstance(infra_memories, list)
+        assert infra_memories[0]["headings"] == ["Container Setup"]
+
+    asyncio.run(scenario())
+
+
+def test_validation_rejects_invalid_heading_content_and_parent(
+    tmp_path: pathlib.Path,
+) -> None:
+    server, _ = _make_server(tmp_path)
+
+    async def scenario() -> None:
+        for args in (
+            {"heading": "Bad # Heading", "content": "text"},
+            {"heading": "Line1\nLine2", "content": "text"},
+            {"heading": "Valid", "content": "## Subheading inside body"},
+            {"heading": "Orphan", "content": "text", "parent": "Missing"},
+        ):
+            with pytest.raises(mcp_exceptions.ToolError):
+                await server.call_tool("remember", args)
 
     asyncio.run(scenario())
 

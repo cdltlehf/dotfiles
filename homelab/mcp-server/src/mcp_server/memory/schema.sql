@@ -1,24 +1,10 @@
-PRAGMA journal_mode = WAL;
+PRAGMA journal_mode = DELETE;
 
-CREATE TABLE IF NOT EXISTS memories (
-    id TEXT PRIMARY KEY,
-    scope TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS chunks (
+    content_hash TEXT NOT NULL,
+    headings_json TEXT NOT NULL,
     content TEXT NOT NULL,
-    tags_json TEXT NOT NULL,
+    model TEXT NOT NULL,
     embedding BLOB NOT NULL,
-    embedding_dim INTEGER NOT NULL,
-    embedding_model TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    expires_at TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(scope);
-CREATE INDEX IF NOT EXISTS idx_memories_expires_at ON memories(expires_at);
-
-CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts USING fts5(
-    memory_id UNINDEXED,
-    scope UNINDEXED,
-    content,
-    tags,
-    tokenize='unicode61'
+    PRIMARY KEY (headings_json, content_hash, model)
 );

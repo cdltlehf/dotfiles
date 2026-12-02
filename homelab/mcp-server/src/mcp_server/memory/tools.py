@@ -1,30 +1,33 @@
 # SPDX-License-Identifier: MIT
-"""Long-term memory tools backed by SQLite FTS5 and vector similarity."""
+"""Long-term memory tools backed by Markdown and a SQLite embedding cache."""
 
 import array
 import asyncio
 from collections.abc import Generator
 import contextlib
 import dataclasses
-import datetime as dt
+import hashlib
 import importlib.resources
 import json
 import math
-import operator
 import pathlib
 import re
 import sqlite3
 from typing import Annotated, Final
-import uuid
 
+from mcp.server.mcpserver import exceptions as mcp_exceptions
 import openai
 import pydantic
 
 from mcp_server import tool
 
-# Standard RRF smoothing constant (Cormack et al., 2009).
-_RRF_K: Final[int] = 60
-_TOKEN_PATTERN: Final[re.Pattern[str]] = re.compile(r"[^\w]+", re.UNICODE)
+_MEMORIES_FILENAME: Final[str] = "memories.md"
+_INDEX_FILENAME: Final[str] = "index.db"
+_ROOT_HEADING: Final[str] = "# Memory"
+_MEMORY_ID_LEN: Final[int] = 12
+_MAX_HEADING_LEVEL: Final[int] = 6
+_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+_FENCE_RE: Final[re.Pattern[str]] = re.compile(r"^\s*(```|~~~)")
 
 _SCHEMA_SQL: Final[str] = (
     importlib.resources
@@ -36,18 +39,28 @@ _SCHEMA_SQL: Final[str] = (
 
 @dataclasses.dataclass
 class MemoryStore:
-    """Database path, embedding model, and write lock for memory tools."""
+    """Markdown path, index DB path, embedding model, and lock."""
 
-    database_path: pathlib.Path
+    memory_dir: pathlib.Path
     embedding_model: str = "default"
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
     schema_initialized: bool = False
 
+    @property
+    def memories_path(self) -> pathlib.Path:
+        """Path to the Markdown memories file."""
+        return self.memory_dir / _MEMORIES_FILENAME
+
+    @property
+    def index_path(self) -> pathlib.Path:
+        """Path to the SQLite embedding cache."""
+        return self.memory_dir / _INDEX_FILENAME
+
     @contextlib.contextmanager
     def connect(self) -> Generator[sqlite3.Connection]:
-        """Open a transaction, creating the schema on first use."""
-        self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.database_path)
+        """Open a transaction on index.db, creating the schema on first use."""
+        self.memory_dir.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self.index_path)
         connection.row_factory = sqlite3.Row
         try:
             if not self.schema_initialized:
@@ -62,15 +75,36 @@ class MemoryStore:
             connection.close()
 
 
+@dataclasses.dataclass(frozen=True)
+class _ParsedSection:
+    headings: tuple[str, ...]
+    level: int
+    content: str
+    content_hash: str
+    start_line: int
+    subtree_end_line: int
+
+    @property
+    def headings_json(self) -> str:
+        return json.dumps(list(self.headings), ensure_ascii=False)
+
+    @property
+    def memory_id(self) -> str:
+        return self.content_hash[:_MEMORY_ID_LEN]
+
+    @property
+    def embedding_text(self) -> str:
+        path = " > ".join(self.headings)
+        return f"{path}\n\n{self.content}" if self.content else path
+
+
 class MemoryItem(pydantic.BaseModel):
-    """Represents a stored or recalled long-term memory entry."""
+    """Represents a stored or recalled long-term memory section."""
 
     memory_id: str
+    headings: list[str]
     content: str
-    scope: str
-    tags: list[str]
-    created_at: str
-    expires_at: str | None = None
+    subheadings: list[str] = pydantic.Field(default_factory=list)
     score: float | None = None
 
 
@@ -81,42 +115,52 @@ class MemoryRecallResult(pydantic.BaseModel):
 
 
 class MemoryForgetResult(pydantic.BaseModel):
-    """Represents the result of deleting a long-term memory entry."""
+    """Represents the result of deleting a long-term memory section."""
 
     memory_id: str
     deleted: bool
 
 
-def _get_utc_now() -> dt.datetime:
-    return dt.datetime.now(dt.UTC)
-
-
 def _require_non_empty(value: str, name: str) -> str:
     cleaned = value.strip()
     if not cleaned:
-        raise ValueError(f"{name} must not be empty.")
+        raise mcp_exceptions.ToolError(f"{name} must not be empty.")
     return cleaned
 
 
-def _normalize_tags(tags: list[str] | None) -> list[str]:
-    if not tags:
-        return []
-    seen: set[str] = set()
-    normalized: list[str] = []
-    for raw in tags:
-        cleaned = raw.strip()
-        if cleaned and cleaned not in seen:
-            seen.add(cleaned)
-            normalized.append(cleaned)
-    return normalized
+def _validate_heading(value: str, name: str) -> str:
+    cleaned = _require_non_empty(value, name)
+    if "#" in cleaned or "\n" in cleaned or "\r" in cleaned:
+        raise mcp_exceptions.ToolError(
+            f"{name} must be a single line without '#' characters.",
+        )
+    return cleaned
+
+
+def _validate_content(value: str) -> str:
+    cleaned = _require_non_empty(value, "content")
+    in_fence = False
+    fence_char = ""
+    for line in cleaned.splitlines():
+        if fence := _FENCE_RE.match(line):
+            marker = fence.group(1)[0]
+            if not in_fence:
+                in_fence = True
+                fence_char = marker
+            elif marker == fence_char:
+                in_fence = False
+            continue
+        if not in_fence and _HEADING_RE.match(line):
+            raise mcp_exceptions.ToolError(
+                "content must not contain Markdown headings outside code blocks.",
+            )
+    return cleaned
 
 
 def _normalize_vector(values: list[float]) -> tuple[float, ...]:
-    if not values:
-        raise ValueError("Embedding response returned an empty vector.")
     norm = math.sqrt(math.sumprod(values, values))
     if norm <= 0.0:
-        raise ValueError("Embedding response returned a zero-norm vector.")
+        raise ValueError("Embedding vector has zero norm.")
     return tuple(value / norm for value in values)
 
 
@@ -124,285 +168,327 @@ def _pack_vector(vector: tuple[float, ...]) -> bytes:
     return array.array("f", vector).tobytes()
 
 
-def _build_fts_query(query: str) -> str | None:
-    terms = [
-        term for term in _TOKEN_PATTERN.split(query.strip()) if len(term) >= 1
-    ]
-    if not terms:
-        return None
-    escaped = [f'"{term.replace('"', '""')}"' for term in terms]
-    return " OR ".join(escaped)
+def _hash_section(headings: tuple[str, ...], content: str) -> str:
+    payload = "\n".join([*headings, content])
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _purge_expired(connection: sqlite3.Connection, now_iso: str) -> None:
-    expired_ids = [
-        (str(row["id"]),)
-        for row in connection.execute(
-            "SELECT id FROM memories "
-            "WHERE expires_at IS NOT NULL AND expires_at <= ?",
-            (now_iso,),
+def _collect_raw_headers(lines: list[str]) -> list[tuple[int, int, str]]:
+    raw_headers: list[tuple[int, int, str]] = []
+    in_fence = False
+    fence_char = ""
+    for index, line in enumerate(lines):
+        if fence := _FENCE_RE.match(line):
+            marker = fence.group(1)[0]
+            if not in_fence:
+                in_fence = True
+                fence_char = marker
+            elif marker == fence_char:
+                in_fence = False
+            continue
+        if in_fence:
+            continue
+        if match := _HEADING_RE.match(line):
+            level = len(match.group(1))
+            title = match.group(2).strip()
+            if level == 1 and title == "Memory":
+                continue
+            raw_headers.append((index, level, title))
+    return raw_headers
+
+
+def _parse_sections(text: str) -> list[_ParsedSection]:
+    lines = text.splitlines()
+    raw_headers = _collect_raw_headers(lines)
+    sections: list[_ParsedSection] = []
+    stack: list[tuple[int, str]] = []
+    for pos, (start_line, level, title) in enumerate(raw_headers):
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        stack.append((level, title))
+        headings = tuple(item[1] for item in stack)
+
+        body_end = (
+            raw_headers[pos + 1][0]
+            if pos + 1 < len(raw_headers)
+            else len(lines)
         )
-    ]
-    if not expired_ids:
-        return
-    connection.executemany("DELETE FROM memories WHERE id = ?", expired_ids)
-    connection.executemany(
-        "DELETE FROM memories_fts WHERE memory_id = ?",
-        expired_ids,
-    )
-
-
-def _write_memory_row(
-    connection: sqlite3.Connection,
-    item: MemoryItem,
-    embedding: tuple[float, ...],
-    embedding_model: str,
-) -> str:
-    blob = _pack_vector(embedding)
-    tags_json = json.dumps(item.tags, ensure_ascii=False)
-    existing = connection.execute(
-        "SELECT id FROM memories WHERE scope = ? AND content = ?",
-        (item.scope, item.content),
-    ).fetchone()
-    if existing:
-        memory_id = str(existing["id"])
-        connection.execute(
-            "UPDATE memories SET tags_json = ?, embedding = ?, "
-            "embedding_dim = ?, embedding_model = ?, created_at = ?, "
-            "expires_at = ? WHERE id = ?",
+        content = "\n".join(lines[start_line + 1 : body_end]).strip()
+        subtree_end = next(
             (
-                tags_json,
-                blob,
-                len(embedding),
-                embedding_model,
-                item.created_at,
-                item.expires_at,
-                memory_id,
+                next_line
+                for next_line, next_level, _ in raw_headers[pos + 1 :]
+                if next_level <= level
+            ),
+            len(lines),
+        )
+        sections.append(
+            _ParsedSection(
+                headings=headings,
+                level=level,
+                content=content,
+                content_hash=_hash_section(headings, content),
+                start_line=start_line,
+                subtree_end_line=subtree_end,
             ),
         )
-        connection.execute(
-            "DELETE FROM memories_fts WHERE memory_id = ?",
-            (memory_id,),
-        )
-        return memory_id
-    connection.execute(
-        "INSERT INTO memories (id, scope, content, tags_json, "
-        "embedding, embedding_dim, embedding_model, created_at, "
-        "expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            item.memory_id,
-            item.scope,
-            item.content,
-            tags_json,
-            blob,
-            len(embedding),
-            embedding_model,
-            item.created_at,
-            item.expires_at,
-        ),
-    )
-    return item.memory_id
+    return sections
 
 
-def _upsert_memory_sync(
-    store: MemoryStore,
-    item: MemoryItem,
-    embedding: tuple[float, ...],
-    embedding_model: str,
-) -> MemoryItem:
-    tags_text = " ".join(item.tags)
-    with store.connect() as connection:
-        _purge_expired(connection, item.created_at)
-        memory_id = _write_memory_row(
-            connection,
-            item,
-            embedding,
-            embedding_model,
-        )
-        connection.execute(
-            "INSERT INTO memories_fts (memory_id, scope, content, tags) "
-            "VALUES (?, ?, ?, ?)",
-            (memory_id, item.scope, item.content, tags_text),
-        )
-    return item.model_copy(update={"memory_id": memory_id})
-
-
-def _fetch_fts_ranks(
-    connection: sqlite3.Connection,
-    fts_query: str | None,
-    scope: str | None,
-) -> dict[str, int]:
-    if fts_query is None:
-        return {}
-    sql = "SELECT memory_id FROM memories_fts WHERE memories_fts MATCH ?"
-    params: list[object] = [fts_query]
-    if scope is not None:
-        sql += " AND scope = ?"
-        params.append(scope)
-    sql += " ORDER BY bm25(memories_fts)"
-    return {
-        str(row["memory_id"]): rank
-        for rank, row in enumerate(connection.execute(sql, params), start=1)
-    }
-
-
-def _rank_vectors(
-    rows: list[sqlite3.Row],
-    query_vec: tuple[float, ...],
-) -> dict[str, int]:
-    query_dim = len(query_vec)
-    scored: list[tuple[str, float]] = []
-    for row in rows:
-        if int(row["embedding_dim"]) != query_dim:
+def _subheadings_map(
+    sections: list[_ParsedSection],
+) -> dict[tuple[str, ...], list[str]]:
+    children: dict[tuple[str, ...], list[str]] = {}
+    for section in sections:
+        if len(section.headings) <= 1:
             continue
-        vec = memoryview(row["embedding"]).cast("f")
-        similarity = math.sumprod(query_vec, vec)
-        if similarity > 0.0:
-            scored.append((str(row["id"]), similarity))
-    scored.sort(key=operator.itemgetter(1), reverse=True)
-    return {
-        memory_id: rank for rank, (memory_id, _) in enumerate(scored, start=1)
-    }
+        parent = section.headings[:-1]
+        bucket = children.setdefault(parent, [])
+        if section.headings[-1] not in bucket:
+            bucket.append(section.headings[-1])
+    return children
 
 
-def _compute_rrf_score(
-    memory_id: str,
-    vec_ranks: dict[str, int],
-    fts_ranks: dict[str, int],
-) -> float:
-    vec_part = (
-        1.0 / (_RRF_K + vec_ranks[memory_id]) if memory_id in vec_ranks else 0.0
-    )
-    fts_part = (
-        1.0 / (_RRF_K + fts_ranks[memory_id]) if memory_id in fts_ranks else 0.0
-    )
-    return vec_part + fts_part
+def _read_memories_text(store: MemoryStore) -> str:
+    if not store.memories_path.is_file():
+        return ""
+    return store.memories_path.read_text(encoding="utf-8")
 
 
-def _parse_memory_row(row: sqlite3.Row, score: float) -> MemoryItem:
-    raw_expires = row["expires_at"]
-    return MemoryItem(
-        memory_id=str(row["id"]),
-        content=str(row["content"]),
-        scope=str(row["scope"]),
-        tags=json.loads(str(row["tags_json"])),
-        created_at=str(row["created_at"]),
-        expires_at=str(raw_expires) if raw_expires is not None else None,
-        score=round(score, 6),
+def _write_memories_text(store: MemoryStore, text: str) -> None:
+    store.memory_dir.mkdir(parents=True, exist_ok=True)
+    normalized = text.strip()
+    store.memories_path.write_text(
+        f"{normalized}\n" if normalized else "",
+        encoding="utf-8",
     )
 
 
-@dataclasses.dataclass(frozen=True)
-class _RecallQuery:
-    text: str
-    vector: tuple[float, ...]
-    scope: str | None
-    limit: int
-
-
-def _rank_candidates(
-    rows: list[sqlite3.Row],
-    fts_ranks: dict[str, int],
-    query_vec: tuple[float, ...],
-    limit: int,
-) -> list[MemoryItem]:
-    rows_by_id = {str(row["id"]): row for row in rows}
-    vec_ranks = _rank_vectors(rows, query_vec)
-    candidate_ids = set(vec_ranks) | (set(fts_ranks) & set(rows_by_id))
-    ranked = [
-        (
-            score := _compute_rrf_score(memory_id, vec_ranks, fts_ranks),
-            _parse_memory_row(rows_by_id[memory_id], score),
-        )
-        for memory_id in candidate_ids
+def _find_parent_section(
+    sections: list[_ParsedSection],
+    parent: str,
+) -> _ParsedSection:
+    matches = [
+        section
+        for section in sections
+        if section.headings[-1] == parent
+        or " > ".join(section.headings) == parent
     ]
-    ranked.sort(
-        key=lambda entry: (entry[0], entry[1].created_at),
-        reverse=True,
-    )
-    return [item for _, item in ranked[:limit]]
-
-
-def _recall_sync(
-    store: MemoryStore,
-    query: _RecallQuery,
-) -> list[MemoryItem]:
-    if not store.database_path.exists():
-        return []
-    now_iso = _get_utc_now().isoformat()
-    with store.connect() as connection:
-        _purge_expired(connection, now_iso)
-        rows = connection.execute(
-            "SELECT id, scope, content, tags_json, embedding, "
-            "embedding_dim, created_at, expires_at FROM memories "
-            "WHERE (expires_at IS NULL OR expires_at > ?) "
-            "AND (? IS NULL OR scope = ?)",
-            (now_iso, query.scope, query.scope),
-        ).fetchall()
-        fts_ranks = _fetch_fts_ranks(
-            connection,
-            _build_fts_query(query.text),
-            query.scope,
+    if not matches:
+        raise mcp_exceptions.ToolError(f"Parent heading {parent!r} not found.")
+    if len(matches) > 1:
+        raise mcp_exceptions.ToolError(
+            f"Parent heading {parent!r} is ambiguous; pass full 'A > B' path.",
         )
-    return _rank_candidates(rows, fts_ranks, query.vector, query.limit)
+    target = matches[0]
+    if target.level >= _MAX_HEADING_LEVEL:
+        raise mcp_exceptions.ToolError(
+            "Cannot nest a heading deeper than level 6.",
+        )
+    return target
 
 
-def _forget_sync(store: MemoryStore, memory_id: str) -> bool:
-    if not store.database_path.exists():
-        return False
-    with store.connect() as connection:
-        cursor = connection.execute(
-            "DELETE FROM memories WHERE id = ?",
-            (memory_id,),
-        )
-        connection.execute(
-            "DELETE FROM memories_fts WHERE memory_id = ?",
-            (memory_id,),
-        )
-        return cursor.rowcount > 0
+def _insert_section(
+    existing_text: str,
+    heading: str,
+    content: str,
+    parent: str | None,
+) -> tuple[str, tuple[str, ...]]:
+    base = existing_text or f"{_ROOT_HEADING}\n"
+    if parent is None:
+        block = f"## {heading}\n\n{content}"
+        updated = f"{base.rstrip()}\n\n{block}\n"
+        return updated, (heading,)
+
+    sections = _parse_sections(base)
+    target = _find_parent_section(sections, parent)
+    level = target.level + 1
+    lines = base.splitlines()
+    block_lines = ["", f"{'#' * level} {heading}", "", *content.splitlines()]
+    insert_at = target.subtree_end_line
+    while insert_at > 0 and not lines[insert_at - 1].strip():
+        insert_at -= 1
+    new_lines = [*lines[:insert_at], *block_lines, *lines[insert_at:]]
+    return "\n".join(new_lines) + "\n", (*target.headings, heading)
+
+
+def _remove_section_lines(text: str, section: _ParsedSection) -> str:
+    lines = text.splitlines()
+    before = lines[: section.start_line]
+    after = lines[section.subtree_end_line :]
+    while before and not before[-1].strip():
+        before.pop()
+    while after and not after[0].strip():
+        after.pop(0)
+    merged = [*before, "", *after] if before and after else [*before, *after]
+    return "\n".join(merged) + ("\n" if merged else "")
 
 
 async def _embed_text(
     openai_client: openai.AsyncClient,
-    embedding_model: str,
+    model: str,
     text: str,
 ) -> tuple[float, ...]:
-    model = embedding_model or "default"
     response = await openai_client.embeddings.create(
-        model=model,
+        model=model or "default",
         input=text,
     )
     return _normalize_vector(response.data[0].embedding)
 
 
-_MEMORY_CONTENT_FIELD = pydantic.Field(
+def _fetch_cached_keys(
+    store: MemoryStore,
+    model: str,
+) -> set[tuple[str, str]]:
+    with store.connect() as connection:
+        rows = connection.execute(
+            "SELECT headings_json, content_hash FROM chunks WHERE model = ?",
+            (model,),
+        ).fetchall()
+    return {
+        (str(row["headings_json"]), str(row["content_hash"])) for row in rows
+    }
+
+
+def _apply_index_diff(
+    store: MemoryStore,
+    model: str,
+    sections: list[_ParsedSection],
+    new_embeddings: dict[tuple[str, str], tuple[float, ...]],
+) -> None:
+    active_keys = {(s.headings_json, s.content_hash) for s in sections}
+    with store.connect() as connection:
+        existing_rows = connection.execute(
+            "SELECT headings_json, content_hash FROM chunks WHERE model = ?",
+            (model,),
+        ).fetchall()
+        for row in existing_rows:
+            key = (str(row["headings_json"]), str(row["content_hash"]))
+            if key not in active_keys:
+                connection.execute(
+                    """
+                    DELETE FROM chunks
+                    WHERE headings_json = ? AND content_hash = ? AND model = ?
+                    """,
+                    (key[0], key[1], model),
+                )
+        for section in sections:
+            key = (section.headings_json, section.content_hash)
+            vector = new_embeddings.get(key)
+            if vector is None:
+                continue
+            connection.execute(
+                """
+                INSERT OR REPLACE INTO chunks (
+                    content_hash, headings_json, content, model, embedding
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    section.content_hash,
+                    section.headings_json,
+                    section.content,
+                    model,
+                    _pack_vector(vector),
+                ),
+            )
+
+
+async def _sync_index(
+    store: MemoryStore,
+    openai_client: openai.AsyncClient,
+) -> list[_ParsedSection]:
+    text = await asyncio.to_thread(_read_memories_text, store)
+    sections = _parse_sections(text)
+    model = store.embedding_model or "default"
+    cached = await asyncio.to_thread(_fetch_cached_keys, store, model)
+    missing = [
+        section
+        for section in sections
+        if (section.headings_json, section.content_hash) not in cached
+    ]
+    new_embeddings: dict[tuple[str, str], tuple[float, ...]] = {}
+    for section in missing:
+        key = (section.headings_json, section.content_hash)
+        if key not in new_embeddings:
+            new_embeddings[key] = await _embed_text(
+                openai_client,
+                model,
+                section.embedding_text,
+            )
+    await asyncio.to_thread(
+        _apply_index_diff,
+        store,
+        model,
+        sections,
+        new_embeddings,
+    )
+    return sections
+
+
+def _score_chunks(
+    store: MemoryStore,
+    model: str,
+    query_vec: tuple[float, ...],
+    sections: list[_ParsedSection],
+    limit: int,
+) -> list[MemoryItem]:
+    query_dim = len(query_vec)
+    children_by_parent = _subheadings_map(sections)
+    with store.connect() as connection:
+        rows = connection.execute(
+            """
+            SELECT content_hash, headings_json, content, embedding
+            FROM chunks
+            WHERE model = ?
+            """,
+            (model,),
+        ).fetchall()
+
+    scored: list[MemoryItem] = []
+    for row in rows:
+        raw_blob = row["embedding"]
+        if len(raw_blob) != query_dim * 4:
+            continue
+        vec = memoryview(raw_blob).cast("f")
+        similarity = math.sumprod(query_vec, vec)
+        if similarity <= 0.0:
+            continue
+        headings = json.loads(str(row["headings_json"]))
+        scored.append(
+            MemoryItem(
+                memory_id=str(row["content_hash"])[:_MEMORY_ID_LEN],
+                headings=headings,
+                content=str(row["content"]),
+                subheadings=children_by_parent.get(tuple(headings), []),
+                score=similarity,
+            ),
+        )
+    scored.sort(key=lambda item: item.score or 0.0, reverse=True)
+    return scored[:limit]
+
+
+_HEADING_FIELD = pydantic.Field(
     min_length=1,
-    description="Fact, preference, or decision to remember.",
+    description="Single-line section heading without '#'.",
 )
-_MEMORY_SCOPE_FIELD = pydantic.Field(
-    description="Memory namespace (e.g., 'global', 'private').",
-)
-_MEMORY_TAGS_FIELD = pydantic.Field(
-    description="Optional short tags for keyword filtering.",
-)
-_MEMORY_TTL_DAYS_FIELD = pydantic.Field(
-    gt=0,
-    description="Optional retention period in days.",
-)
-_MEMORY_QUERY_FIELD = pydantic.Field(
+_CONTENT_FIELD = pydantic.Field(
     min_length=1,
-    description="Natural language query or keywords to search.",
+    description="Body text to store under the heading (no Markdown headings).",
 )
-_MEMORY_SCOPE_FILTER_FIELD = pydantic.Field(
-    description="Optional namespace filter; omit for all.",
+_PARENT_FIELD = pydantic.Field(
+    description="Optional existing parent heading (or 'A > B' path) to nest under.",
 )
-_MEMORY_LIMIT_FIELD = pydantic.Field(
+_QUERY_FIELD = pydantic.Field(
+    min_length=1,
+    description="Natural language query to search stored memories.",
+)
+_LIMIT_FIELD = pydantic.Field(
     ge=1,
     description="Maximum number of memories to return.",
 )
 _MEMORY_ID_FIELD = pydantic.Field(
     min_length=1,
-    description="ID of the memory to delete.",
+    description="ID prefix of the memory section to delete.",
 )
 
 
@@ -414,88 +500,82 @@ def build_tools(
 ) -> tuple[tool.Tool, ...]:
     """Build long-term memory tools."""
     store = MemoryStore(
-        database_path=database_path,
+        memory_dir=database_path.parent,
         embedding_model=embedding_model,
     )
 
     async def remember(
-        content: Annotated[str, _MEMORY_CONTENT_FIELD],
-        scope: Annotated[str, _MEMORY_SCOPE_FIELD] = "global",
-        tags: Annotated[list[str] | None, _MEMORY_TAGS_FIELD] = None,
-        ttl_days: Annotated[int | None, _MEMORY_TTL_DAYS_FIELD] = None,
+        heading: Annotated[str, _HEADING_FIELD],
+        content: Annotated[str, _CONTENT_FIELD],
+        parent: Annotated[str | None, _PARENT_FIELD] = None,
     ) -> MemoryItem:
-        """Store a long-term memory entry with vector and keyword indexing."""
-        cleaned_content = _require_non_empty(content, "content")
-        cleaned_scope = _require_non_empty(scope, "scope")
-        cleaned_tags = _normalize_tags(tags)
-        now = _get_utc_now()
-        expires_at = (
-            (now + dt.timedelta(days=ttl_days)).isoformat()
-            if ttl_days is not None
-            else None
-        )
-        embedding = await _embed_text(
-            openai_client,
-            store.embedding_model,
-            cleaned_content,
-        )
-        item = MemoryItem(
-            memory_id=uuid.uuid4().hex,
-            content=cleaned_content,
-            scope=cleaned_scope,
-            tags=cleaned_tags,
-            created_at=now.isoformat(),
-            expires_at=expires_at,
+        """Store a memory section in memories.md and index its embedding."""
+        cleaned_heading = _validate_heading(heading, "heading")
+        cleaned_content = _validate_content(content)
+        cleaned_parent = (
+            _validate_heading(parent, "parent") if parent is not None else None
         )
         async with store.lock:
-            return await asyncio.to_thread(
-                _upsert_memory_sync,
-                store,
-                item,
-                embedding,
-                store.embedding_model or "default",
+            existing = await asyncio.to_thread(_read_memories_text, store)
+            updated, target_headings = _insert_section(
+                existing,
+                cleaned_heading,
+                cleaned_content,
+                cleaned_parent,
             )
+            await asyncio.to_thread(_write_memories_text, store, updated)
+            sections = await _sync_index(store, openai_client)
+        children_by_parent = _subheadings_map(sections)
+        content_hash = _hash_section(target_headings, cleaned_content)
+        return MemoryItem(
+            memory_id=content_hash[:_MEMORY_ID_LEN],
+            headings=list(target_headings),
+            content=cleaned_content,
+            subheadings=children_by_parent.get(target_headings, []),
+        )
 
     async def recall(
-        query: Annotated[str, _MEMORY_QUERY_FIELD],
-        scope: Annotated[str | None, _MEMORY_SCOPE_FILTER_FIELD] = None,
-        limit: Annotated[int, _MEMORY_LIMIT_FIELD] = 5,
+        query: Annotated[str, _QUERY_FIELD],
+        limit: Annotated[int, _LIMIT_FIELD] = 5,
     ) -> MemoryRecallResult:
-        """Search long-term memories by semantic similarity and keywords."""
+        """Search memories by semantic similarity."""
         cleaned_query = _require_non_empty(query, "query")
-        cleaned_scope = (
-            _require_non_empty(scope, "scope") if scope is not None else None
-        )
-        query_vec = await _embed_text(
-            openai_client,
-            store.embedding_model,
-            cleaned_query,
-        )
-        recall_query = _RecallQuery(
-            text=cleaned_query,
-            vector=query_vec,
-            scope=cleaned_scope,
-            limit=limit,
-        )
+        model = store.embedding_model or "default"
         async with store.lock:
+            sections = await _sync_index(store, openai_client)
+            query_vec = await _embed_text(openai_client, model, cleaned_query)
             memories = await asyncio.to_thread(
-                _recall_sync,
+                _score_chunks,
                 store,
-                recall_query,
+                model,
+                query_vec,
+                sections,
+                limit,
             )
         return MemoryRecallResult(memories=memories)
 
     async def forget(
         memory_id: Annotated[str, _MEMORY_ID_FIELD],
     ) -> MemoryForgetResult:
-        """Delete a stored long-term memory entry by its ID."""
+        """Delete a stored memory section (and its subsections) by ID."""
         cleaned_id = _require_non_empty(memory_id, "memory_id")
         async with store.lock:
-            deleted = await asyncio.to_thread(
-                _forget_sync,
-                store,
-                cleaned_id,
-            )
-        return MemoryForgetResult(memory_id=cleaned_id, deleted=deleted)
+            text = await asyncio.to_thread(_read_memories_text, store)
+            sections = _parse_sections(text)
+            matches = [
+                section
+                for section in sections
+                if section.content_hash.startswith(cleaned_id)
+            ]
+            if len(matches) > 1:
+                raise mcp_exceptions.ToolError(
+                    f"memory_id {cleaned_id!r} matches multiple sections.",
+                )
+            if not matches:
+                return MemoryForgetResult(memory_id=cleaned_id, deleted=False)
+            updated = _remove_section_lines(text, matches[0])
+            await asyncio.to_thread(_write_memories_text, store, updated)
+            await _sync_index(store, openai_client)
+        return MemoryForgetResult(memory_id=cleaned_id, deleted=True)
 
     return (remember, recall, forget)
