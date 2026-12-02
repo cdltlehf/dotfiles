@@ -32,6 +32,53 @@
 }
 
 :8000 {
+	@mcp host mcp.*
+	handle @mcp {
+		handle /mcp {
+			import allow-mcp-cors
+			import protect
+			reverse_proxy mcp-server:8000
+		}
+
+		handle /media/* {
+			import allow-mcp-cors
+			reverse_proxy mcp-server:8000
+		}
+
+		handle {
+			respond "Not Found" 404
+		}
+	}
+
+	@a2a host a2a.*
+	handle @a2a {
+		handle /a2a* {
+			import protect
+			reverse_proxy a2a:8000
+		}
+
+		handle {
+			respond "Not Found" 404
+		}
+	}
+
+	@sd host sd.*
+	handle @sd {
+		reverse_proxy sd-server:1234 {
+			header_up Host localhost:1234
+		}
+	}
+
+	@whisper host whisper.*
+	handle @whisper {
+		reverse_proxy whisper-server:8080
+	}
+
+	@search host search.*
+	handle @search {
+		reverse_proxy searxng:8080
+	}
+
 	handle /v1/embeddings* {
 		import allow-api-cors
 		import protect
@@ -94,36 +141,4 @@
 	handle {
 		reverse_proxy llama-server:9931
 	}
-}
-
-:8001 {
-	handle /mcp {
-		import allow-mcp-cors
-		import protect
-		reverse_proxy mcp-server:8000
-	}
-
-	handle /media/* {
-		import allow-mcp-cors
-		reverse_proxy mcp-server:8000
-	}
-
-	handle {
-		respond "Not Found" 404
-	}
-}
-
-:9999 {
-	handle /a2a* {
-		import protect
-		reverse_proxy a2a:8000
-	}
-
-	handle {
-		respond "Not Found" 404
-	}
-}
-
-:8080 {
-	reverse_proxy searxng:8080
 }

@@ -9,7 +9,7 @@ services:
     profiles:
       - responses
     environment:
-      - A2A_PUBLIC_URL=${SELFHOST_A2A_PUBLIC_URL:-http://localhost:18002}
+      - A2A_PUBLIC_URL=${SELFHOST_A2A_PUBLIC_URL:-http://a2a.localhost:18000}
       - "A2A_LLM_API_KEY=${SELFHOST_A2A_LLM_API_KEY:-\
         ${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}}"
       - A2A_LLM_BASE_URL=${SELFHOST_A2A_LLM_BASE_URL:-http://gateway:8000/v1}
