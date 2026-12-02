@@ -215,7 +215,7 @@ _PROCESS_TIMEOUT: Final[float] = 600.0
 _ARTIFACT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{32}$")
 
 _JOB_ID_FIELD = pydantic.Field(
-    description="Identifier of an async media job (for status checking).",
+    description="Async job ID (also usable as media ID once completed).",
 )
 _WAIT_SECONDS_FIELD = pydantic.Field(
     ge=0.0,

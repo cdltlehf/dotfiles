@@ -62,7 +62,9 @@ TransitionKind = Literal[
 ]
 
 _IMAGE_SOURCE_FIELD = pydantic.Field(
-    description="Source image: an HTTP/HTTPS URL or a completed image ID.",
+    description=(
+        "Source image URL or completed image ID (omit for a solid-color clip)."
+    ),
 )
 _AUDIO_SOURCE_FIELD = pydantic.Field(
     description="Source audio: an HTTP/HTTPS URL or a generated audio ID.",
