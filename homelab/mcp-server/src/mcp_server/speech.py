@@ -52,7 +52,7 @@ def build_tools(
         text: Annotated[str, _TEXT_FIELD],
         voice: Annotated[str | None, _VOICE_FIELD] = None,
     ) -> media.JobStatus:
-        """Start an asynchronous speech synthesis job."""
+        """Start an async TTS job; poll with get_media_url."""
         job_id, output_path = media.allocate_artifact(store, "audio")
         work = _synthesize_and_save(
             output_path,

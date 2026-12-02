@@ -33,6 +33,9 @@ _AUDIO_URL_FIELD = pydantic.Field(
 _TRANSCRIPTION_FORMAT_FIELD = pydantic.Field(
     description="Output format for the transcription response.",
 )
+_TRANSLATION_FORMAT_FIELD = pydantic.Field(
+    description="Output format for the translation response.",
+)
 _LANGUAGE_FIELD = pydantic.Field(
     description="Optional ISO-639-1 language code.",
 )
@@ -182,7 +185,7 @@ def build_tools(
         ] = "json",
         language: Annotated[str | None, _LANGUAGE_FIELD] = None,
     ) -> media.JobStatus:
-        """Start an async job transcribing an audio file into text."""
+        """Start an async transcription job; poll get_transcription_result."""
         work = _run_whisper(
             openai_client,
             store,
@@ -205,10 +208,10 @@ def build_tools(
         audio_url: Annotated[str, _AUDIO_URL_FIELD],
         response_format: Annotated[
             AudioResponseFormat,
-            _TRANSCRIPTION_FORMAT_FIELD,
+            _TRANSLATION_FORMAT_FIELD,
         ] = "json",
     ) -> media.JobStatus:
-        """Start an async job translating spoken audio into English text."""
+        """Translate audio to English; poll get_transcription_result."""
         work = _run_whisper(
             openai_client,
             store,

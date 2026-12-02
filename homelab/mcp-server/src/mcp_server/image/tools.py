@@ -55,10 +55,7 @@ class LoraOption(pydantic.BaseModel):
 
     name: str = pydantic.Field(
         min_length=1,
-        description=(
-            "LoRA model filename without extension "
-            "(only if known to exist on sd-server)."
-        ),
+        description="LoRA model filename without extension.",
     )
     weight: float = pydantic.Field(
         default=1.0,
@@ -227,7 +224,7 @@ def _build_generation_tools(
         options: ImageOptions | None = None,
         hires: sd_cpp.HiresOptions | None = None,
     ) -> media.JobStatus:
-        """Start an asynchronous image generation job."""
+        """Start an async image job; poll get_image_result or get_media_url."""
         opts = options or ImageOptions()
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         spec = _build_generation_spec(prompt, opts, hires, deps.default_prompts)
@@ -255,7 +252,7 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
         strength: Annotated[float | None, _STRENGTH_FIELD] = None,
         options: ImageOptions | None = None,
     ) -> media.JobStatus:
-        """Start an asynchronous image editing job from a job ID or URL."""
+        """Start an async edit job; poll get_image_result or get_media_url."""
         opts = options or ImageOptions()
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         formatted = _format_prompt(

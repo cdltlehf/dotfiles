@@ -469,14 +469,16 @@ def _score_chunks(
 
 _HEADING_FIELD = pydantic.Field(
     min_length=1,
-    description="Single-line section heading without '#'.",
+    description="Short single-line topic title (no '#').",
 )
 _CONTENT_FIELD = pydantic.Field(
     min_length=1,
-    description="Body text to store under the heading (no Markdown headings).",
+    description="Durable fact, preference, or decision to save (no headings).",
 )
 _PARENT_FIELD = pydantic.Field(
-    description="Optional existing parent heading (or 'A > B' path) to nest under.",
+    description=(
+        "Optional existing parent topic (or 'A > B' path) to nest under."
+    ),
 )
 _QUERY_FIELD = pydantic.Field(
     min_length=1,
@@ -509,7 +511,7 @@ def build_tools(
         content: Annotated[str, _CONTENT_FIELD],
         parent: Annotated[str | None, _PARENT_FIELD] = None,
     ) -> MemoryItem:
-        """Store a memory section in memories.md and index its embedding."""
+        """Save durable user facts, preferences, or decisions."""
         cleaned_heading = _validate_heading(heading, "heading")
         cleaned_content = _validate_content(content)
         cleaned_parent = (
@@ -538,7 +540,7 @@ def build_tools(
         query: Annotated[str, _QUERY_FIELD],
         limit: Annotated[int, _LIMIT_FIELD] = 5,
     ) -> MemoryRecallResult:
-        """Search memories by semantic similarity."""
+        """Search saved user preferences, facts, and past decisions."""
         cleaned_query = _require_non_empty(query, "query")
         model = store.embedding_model or "default"
         async with store.lock:
@@ -557,7 +559,7 @@ def build_tools(
     async def forget(
         memory_id: Annotated[str, _MEMORY_ID_FIELD],
     ) -> MemoryForgetResult:
-        """Delete a stored memory section (and its subsections) by ID."""
+        """Delete an outdated or unwanted memory section by ID."""
         cleaned_id = _require_non_empty(memory_id, "memory_id")
         async with store.lock:
             text = await asyncio.to_thread(_read_memories_text, store)

@@ -81,7 +81,9 @@ _VIDEO_LIST_FIELD = pydantic.Field(
 _TRANSITION_SECONDS_FIELD = pydantic.Field(
     gt=0.0,
     le=2.0,
-    description="Transition duration in seconds when transition is 'fade'.",
+    description=(
+        "Transition duration in seconds when transition is not 'none'."
+    ),
 )
 
 
@@ -364,7 +366,7 @@ def _build_clip_tools(
         *,
         options: ClipOptions | None = None,
     ) -> media.JobStatus:
-        """Start an async job turning an image (or blank color) into MP4."""
+        """Start an async image-to-MP4 job; poll with get_media_url."""
         job_id, output_path = media.allocate_artifact(store, "videos")
         work = _render_image_clip(
             store,
@@ -385,7 +387,7 @@ def _build_clip_tools(
         transition: TransitionKind = "none",
         transition_seconds: Annotated[float, _TRANSITION_SECONDS_FIELD] = 0.5,
     ) -> media.JobStatus:
-        """Start an async job concatenating video clips in sequence."""
+        """Start an async video concat job; poll with get_media_url."""
         job_id, output_path = media.allocate_artifact(store, "videos")
         options = _ConcatOptions(
             videos=videos,
