@@ -62,6 +62,11 @@
 		}
 	}
 
+	@llama host llama.*
+	handle @llama {
+		reverse_proxy llama-server:9931
+	}
+
 	@sd host sd.*
 	handle @sd {
 		reverse_proxy sd-server:1234 {
@@ -137,8 +142,7 @@
 		reverse_proxy llama-server:9931
 	}
 
-	# Keep the root fallback unauthenticated so the llama-server Web UI and /metrics remain accessible.
 	handle {
-		reverse_proxy llama-server:9931
+		respond "Not Found" 404
 	}
 }
