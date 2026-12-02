@@ -39,15 +39,15 @@ class HistoryStore(Protocol):
         context_id: str,
         messages: Sequence[Mapping[str, object]],
     ) -> None:
-        """Persist ``messages`` and evict oldest contexts past the limit."""
+        """Persist ``messages`` and evict the agent's oldest contexts."""
         ...
 
 
 class InMemoryHistoryStore:
-    """Bounded LRU in-memory history store."""
+    """In-memory history store that keeps each agent's recent contexts."""
 
     def __init__(self, max_contexts: int) -> None:
-        """Initialize an empty in-memory store capped at ``max_contexts``."""
+        """Initialize a store that keeps ``max_contexts`` per agent."""
         self._max_contexts = max_contexts
         self._histories: collections.OrderedDict[
             tuple[str, str],
@@ -64,12 +64,13 @@ class InMemoryHistoryStore:
         context_id: str,
         messages: Sequence[Mapping[str, object]],
     ) -> None:
-        """Store ``messages`` and evict the oldest context if full."""
+        """Store ``messages`` and evict the agent's oldest contexts."""
         key = (agent_name, context_id)
         self._histories[key] = [dict(message) for message in messages]
         self._histories.move_to_end(key)
-        while len(self._histories) > self._max_contexts:
-            self._histories.popitem(last=False)
+        agent_keys = [k for k in self._histories if k[0] == agent_name]
+        for stale_key in agent_keys[: -self._max_contexts]:
+            del self._histories[stale_key]
 
 
 class SqliteHistoryStore:

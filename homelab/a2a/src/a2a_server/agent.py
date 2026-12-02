@@ -95,6 +95,11 @@ class Settings:
     history_database_path: pathlib.Path | None = None
     connect: Callable[[str], pydantic_ai_mcp.MCPToolset[None]] = _connect_mcp
 
+    def __post_init__(self) -> None:
+        """Validate the settings."""
+        if self.max_contexts < 1:
+            raise ValueError("max_contexts must be positive")
+
 
 class _StreamSink:
     def __init__(
@@ -190,25 +195,15 @@ class Agent(agent_execution.AgentExecutor):
         self,
         config: AgentConfig,
         settings: Settings,
-        history_store: history.HistoryStore | None = None,
+        history_store: history.HistoryStore,
     ) -> None:
         """Initialize the agent."""
-        if settings.max_contexts < 1:
-            raise ValueError("max_contexts must be positive")
         self._config = config
         self._settings = settings
-        self._history_store: history.HistoryStore = history_store or (
-            history.SqliteHistoryStore(
-                settings.history_database_path,
-                settings.max_contexts,
-            )
-            if settings.history_database_path is not None
-            else history.InMemoryHistoryStore(settings.max_contexts)
-        )
+        self._history_store = history_store
         self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
             weakref.WeakValueDictionary()
         )
-        self._running: dict[str, asyncio.Task[None]] = {}
 
     def _lock_for(self, context_id: str) -> asyncio.Lock:
         lock = self._locks.get(context_id)
@@ -273,22 +268,12 @@ class Agent(agent_execution.AgentExecutor):
             await event_queue.enqueue_event(task)
         updater = tasks.TaskUpdater(event_queue, task.id, task.context_id)
         sink = _StreamSink(updater, str(uuid.uuid4()))
-        current = asyncio.current_task()
-        if current is not None:
-            self._running[task.id] = current
-        try:
-            await self._execute_locked(
-                task.context_id,
-                context.message,
-                updater,
-                sink,
-            )
-        except asyncio.CancelledError:
-            self._running.pop(task.id, None)
-            await updater.cancel()
-            raise
-        finally:
-            self._running.pop(task.id, None)
+        await self._execute_locked(
+            task.context_id,
+            context.message,
+            updater,
+            sink,
+        )
 
         await sink.finish()
         await updater.complete()
@@ -299,11 +284,11 @@ class Agent(agent_execution.AgentExecutor):
         context: agent_execution.RequestContext,
         event_queue: events.EventQueue,
     ) -> None:
-        """Cancel the running task for this request, if any."""
-        del event_queue
-        task_id = context.task_id
-        if task_id and (running := self._running.get(task_id)):
-            running.cancel()
+        """Do nothing, because the request handler cancels ``execute``.
+
+        The handler then marks the task canceled.
+        """
+        del context, event_queue
 
     async def _execute_locked(
         self,

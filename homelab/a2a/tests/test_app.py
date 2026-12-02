@@ -7,14 +7,13 @@ from collections.abc import Iterator
 import dataclasses
 import json
 import pathlib
+import threading
 from typing import Final
 import uuid
 
 from a2a import types as a2a_types
 from a2a.helpers import proto_helpers
-from a2a.server import agent_execution
 from a2a.server import context as server_context
-from a2a.server import events
 from google.protobuf import json_format
 import httpx2
 from mcp.server import mcpserver
@@ -432,13 +431,14 @@ def test_returns_bad_tool_arguments_to_model(
     assert llm.roles[1] == ["system", "user", "assistant", "tool"]
 
 
-def test_evicts_least_recently_used_context(
+def test_evicts_least_recently_used_context_per_agent(
     client: testclient.TestClient,
     llm: FakeLlm,
 ) -> None:
     llm.replies += [
         {"content": "A1"},
         {"content": "B1"},
+        {"content": "T1"},
         {"content": "A2"},
         {"content": "C1"},
         {"content": "A3"},
@@ -447,14 +447,16 @@ def test_evicts_least_recently_used_context(
 
     _send(client, "plain", "hi", context_id="ctx-a")
     _send(client, "plain", "hi", context_id="ctx-b")
+    _send(client, "tooled", "hi", context_id="ctx-t")
     _send(client, "plain", "again", context_id="ctx-a")
     _send(client, "plain", "hi", context_id="ctx-c")
 
     _send(client, "plain", "still here?", context_id="ctx-a")
     _send(client, "plain", "still here?", context_id="ctx-b")
 
-    assert len(llm.roles[4]) > 2
-    assert llm.roles[5] == ["system", "user"]
+    assert len(llm.roles[3]) > 2
+    assert len(llm.roles[5]) > 2
+    assert llm.roles[6] == ["system", "user"]
 
 
 def _stream_events(
@@ -679,72 +681,77 @@ def test_returns_tool_transport_error_to_model(
     assert _text(task) == "Tool failed."
 
 
-def test_cancel_stops_running_task() -> None:
-    started = asyncio.Event()
-    cancelled = False
+def test_cancel_task_stops_the_turn(tmp_path: pathlib.Path) -> None:
+    started = threading.Event()
+    cancelled = threading.Event()
 
     async def slow_handle(request: httpx2.Request) -> httpx2.Response:
         del request
-        nonlocal cancelled
         started.set()
         try:
             await asyncio.sleep(10)
         except asyncio.CancelledError:
-            cancelled = True
+            cancelled.set()
             raise
         return httpx2.Response(500)
 
-    async def run() -> list[object]:
-        config = agent.AgentConfig(name="plain", instruction="Be brief.")
-        settings = agent.Settings(
-            llm=openai.AsyncOpenAI(
-                api_key="test",
-                base_url="http://llm.invalid/v1",
-                max_retries=0,
-                http_client=openai.DefaultAsyncHttpxClient(
-                    transport=httpx2.MockTransport(slow_handle),
-                ),
+    _write_agent(tmp_path, "plain", "name: plain\ninstruction: Be brief.\n")
+    settings = agent.Settings(
+        llm=openai.AsyncOpenAI(
+            api_key="test",
+            base_url="http://llm.invalid/v1",
+            max_retries=0,
+            http_client=openai.DefaultAsyncHttpxClient(
+                transport=httpx2.MockTransport(slow_handle),
             ),
-            model="fake",
-            token_limit=1000,
-        )
-        executor = agent.Agent(config, settings)
-        queue = events.EventQueue()
-        message = proto_helpers.new_text_part("Hi")
-        a2a_message = a2a_types.Message(
-            message_id="m1",
-            context_id="c1",
-            role=a2a_types.Role.ROLE_USER,
-            parts=[message],
-        )
-        context = agent_execution.RequestContext(
-            request=a2a_types.SendMessageRequest(message=a2a_message),
-            task_id="t1",
-            context_id="c1",
-            call_context=server_context.ServerCallContext(),
-        )
-        exec_task = asyncio.create_task(executor.execute(context, queue))
-        await started.wait()
-        await executor.cancel(context, queue)
-        with pytest.raises(asyncio.CancelledError):
-            await exec_task
-        drained = []
-        while True:
-            try:
-                drained.append(
-                    await asyncio.wait_for(queue.dequeue_event(), timeout=0.05),
-                )
-            except TimeoutError:
-                break
-        return drained
-
-    events_out = asyncio.run(run())
-    assert cancelled
-    assert any(
-        getattr(getattr(ev, "status", None), "state", None)
-        == a2a_types.TaskState.TASK_STATE_CANCELED
-        for ev in events_out
+        ),
+        model="fake",
+        token_limit=1000,
     )
+    with testclient.TestClient(
+        app.create_app(tmp_path, settings, _PUBLIC_URL),
+    ) as test_client:
+
+        def call(method: str, params: dict[str, object]) -> dict[str, object]:
+            response = test_client.post(
+                "/a2a/plain",
+                headers={"A2A-Version": "1.0"},
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": method,
+                    "params": params,
+                },
+            )
+            response.raise_for_status()
+            body = response.json()
+            assert "error" not in body, body
+            return body["result"]
+
+        sent = call(
+            "SendMessage",
+            {
+                "message": {
+                    "messageId": str(uuid.uuid4()),
+                    "role": "ROLE_USER",
+                    "parts": [{"text": "Hi"}],
+                },
+                "configuration": {"returnImmediately": True},
+            },
+        )
+        task_id = json_format.ParseDict(
+            sent,
+            a2a_types.SendMessageResponse(),
+        ).task.id
+        assert started.wait(5)
+        call("CancelTask", {"id": task_id})
+        task = json_format.ParseDict(
+            call("GetTask", {"id": task_id}),
+            a2a_types.Task(),
+        )
+
+    assert cancelled.wait(5)
+    assert task.status.state == a2a_types.TaskState.TASK_STATE_CANCELED
 
 
 def test_persists_history_across_restarts(tmp_path: pathlib.Path) -> None:
