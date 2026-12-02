@@ -3,7 +3,7 @@
 
 import asyncio
 import base64
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 import contextlib
 import dataclasses
 import json
@@ -82,6 +82,10 @@ class AgentConfig(_Config):
     generate_content_config: _GenerateContentConfig = _GenerateContentConfig()
 
 
+def _connect_mcp(url: str) -> mcp.Client:
+    return mcp.Client(url, read_timeout_seconds=300.0)
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class Settings:
     """Settings shared by every agent.
@@ -99,13 +103,53 @@ class Settings:
     token_limit: int
     max_contexts: int = 64
     history_database_path: pathlib.Path | None = None
-    connect: Callable[[str], mcp.Client] = mcp.Client
+    connect: Callable[[str], mcp.Client] = _connect_mcp
 
 
-@dataclasses.dataclass(frozen=True)
 class _StreamSink:
-    on_text: Callable[[str], Awaitable[None]]
-    on_thought: Callable[[str], Awaitable[None]]
+    def __init__(
+        self,
+        updater: tasks.TaskUpdater,
+        artifact_id: str,
+    ) -> None:
+        self._updater = updater
+        self._artifact_id = artifact_id
+        self._streamed_text = False
+
+    async def on_text(self, chunk: str) -> None:
+        await self._updater.add_artifact(
+            [proto_helpers.new_text_part(chunk)],
+            artifact_id=self._artifact_id,
+            append=self._streamed_text,
+            last_chunk=False,
+        )
+        self._streamed_text = True
+
+    async def on_thought(self, chunk: str) -> None:
+        part = a2a_types.Part(text=chunk, metadata={"adk_thought": True})
+        await self._updater.start_work(
+            message=self._updater.new_agent_message([part]),
+        )
+
+    async def on_tool_start(self, name: str) -> None:
+        await self._updater.start_work(
+            message=self._updater.new_agent_message(
+                [proto_helpers.new_text_part(f"Calling {name}...")],
+            ),
+        )
+
+    async def on_files(self, parts: list[a2a_types.Part]) -> None:
+        if parts:
+            await self._updater.add_artifact(parts, last_chunk=True)
+
+    async def finish(self) -> None:
+        if self._streamed_text:
+            await self._updater.add_artifact(
+                [],
+                artifact_id=self._artifact_id,
+                append=True,
+                last_chunk=True,
+            )
 
 
 def _extract_reasoning(delta: chat.chat_completion_chunk.ChoiceDelta) -> str:
@@ -168,30 +212,12 @@ class Agent(agent_execution.AgentExecutor):
             task = proto_helpers.new_task_from_user_message(context.message)
             await event_queue.enqueue_event(task)
         updater = tasks.TaskUpdater(event_queue, task.id, task.context_id)
-
-        artifact_id = str(uuid.uuid4())
-        streamed_text = False
-
-        async def on_text(chunk: str) -> None:
-            nonlocal streamed_text
-            await updater.add_artifact(
-                [proto_helpers.new_text_part(chunk)],
-                artifact_id=artifact_id,
-                append=streamed_text,
-                last_chunk=False,
-            )
-            streamed_text = True
-
-        async def on_thought(chunk: str) -> None:
-            part = a2a_types.Part(text=chunk, metadata={"adk_thought": True})
-            await updater.start_work(message=updater.new_agent_message([part]))
-
-        sink = _StreamSink(on_text=on_text, on_thought=on_thought)
+        sink = _StreamSink(updater, str(uuid.uuid4()))
         current = asyncio.current_task()
         if current is not None:
             self._running[task.id] = current
         try:
-            files = await self._execute_locked(
+            await self._execute_locked(
                 task.context_id,
                 context.message,
                 updater,
@@ -204,15 +230,7 @@ class Agent(agent_execution.AgentExecutor):
         finally:
             self._running.pop(task.id, None)
 
-        if streamed_text:
-            await updater.add_artifact(
-                files,
-                artifact_id=artifact_id,
-                append=True,
-                last_chunk=True,
-            )
-        elif files:
-            await updater.add_artifact(files, last_chunk=True)
+        await sink.finish()
         await updater.complete()
 
     async def _execute_locked(
@@ -221,7 +239,7 @@ class Agent(agent_execution.AgentExecutor):
         message: a2a_types.Message,
         updater: tasks.TaskUpdater,
         sink: _StreamSink,
-    ) -> list[a2a_types.Part]:
+    ) -> None:
         async with self._lock_for(context_id):
             await updater.start_work()
             loaded = await asyncio.to_thread(
@@ -230,14 +248,13 @@ class Agent(agent_execution.AgentExecutor):
                 context_id,
             )
             turn: list[Message] = [_user_message(message)]
-            files, budget = await self._run_turn(loaded, turn, sink)
+            budget = await self._run_turn(loaded, turn, sink)
             await asyncio.to_thread(
                 self._history_store.save,
                 self._config.name,
                 context_id,
                 _trim([*loaded, *turn], budget),
             )
-            return files
 
     @override
     async def cancel(
@@ -256,13 +273,12 @@ class Agent(agent_execution.AgentExecutor):
         history: list[Message],
         turn: list[Message],
         sink: _StreamSink,
-    ) -> tuple[list[a2a_types.Part], int]:
+    ) -> int:
         """Call the LLM and tools until it replies, appending to ``turn``."""
         system: Message = {
             "role": "system",
             "content": f"{self._config.instruction}\n\n{_SILENT_REPLY_INSTRUCTION}",
         }
-        files: list[a2a_types.Part] = []
         async with contextlib.AsyncExitStack() as stack:
             clients = [
                 await stack.enter_async_context(
@@ -294,14 +310,15 @@ class Agent(agent_execution.AgentExecutor):
                 )
                 turn.append(_assistant_message(reply or None, calls))
                 if not calls:
-                    return files, budget
+                    return budget
                 for call in calls:
+                    await sink.on_tool_start(call.function.name)
                     content, links = await _call_tool(
                         routes,
                         call,
                         max_tool_chars,
                     )
-                    files += links
+                    await sink.on_files(links)
                     turn.append(
                         {
                             "role": "tool",
@@ -503,12 +520,27 @@ def _function_tool(tool: mcp_types.Tool) -> chat.ChatCompletionToolUnionParam:
     }
 
 
+def _tool_content_text(item: mcp_types.ContentBlock) -> str:
+    """Format one MCP tool result content block as text for the LLM."""
+    match item:
+        case mcp_types.TextContent(text=text):
+            return text
+        case mcp_types.ImageContent(mime_type=mime_type):
+            return f"[{mime_type} image returned]"
+        case mcp_types.AudioContent(mime_type=mime_type):
+            return f"[{mime_type} audio returned]"
+        case mcp_types.ResourceLink(uri=uri, mime_type=mime_type):
+            return f"[{mime_type or 'resource'}: {uri}]"
+        case mcp_types.EmbeddedResource(resource=resource):
+            return f"[resource: {resource.uri}]"
+        case _:
+            return f"[{item.type} content returned]"
+
+
 def _tool_text(result: mcp_types.CallToolResult, max_chars: int) -> str:
     """Return the text content of a tool result for the LLM."""
     text = "\n".join(
-        item.text
-        for item in result.content
-        if isinstance(item, mcp_types.TextContent)
+        line for item in result.content if (line := _tool_content_text(item))
     )
     if result.is_error:
         text = f"Error: {text}"

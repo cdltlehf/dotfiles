@@ -29,9 +29,13 @@ EOF
   exit 1
 fi
 
+models_dir="${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}"
 case "${MODAL}" in
-responses | embeddings | speech | transcriptions | image-generations | upscalers | loras)
-  dest="${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/${MODAL}"
+responses | embeddings | speech | transcriptions | image-generations)
+  dest="${models_dir}/${MODAL}"
+  ;;
+upscalers | loras)
+  dest="${models_dir}/image-generations/${MODAL}"
   ;;
 *)
   error "Invalid MODAL '${MODAL}'. Must be one of: responses, embeddings, speech, transcriptions, image-generations, upscalers, loras"

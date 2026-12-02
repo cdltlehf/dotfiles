@@ -7,7 +7,7 @@ services:
     container_name: mcp-server
     restart: unless-stopped
     environment:
-      - MCP_ALLOWED_HOSTS=localhost,gateway,mcp-server,${SELFHOST_MCP_ALLOWED_HOSTS:-}
+      - MCP_ALLOWED_HOSTS=localhost,gateway,mcp-server,mcp.localhost,mcp.${SELFHOST_DOMAIN:-localhost},${SELFHOST_MCP_ALLOWED_HOSTS:-}
       - MCP_PUBLIC_URL=${SELFHOST_MCP_PUBLIC_URL:-}
       - MCP_MEDIA_DIR=/data
       - MCP_MEMORY_DATABASE_PATH=/data/memory/memory.db

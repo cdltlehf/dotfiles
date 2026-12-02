@@ -210,6 +210,7 @@ def test_disabled_memory_registers_no_tools(
 ) -> None:
     monkeypatch.setenv("MCP_GATEWAY_BASE_URL", "http://llm.invalid/v1")
     monkeypatch.setenv("MCP_GATEWAY_API_KEY", "test")
+    monkeypatch.setenv("MCP_ENABLE_SPEECH", "0")
     monkeypatch.setenv("MCP_ENABLE_MEMORY", "0")
     server = app.create_mcp()
 

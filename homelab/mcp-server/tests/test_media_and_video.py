@@ -67,6 +67,8 @@ def test_serves_media_kinds_and_rejects_invalid(
     monkeypatch.setenv("MCP_GATEWAY_BASE_URL", "http://llm.invalid/v1")
     monkeypatch.setenv("MCP_GATEWAY_API_KEY", "test")
     monkeypatch.setenv("MCP_MEDIA_DIR", str(tmp_path))
+    monkeypatch.setenv("MCP_ENABLE_SPEECH", "0")
+    monkeypatch.setenv("MCP_ENABLE_MEMORY", "0")
 
     image_id = uuid.uuid4().hex
     audio_id = uuid.uuid4().hex
@@ -226,43 +228,42 @@ def test_atomic_video_pipeline_end_to_end(
                     "image": f"http://localhost:18001/media/images/{img2}.png",
                     "options": {
                         "duration": 0.4,
-                        "width": 320,
-                        "height": 240,
                         "fps": 12,
-                        "fit": "cover",
-                    },
-                },
-            )
-        ).structured_content["job_id"]
-        blank = (
-            await mcp.call_tool(
-                "start_image_to_video",
-                {
-                    "options": {
-                        "duration": 0.3,
-                        "width": 320,
-                        "height": 240,
-                        "fps": 12,
-                        "background_color": "#000000",
                     },
                 },
             )
         ).structured_content["job_id"]
 
-        for cid in (clip1, clip2, blank):
+        for cid in (clip1, clip2):
             await _wait_video(cid)
 
         concat_id = (
             await mcp.call_tool(
                 "start_concat_videos",
                 {
-                    "videos": [clip1, blank, f"/media/videos/{clip2}.mp4"],
+                    "videos": [clip1, f"/media/videos/{clip2}.mp4"],
                     "transition": "fade",
                     "transition_seconds": 0.1,
                 },
             )
         ).structured_content["job_id"]
         await _wait_video(concat_id)
+
+        bad_fade_id = (
+            await mcp.call_tool(
+                "start_concat_videos",
+                {
+                    "videos": [clip1, f"/media/videos/{clip2}.mp4"],
+                    "transition": "fade",
+                    "transition_seconds": 0.3,
+                },
+            )
+        ).structured_content["job_id"]
+        bad_fade = await mcp.call_tool(
+            "get_media_url",
+            {"job_id": bad_fade_id, "wait_seconds": 15.0},
+        )
+        assert bad_fade.structured_content["status"] == "failed"
 
         aud_concat = await mcp.call_tool(
             "concat_audio",

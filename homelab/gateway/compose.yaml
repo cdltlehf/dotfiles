@@ -7,6 +7,7 @@ services:
       - "127.0.0.1:18000:8000"
     environment:
       - API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
+      - SELFHOST_DOMAIN=${SELFHOST_DOMAIN:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:

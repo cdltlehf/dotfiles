@@ -3,6 +3,7 @@
 
 import asyncio
 import dataclasses
+import json
 import pathlib
 import shutil
 import tempfile
@@ -66,10 +67,54 @@ async def _fetch_audio_upload(
     return filename, audio_bytes, content_type or "application/octet-stream"
 
 
+_CHANNEL_LAYOUTS: Final[dict[int, str]] = {
+    1: "mono",
+    2: "stereo",
+}
+
+
+async def _probe_audio_format(path: pathlib.Path) -> tuple[int, str]:
+    stdout = await media.run_process(
+        "ffprobe",
+        "-v",
+        "error",
+        "-print_format",
+        "json",
+        "-show_streams",
+        str(path),
+    )
+    payload = json.loads(stdout.decode())
+    streams = payload.get("streams", [])
+    audio_stream = next(
+        (s for s in streams if s.get("codec_type") == "audio"),
+        None,
+    )
+    if audio_stream is None:
+        raise ValueError("Audio stream format unavailable.")
+    raw_rate = audio_stream.get("sample_rate")
+    try:
+        sample_rate = int(raw_rate)
+    except (TypeError, ValueError) as error:
+        raise ValueError(
+            f"Audio sample rate unavailable ({raw_rate or 'empty'}).",
+        ) from error
+    if sample_rate <= 0:
+        raise ValueError("Audio sample rate must be positive.")
+    layout = audio_stream.get("channel_layout")
+    if isinstance(layout, str) and layout:
+        return sample_rate, layout
+    channels = audio_stream.get("channels")
+    if isinstance(channels, int) and channels > 0:
+        return sample_rate, _CHANNEL_LAYOUTS.get(channels, f"{channels}c")
+    raise ValueError("Audio channel layout unavailable.")
+
+
 def _build_audio_concat_command(
     clip_paths: list[pathlib.Path],
     rendered: pathlib.Path,
     gap_seconds: float,
+    sample_rate: int,
+    channel_layout: str,
 ) -> list[str]:
     cmd = ["ffmpeg", "-y"]
     filters: list[str] = []
@@ -77,8 +122,8 @@ def _build_audio_concat_command(
     for index, clip_path in enumerate(clip_paths):
         cmd.extend(["-i", str(clip_path)])
         filters.append(
-            f"[{index}:a]aresample=44100,"
-            f"aformat=channel_layouts=stereo[a{index}]",
+            f"[{index}:a]aresample={sample_rate},"
+            f"aformat=channel_layouts={channel_layout}[a{index}]",
         )
         inputs.append(f"[a{index}]")
         if gap_seconds > 0 and index < len(clip_paths) - 1:
@@ -89,7 +134,7 @@ def _build_audio_concat_command(
                 "-t",
                 f"{gap_seconds:.6f}",
                 "-i",
-                "anullsrc=r=44100:cl=stereo",
+                f"anullsrc=r={sample_rate}:cl={channel_layout}",
             ])
             inputs.append(f"[{gap_idx}:a]")
     filters.append(f"{''.join(inputs)}concat=n={len(inputs)}:v=0:a=1[aout]")
@@ -125,8 +170,15 @@ async def _concat_audio_files(
             clip_path = tmp / f"audio_{index}{suffix}"
             await asyncio.to_thread(clip_path.write_bytes, data)
             clip_paths.append(clip_path)
+        sample_rate, channel_layout = await _probe_audio_format(clip_paths[0])
         rendered = tmp / "output.wav"
-        cmd = _build_audio_concat_command(clip_paths, rendered, gap_seconds)
+        cmd = _build_audio_concat_command(
+            clip_paths,
+            rendered,
+            gap_seconds,
+            sample_rate,
+            channel_layout,
+        )
         await media.run_process(*cmd)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
     return audio_id

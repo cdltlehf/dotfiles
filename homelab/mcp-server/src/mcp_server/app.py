@@ -95,14 +95,24 @@ def _build_optional_tools(
             ),
         )
     if os.environ.get("MCP_ENABLE_SPEECH", "1") == "1":
+        speech_model = os.environ.get("MCP_SPEECH_MODEL", "").strip()
+        if not speech_model:
+            raise ValueError(
+                "MCP_SPEECH_MODEL is required when MCP_ENABLE_SPEECH=1.",
+            )
         collected.extend(
             speech.build_tools(
                 gateway_client,
                 media_store,
-                speech_model=os.environ.get("MCP_SPEECH_MODEL") or "default",
+                speech_model=speech_model,
             ),
         )
     if os.environ.get("MCP_ENABLE_MEMORY", "1") == "1":
+        embedding_model = os.environ.get("MCP_EMBEDDING_MODEL", "").strip()
+        if not embedding_model:
+            raise ValueError(
+                "MCP_EMBEDDING_MODEL is required when MCP_ENABLE_MEMORY=1.",
+            )
         collected.extend(
             memory.build_tools(
                 gateway_client,
@@ -110,8 +120,7 @@ def _build_optional_tools(
                     os.environ.get("MCP_MEMORY_DATABASE_PATH")
                     or "/data/memory/memory.db",
                 ),
-                embedding_model=os.environ.get("MCP_EMBEDDING_MODEL")
-                or "default",
+                embedding_model=embedding_model,
             ),
         )
     return collected

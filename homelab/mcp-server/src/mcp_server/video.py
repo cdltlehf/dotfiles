@@ -18,7 +18,7 @@ from mcp_server import media
 from mcp_server import tool
 
 _MAX_VIDEO_BYTES: Final[int] = 200 * 1024 * 1024
-_DEFAULT_VIDEO_SIZE: Final[tuple[int, int]] = (1280, 720)
+_MAX_CLIP_DIMENSION: Final[int] = 1920
 _MAX_FADE_RATIO: Final[float] = 0.4
 _H264_ARGS: Final[tuple[str, ...]] = (
     "-c:v",
@@ -62,9 +62,7 @@ TransitionKind = Literal[
 ]
 
 _IMAGE_SOURCE_FIELD = pydantic.Field(
-    description=(
-        "Source image URL or completed image ID (omit for a solid-color clip)."
-    ),
+    description="Source image URL or completed image ID.",
 )
 _AUDIO_SOURCE_FIELD = pydantic.Field(
     description="Source audio: an HTTP/HTTPS URL or a generated audio ID.",
@@ -90,27 +88,32 @@ _TRANSITION_SECONDS_FIELD = pydantic.Field(
 
 
 class ClipOptions(pydantic.BaseModel):
-    """Rendering options for turning an image or color into an MP4 clip."""
+    """Rendering options for turning an image into an MP4 clip."""
 
     duration: float = pydantic.Field(
-        default=3.0,
         gt=0.0,
         le=300.0,
         description="Clip duration in seconds.",
     )
-    width: int = pydantic.Field(
-        default=1280,
+    width: int | None = pydantic.Field(
+        default=None,
         gt=0,
-        le=1920,
+        le=_MAX_CLIP_DIMENSION,
         multiple_of=2,
-        description="Output video width in pixels (even, max 1920).",
+        description=(
+            "Output video width in pixels (even, max 1920). "
+            "Omit with height to use the source image's dimensions."
+        ),
     )
-    height: int = pydantic.Field(
-        default=720,
+    height: int | None = pydantic.Field(
+        default=None,
         gt=0,
-        le=1920,
+        le=_MAX_CLIP_DIMENSION,
         multiple_of=2,
-        description="Output video height in pixels (even, max 1920).",
+        description=(
+            "Output video height in pixels (even, max 1920). "
+            "Omit with width to use the source image's dimensions."
+        ),
     )
     fps: int = pydantic.Field(
         default=24,
@@ -171,8 +174,42 @@ async def _probe_path(path: pathlib.Path) -> MediaInfo:
     )
 
 
-def _build_scale_filter(options: ClipOptions) -> str:
-    w, h = options.width, options.height
+async def _probe_dimensions(path: pathlib.Path) -> tuple[int, int]:
+    stdout = await media.run_process(
+        "ffprobe",
+        "-v",
+        "error",
+        "-print_format",
+        "json",
+        "-show_streams",
+        str(path),
+    )
+    payload = json.loads(stdout.decode())
+    streams = payload.get("streams", [])
+    video_stream = next(
+        (s for s in streams if s.get("codec_type") == "video"),
+        None,
+    )
+    width = video_stream.get("width") if video_stream else None
+    height = video_stream.get("height") if video_stream else None
+    if (
+        not isinstance(width, int)
+        or not isinstance(height, int)
+        or width <= 0
+        or height <= 0
+    ):
+        raise ValueError("Image dimensions unavailable.")
+    if max(width, height) > _MAX_CLIP_DIMENSION:
+        scale = _MAX_CLIP_DIMENSION / max(width, height)
+        width = round(width * scale)
+        height = round(height * scale)
+    even_w = max(2, (width // 2) * 2)
+    even_h = max(2, (height // 2) * 2)
+    return even_w, even_h
+
+
+def _build_scale_filter(options: ClipOptions, size: tuple[int, int]) -> str:
+    w, h = size
     if options.fit == "cover":
         return (
             f"scale={w}:{h}:force_original_aspect_ratio=increase,"
@@ -188,26 +225,11 @@ def _build_scale_filter(options: ClipOptions) -> str:
 
 
 def _build_clip_command(
-    image_path: pathlib.Path | None,
+    image_path: pathlib.Path,
     rendered: pathlib.Path,
     options: ClipOptions,
+    size: tuple[int, int],
 ) -> list[str]:
-    if image_path is None:
-        color_src = (
-            f"color=c={options.background_color}:"
-            f"s={options.width}x{options.height}:"
-            f"r={options.fps}:d={options.duration:.6f}"
-        )
-        return [
-            "ffmpeg",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            color_src,
-            *_H264_ARGS,
-            str(rendered),
-        ]
     return [
         "ffmpeg",
         "-y",
@@ -218,7 +240,7 @@ def _build_clip_command(
         "-i",
         str(image_path),
         "-vf",
-        _build_scale_filter(options),
+        _build_scale_filter(options, size),
         *_H264_ARGS,
         str(rendered),
     ]
@@ -228,24 +250,28 @@ async def _render_image_clip(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
     output_path: pathlib.Path,
-    spec: tuple[str | None, ClipOptions],
+    spec: tuple[str, ClipOptions],
 ) -> None:
     image, options = spec
+    if (options.width is None) != (options.height is None):
+        raise ValueError("Both width and height must be provided together.")
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
-        image_path: pathlib.Path | None = None
-        if image is not None:
-            data, _, _ = await media.fetch_media(
-                store,
-                http_client,
-                image,
-                expected_kind="images",
-                max_bytes=media.MAX_IMAGE_BYTES,
-            )
-            image_path = tmp / "input.png"
-            await asyncio.to_thread(image_path.write_bytes, data)
+        data, _, _ = await media.fetch_media(
+            store,
+            http_client,
+            image,
+            expected_kind="images",
+            max_bytes=media.MAX_IMAGE_BYTES,
+        )
+        image_path = tmp / "input.png"
+        await asyncio.to_thread(image_path.write_bytes, data)
+        if options.width is not None and options.height is not None:
+            size = (options.width, options.height)
+        else:
+            size = await _probe_dimensions(image_path)
         rendered = tmp / "output.mp4"
-        cmd = _build_clip_command(image_path, rendered, options)
+        cmd = _build_clip_command(image_path, rendered, options, size)
         await media.run_process(*cmd)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
@@ -254,9 +280,10 @@ def _build_concat_filters(
     infos: list[MediaInfo],
     options: _ConcatOptions,
 ) -> list[str]:
-    default_w, default_h = _DEFAULT_VIDEO_SIZE
-    base_w = infos[0].width or default_w
-    base_h = infos[0].height or default_h
+    base_w = infos[0].width
+    base_h = infos[0].height
+    if base_w is None or base_h is None:
+        raise ValueError("First video clip is missing stream dimensions.")
     filters = [
         f"[{i}:v]scale={base_w}:{base_h}:force_original_aspect_ratio=decrease,"
         f"pad={base_w}:{base_h}:(ow-iw)/2:(oh-ih)/2:color=#000000,"
@@ -271,11 +298,14 @@ def _build_concat_filters(
     elapsed = 0.0
     for index in range(1, len(infos)):
         prev_dur = infos[index - 1].duration
-        fade = min(
-            options.transition_seconds,
-            prev_dur * _MAX_FADE_RATIO,
-            infos[index].duration * _MAX_FADE_RATIO,
-        )
+        cur_dur = infos[index].duration
+        max_fade = min(prev_dur, cur_dur) * _MAX_FADE_RATIO
+        if options.transition_seconds > max_fade:
+            raise ValueError(
+                f"transition_seconds ({options.transition_seconds}s) exceeds "
+                f"maximum allowed ({max_fade:.3f}s) for clip durations.",
+            )
+        fade = options.transition_seconds
         elapsed += prev_dur - fade
         out = "[vout]" if index == len(infos) - 1 else f"[vx{index}]"
         filters.append(
@@ -364,9 +394,8 @@ def _build_clip_tools(
     http_client: httpx.AsyncClient,
 ) -> tuple[tool.Tool, ...]:
     def start_image_to_video(
-        image: Annotated[str | None, _IMAGE_SOURCE_FIELD] = None,
-        *,
-        options: ClipOptions | None = None,
+        image: Annotated[str, _IMAGE_SOURCE_FIELD],
+        options: ClipOptions,
     ) -> media.JobStatus:
         """Start an async image-to-MP4 job; poll with get_media_url."""
         job_id, output_path = media.allocate_artifact(store, "videos")
@@ -374,7 +403,7 @@ def _build_clip_tools(
             store,
             http_client,
             output_path,
-            (image, options or ClipOptions()),
+            (image, options),
         )
         return store.jobs.submit(
             job_id,

@@ -6,6 +6,7 @@
 
 # Shared
 export SELFHOST_API_KEY="your-secret-api-key"
+# export SELFHOST_DOMAIN=""  # default: localhost
 
 # Model overrides (default: first entry in ${SELFHOST_MODELS_DIR:-$XDG_DATA_HOME/models}/*)
 # export SELFHOST_MODELS_DIR=""  # default: $XDG_DATA_HOME/models

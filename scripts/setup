@@ -48,7 +48,8 @@ mkdir -p \
   "${XDG_DATA_HOME}/models/speech" \
   "${XDG_DATA_HOME}/models/transcriptions" \
   "${XDG_DATA_HOME}/models/image-generations" \
-  "${XDG_DATA_HOME}/models/upscalers" \
+  "${XDG_DATA_HOME}/models/image-generations/upscalers" \
+  "${XDG_DATA_HOME}/models/image-generations/loras" \
   "${XDG_STATE_HOME}/dotfiles"
 
 export __DOTFILES_LINKS="${XDG_STATE_HOME}/dotfiles/links"

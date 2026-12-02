@@ -53,7 +53,7 @@ embeddings_vars := SELFHOST_EMBEDDINGS_MODEL
 speech_vars := SELFHOST_SPEECH_MODEL
 transcriptions_vars := SELFHOST_TRANSCRIPTIONS_MODEL
 image-generations_vars := SELFHOST_IMAGE_GENERATIONS_MODEL
-image-generations_dirs := $(SELFHOST_MODELS_DIR)/upscalers $(SELFHOST_MODELS_DIR)/loras
+image-generations_dirs := $(SELFHOST_MODELS_DIR)/image-generations/upscalers $(SELFHOST_MODELS_DIR)/image-generations/loras
 
 compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)" $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
 required_dirs := $(SELFHOST_MCP_DATA_DIR) $(SELFHOST_A2A_STATE_DIR) $(foreach p,$(profiles),$($(p)_dirs))

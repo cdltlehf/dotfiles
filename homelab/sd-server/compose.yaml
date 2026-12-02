@@ -12,12 +12,12 @@ services:
       - /dev/dri:/dev/dri
     volumes:
       - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/image-generations:/models:ro
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/upscalers:/upscalers:ro
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/loras:/loras:ro
+    # Placeholder fallback: compose evaluates :? even when this profile is off;
+    # homelab/Makefile sets SELFHOST_IMAGE_GENERATIONS_MODEL when active.
     command: [
-      "--model", "/models/${SELFHOST_IMAGE_GENERATIONS_MODEL:-image.gguf}",
-      "--hires-upscalers-dir", "/upscalers",
-      "--lora-model-dir", "/loras",
+      "--model", "/models/${SELFHOST_IMAGE_GENERATIONS_MODEL:-missing}",
+      "--hires-upscalers-dir", "/models/upscalers",
+      "--lora-model-dir", "/models/loras",
       "--vae-tiling",
       "--seed", "-1",
       "--listen-ip", "0.0.0.0",
