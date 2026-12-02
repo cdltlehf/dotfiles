@@ -3,6 +3,7 @@
 
 import asyncio
 import io
+from itertools import starmap
 import math
 import pathlib
 import struct
@@ -41,6 +42,15 @@ def _make_wav(seconds: float = 0.4, sample_rate: int = 8000) -> bytes:
         ]
         wav.writeframes(struct.pack(f"<{frames}h", *samples))
     return buf.getvalue()
+
+
+def _peak(path: pathlib.Path, start: float, end: float) -> int:
+    with wave.open(str(path), "rb") as wav:
+        assert wav.getsampwidth() == 2
+        rate = wav.getframerate()
+        wav.setpos(int(start * rate))
+        frames = wav.readframes(int((end - start) * rate))
+    return max(starmap(abs, struct.iter_unpack("<h", frames)))
 
 
 @pytest.fixture
@@ -168,6 +178,7 @@ def test_atomic_video_pipeline_end_to_end(
     img1 = uuid.uuid4().hex
     img2 = uuid.uuid4().hex
     aud = uuid.uuid4().hex
+    aud2 = uuid.uuid4().hex
     (media_store.media_dir / "images" / f"{img1}.png").write_bytes(
         _make_png((255, 0, 0)),
     )
@@ -175,6 +186,9 @@ def test_atomic_video_pipeline_end_to_end(
         _make_png((0, 0, 255)),
     )
     (media_store.media_dir / "audio" / f"{aud}.wav").write_bytes(_make_wav(0.6))
+    (media_store.media_dir / "audio" / f"{aud2}.wav").write_bytes(
+        _make_wav(0.3, sample_rate=16000),
+    )
 
     mcp = mcpserver.MCPServer("test-video")
     client = httpx.AsyncClient()
@@ -228,7 +242,7 @@ def test_atomic_video_pipeline_end_to_end(
                     "image": f"http://localhost:18001/media/images/{img2}.png",
                     "options": {
                         "duration": 0.4,
-                        "fps": 12,
+                        "fps": 24,
                     },
                 },
             )
@@ -267,10 +281,23 @@ def test_atomic_video_pipeline_end_to_end(
 
         aud_concat = await mcp.call_tool(
             "concat_audio",
-            {"audio_list": [aud, aud], "gap_seconds": 0.2},
+            {"audio_list": [aud, aud2], "gap_seconds": 0.2},
         )
         joined_audio_url = aud_concat.structured_content["url"]
         assert joined_audio_url.startswith("/media/audio/")
+        probed_joined = await mcp.call_tool(
+            "probe_media",
+            {"source": joined_audio_url},
+        )
+        assert probed_joined.structured_content["duration"] == pytest.approx(
+            1.1,
+            abs=0.05,
+        )
+        joined_path = media_store.media_dir / joined_audio_url.removeprefix(
+            "/media/",
+        )
+        assert _peak(joined_path, 0.65, 0.75) == 0
+        assert _peak(joined_path, 0.9, 1.0) > 0
 
         merged = await mcp.call_tool(
             "merge_video_audio",

@@ -19,6 +19,7 @@ from mcp_server import tool
 
 _MAX_VIDEO_BYTES: Final[int] = 200 * 1024 * 1024
 _MAX_CLIP_DIMENSION: Final[int] = 1920
+_DEFAULT_FPS: Final = 24
 _MAX_FADE_RATIO: Final[float] = 0.4
 _H264_ARGS: Final[tuple[str, ...]] = (
     "-c:v",
@@ -116,7 +117,7 @@ class ClipOptions(pydantic.BaseModel):
         ),
     )
     fps: int = pydantic.Field(
-        default=24,
+        default=_DEFAULT_FPS,
         ge=1,
         le=60,
         description="Output video frame rate.",
@@ -208,6 +209,23 @@ async def _probe_dimensions(path: pathlib.Path) -> tuple[int, int]:
     return even_w, even_h
 
 
+async def _probe_frame_rate(path: pathlib.Path) -> str:
+    stdout = await media.run_process(
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=avg_frame_rate",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(path),
+    )
+    rate = stdout.decode().strip()
+    return rate if rate and not rate.startswith("0/") else str(_DEFAULT_FPS)
+
+
 def _build_scale_filter(options: ClipOptions, size: tuple[int, int]) -> str:
     w, h = size
     if options.fit == "cover":
@@ -257,15 +275,14 @@ async def _render_image_clip(
         raise ValueError("Both width and height must be provided together.")
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
-        data, _, _ = await media.fetch_media(
+        image_path = await media.fetch_media_file(
             store,
             http_client,
             image,
+            tmp,
             expected_kind="images",
             max_bytes=media.MAX_IMAGE_BYTES,
         )
-        image_path = tmp / "input.png"
-        await asyncio.to_thread(image_path.write_bytes, data)
         if options.width is not None and options.height is not None:
             size = (options.width, options.height)
         else:
@@ -278,6 +295,7 @@ async def _render_image_clip(
 
 def _build_concat_filters(
     infos: list[MediaInfo],
+    frame_rate: str,
     options: _ConcatOptions,
 ) -> list[str]:
     base_w = infos[0].width
@@ -287,7 +305,7 @@ def _build_concat_filters(
     filters = [
         f"[{i}:v]scale={base_w}:{base_h}:force_original_aspect_ratio=decrease,"
         f"pad={base_w}:{base_h}:(ow-iw)/2:(oh-ih)/2:color=#000000,"
-        f"setsar=1,format=yuv420p[v{i}]"
+        f"setsar=1,fps={frame_rate},settb=AVTB,format=yuv420p[v{i}]"
         for i in range(len(infos))
     ]
     if options.transition == "none":
@@ -319,13 +337,14 @@ def _build_concat_filters(
 def _build_concat_command(
     clip_paths: list[pathlib.Path],
     infos: list[MediaInfo],
+    frame_rate: str,
     rendered: pathlib.Path,
     options: _ConcatOptions,
 ) -> list[str]:
     cmd = ["ffmpeg", "-y"]
     for path in clip_paths:
         cmd.extend(["-i", str(path)])
-    filters = _build_concat_filters(infos, options)
+    filters = _build_concat_filters(infos, frame_rate, options)
     cmd.extend([
         "-filter_complex",
         ";".join(filters),
@@ -345,23 +364,28 @@ async def _render_concat(
 ) -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
-        clip_paths: list[pathlib.Path] = []
-        infos: list[MediaInfo] = []
-        for index, source in enumerate(options.videos):
-            data, _, _ = await media.fetch_media(
+        clip_paths = [
+            await media.fetch_media_file(
                 store,
                 http_client,
                 source,
+                tmp,
                 expected_kind="videos",
                 max_bytes=_MAX_VIDEO_BYTES,
             )
-            clip_path = tmp / f"clip_{index}.mp4"
-            await asyncio.to_thread(clip_path.write_bytes, data)
-            clip_paths.append(clip_path)
-            infos.append(await _probe_path(clip_path))
+            for source in options.videos
+        ]
+        infos = [await _probe_path(path) for path in clip_paths]
 
         rendered = tmp / "output.mp4"
-        cmd = _build_concat_command(clip_paths, infos, rendered, options)
+        frame_rate = await _probe_frame_rate(clip_paths[0])
+        cmd = _build_concat_command(
+            clip_paths,
+            infos,
+            frame_rate,
+            rendered,
+            options,
+        )
         await media.run_process(*cmd)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
@@ -375,15 +399,13 @@ def _build_probe_tools(
     ) -> MediaInfo:
         """Inspect duration, dimensions, and stream presence of media."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            data, name, _ = await media.fetch_media(
+            path = await media.fetch_media_file(
                 store,
                 http_client,
                 source,
+                pathlib.Path(tmpdir),
                 max_bytes=_MAX_VIDEO_BYTES,
             )
-            suffix = pathlib.PurePosixPath(name).suffix or ".bin"
-            path = pathlib.Path(tmpdir) / f"probe{suffix}"
-            await asyncio.to_thread(path.write_bytes, data)
             return await _probe_path(path)
 
     return (probe_media,)
@@ -445,25 +467,22 @@ async def _mux_video_audio(
     video_id, output_path = media.allocate_artifact(store, "videos")
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
-        vid_bytes, _, _ = await media.fetch_media(
+        vid_path = await media.fetch_media_file(
             store,
             http_client,
             video,
+            tmp,
             expected_kind="videos",
             max_bytes=_MAX_VIDEO_BYTES,
         )
-        aud_bytes, aud_name, _ = await media.fetch_media(
+        aud_path = await media.fetch_media_file(
             store,
             http_client,
             audio,
+            tmp,
             expected_kind="audio",
             max_bytes=media.MAX_AUDIO_BYTES,
         )
-        vid_path = tmp / "input.mp4"
-        aud_suffix = pathlib.PurePosixPath(aud_name).suffix or ".wav"
-        aud_path = tmp / f"audio{aud_suffix}"
-        await asyncio.to_thread(vid_path.write_bytes, vid_bytes)
-        await asyncio.to_thread(aud_path.write_bytes, aud_bytes)
         rendered = tmp / "output.mp4"
         await media.run_process(
             "ffmpeg",

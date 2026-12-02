@@ -365,28 +365,30 @@ def _local_media_path(
     return found
 
 
-async def fetch_media(
+async def _checked_local_media(
     store: MediaStore,
-    http_client: httpx.AsyncClient,
     source: str,
-    *,
-    expected_kind: MediaKind | None = None,
+    expected_kind: MediaKind | None,
     max_bytes: int,
-) -> tuple[bytes, str, str]:
-    """Read local server media directly, or fetch external public URLs."""
+) -> tuple[MediaKind, pathlib.Path] | None:
     kinds: tuple[MediaKind, ...] = (
         (expected_kind,) if expected_kind is not None else tuple(MEDIA_TYPES)
     )
     local = _local_media_path(store, source, kinds)
     if local is not None:
-        kind, local_path = local
-        _, default_mime = MEDIA_TYPES[kind]
+        _, local_path = local
         size = await asyncio.to_thread(lambda: local_path.stat().st_size)
         if size > max_bytes:
             raise ValueError("Media file exceeds size limit.")
-        data = await asyncio.to_thread(local_path.read_bytes)
-        return data, local_path.name, default_mime
+    return local
 
+
+async def _fetch_external_media(
+    http_client: httpx.AsyncClient,
+    source: str,
+    expected_kind: MediaKind | None,
+    max_bytes: int,
+) -> tuple[bytes, str, str]:
     data, final_url, content_type, _ = await net.fetch_limited(
         http_client,
         source,
@@ -400,6 +402,61 @@ async def fetch_media(
     )
     filename = pathlib.PurePosixPath(url_path).name or default_name
     return data, filename, content_type
+
+
+async def fetch_media(
+    store: MediaStore,
+    http_client: httpx.AsyncClient,
+    source: str,
+    *,
+    expected_kind: MediaKind | None = None,
+    max_bytes: int,
+) -> tuple[bytes, str, str]:
+    """Read local server media directly, or fetch external public URLs."""
+    local = await _checked_local_media(store, source, expected_kind, max_bytes)
+    if local is not None:
+        kind, local_path = local
+        _, default_mime = MEDIA_TYPES[kind]
+        data = await asyncio.to_thread(local_path.read_bytes)
+        return data, local_path.name, default_mime
+    return await _fetch_external_media(
+        http_client,
+        source,
+        expected_kind,
+        max_bytes,
+    )
+
+
+async def fetch_media_file(
+    store: MediaStore,
+    http_client: httpx.AsyncClient,
+    source: str,
+    directory: pathlib.Path,
+    *,
+    expected_kind: MediaKind | None = None,
+    max_bytes: int,
+) -> pathlib.Path:
+    """Return a file holding the media, for tools that read files.
+
+    Local server media is returned in place; external URLs are downloaded
+    into ``directory``.
+    """
+    local = await _checked_local_media(store, source, expected_kind, max_bytes)
+    if local is not None:
+        _, local_path = local
+        return local_path
+    data, filename, _ = await _fetch_external_media(
+        http_client,
+        source,
+        expected_kind,
+        max_bytes,
+    )
+    path = (
+        directory
+        / f"{uuid.uuid4().hex}{pathlib.PurePosixPath(filename).suffix}"
+    )
+    await asyncio.to_thread(path.write_bytes, data)
+    return path
 
 
 async def run_process(*args: str) -> bytes:

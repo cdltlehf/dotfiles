@@ -118,26 +118,16 @@ def _build_audio_concat_command(
 ) -> list[str]:
     cmd = ["ffmpeg", "-y"]
     filters: list[str] = []
-    inputs: list[str] = []
+    last = len(clip_paths) - 1
     for index, clip_path in enumerate(clip_paths):
         cmd.extend(["-i", str(clip_path)])
+        gap = f",apad=pad_dur={gap_seconds:.6f}" if index < last else ""
         filters.append(
             f"[{index}:a]aresample={sample_rate},"
-            f"aformat=channel_layouts={channel_layout}[a{index}]",
+            f"aformat=channel_layouts={channel_layout}{gap}[a{index}]",
         )
-        inputs.append(f"[a{index}]")
-        if gap_seconds > 0 and index < len(clip_paths) - 1:
-            gap_idx = len(clip_paths) + index
-            cmd.extend([
-                "-f",
-                "lavfi",
-                "-t",
-                f"{gap_seconds:.6f}",
-                "-i",
-                f"anullsrc=r={sample_rate}:cl={channel_layout}",
-            ])
-            inputs.append(f"[{gap_idx}:a]")
-    filters.append(f"{''.join(inputs)}concat=n={len(inputs)}:v=0:a=1[aout]")
+    inputs = "".join(f"[a{index}]" for index in range(len(clip_paths)))
+    filters.append(f"{inputs}concat=n={len(clip_paths)}:v=0:a=1[aout]")
     cmd.extend([
         "-filter_complex",
         ";".join(filters),
@@ -157,19 +147,17 @@ async def _concat_audio_files(
     audio_id, output_path = media.allocate_artifact(store, "audio")
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
-        clip_paths: list[pathlib.Path] = []
-        for index, source in enumerate(audio_list):
-            data, name, _ = await media.fetch_media(
+        clip_paths = [
+            await media.fetch_media_file(
                 store,
                 http_client,
                 source,
+                tmp,
                 expected_kind="audio",
                 max_bytes=media.MAX_AUDIO_BYTES,
             )
-            suffix = pathlib.PurePosixPath(name).suffix or ".wav"
-            clip_path = tmp / f"audio_{index}{suffix}"
-            await asyncio.to_thread(clip_path.write_bytes, data)
-            clip_paths.append(clip_path)
+            for source in audio_list
+        ]
         sample_rate, channel_layout = await _probe_audio_format(clip_paths[0])
         rendered = tmp / "output.wav"
         cmd = _build_audio_concat_command(
