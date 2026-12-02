@@ -18,7 +18,7 @@ COPY --from=builder /src/build/src/ /usr/local/lib/
 COPY --from=builder /src/build/ggml/src/ /usr/local/lib/
 ENV LD_LIBRARY_PATH=/usr/local/lib:/usr/local/bin:${LD_LIBRARY_PATH:-}
 
-WORKDIR /models
+WORKDIR /tmp
 VOLUME ["/models"]
 
 EXPOSE 8080
