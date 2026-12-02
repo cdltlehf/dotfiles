@@ -16,6 +16,7 @@ import uuid
 import httpx
 from mcp import types as mcp_types
 from mcp.server import mcpserver
+from mcp.server.mcpserver import exceptions as mcp_exceptions
 import pydantic
 from starlette import requests
 from starlette import responses
@@ -152,7 +153,7 @@ class JobQueue:
                 result.set_result(
                     self._enqueue(job_id, kind, work, handled_errors),
                 )
-            except RuntimeError as error:
+            except (RuntimeError, mcp_exceptions.ToolError) as error:
                 result.set_exception(error)
 
         loop.call_soon_threadsafe(enqueue)
@@ -176,7 +177,10 @@ class JobQueue:
         task.add_done_callback(self._tasks.discard)
         return JobStatus(job_id=job_id, status=job.status)
 
-    def _evict_finished(self, work: Coroutine[object, object, None]) -> None:
+    def _evict_finished(
+        self,
+        work: Coroutine[object, object, str | None],
+    ) -> None:
         finished = {JobState.COMPLETED, JobState.FAILED}
         evictable_id = next(
             (
@@ -188,7 +192,7 @@ class JobQueue:
         )
         if evictable_id is None:
             work.close()
-            raise RuntimeError("Server is busy.")
+            raise mcp_exceptions.ToolError("Server is busy.")
         self._jobs.pop(evictable_id)
 
 
