@@ -212,8 +212,7 @@ class _StreamSink:
             messages.ToolReturnPart,
         ):
             await self.on_tool_result(event.part)
-            parts = _extract_resource_links(event.part.content)
-            if parts:
+            if parts := _extract_resource_links(event.part.content):
                 await self._updater.add_artifact(parts, last_chunk=True)
 
 
