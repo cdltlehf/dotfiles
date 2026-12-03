@@ -407,6 +407,58 @@ def test_drops_oldest_turns_over_token_limit(
     assert llm.roles[1] == ["system", "user"]
 
 
+def test_keeps_turns_dropped_from_requests(tmp_path: pathlib.Path) -> None:
+    _write_agent(tmp_path, "plain", "name: plain\ninstruction: Be brief.\n")
+    llm = FakeLlm()
+    llm.replies += [
+        {"content": "a" * 3000},
+        {"content": "Short."},
+        {"content": "Again."},
+    ]
+
+    def serve(token_limit: int) -> testclient.TestClient:
+        settings = agent.Settings(
+            llm=_openai_client(llm),
+            model="fake",
+            token_limit=token_limit,
+            history_database_path=tmp_path / "history.db",
+        )
+        return testclient.TestClient(
+            app.create_app(tmp_path, settings, _PUBLIC_URL),
+        )
+
+    with serve(1000) as small_client:
+        _send(small_client, "plain", "Write a lot.")
+        _send(small_client, "plain", "Now briefly.")
+    with serve(10000) as large_client:
+        _send(large_client, "plain", "And again.")
+
+    assert llm.roles[1] == ["system", "user"]
+    assert llm.requests[2][2]["content"] == "a" * 3000
+
+
+def test_sends_thinking_of_the_current_turn_only(
+    client: testclient.TestClient,
+    llm: FakeLlm,
+) -> None:
+    llm.replies += [
+        {
+            "reasoning_content": "Plan the drawing.",
+            "tool_calls": _tool_call("draw")["tool_calls"],
+        },
+        {"reasoning_content": "Done drawing.", "content": "Drawn."},
+        {"content": "Hello."},
+    ]
+
+    _send(client, "tooled", "Draw a cat.")
+    _send(client, "tooled", "Hi")
+
+    assert llm.requests[1][2]["reasoning_content"] == "Plan the drawing."
+    assert all(
+        "reasoning_content" not in message for message in llm.requests[2]
+    )
+
+
 def test_keeps_contexts_apart(
     client: testclient.TestClient,
     llm: FakeLlm,
