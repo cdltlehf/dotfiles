@@ -5,6 +5,7 @@ import asyncio
 import pathlib
 import types
 
+from mcp import types as mcp_types
 from mcp.server import mcpserver
 from mcp.server.mcpserver import exceptions as mcp_exceptions
 import pytest
@@ -63,6 +64,17 @@ async def _call_tool(
     return result.structured_content
 
 
+async def _call_text(
+    server: mcpserver.MCPServer[object],
+    name: str,
+    arguments: dict[str, object],
+) -> str:
+    result = await server.call_tool(name, arguments)
+    first = result.content[0]
+    assert isinstance(first, mcp_types.TextContent)
+    return first.text
+
+
 def test_remember_recall_and_forget(tmp_path: pathlib.Path) -> None:
     server, _ = _make_server(tmp_path)
 
@@ -71,64 +83,66 @@ def test_remember_recall_and_forget(tmp_path: pathlib.Path) -> None:
             server,
             "remember",
             {
-                "heading": "Coffee Preference",
+                "headings": ["Coffee Preference"],
                 "content": "User prefers iced espresso in the morning.",
             },
         )
         assert saved["headings"] == ["Coffee Preference"]
-        saved_id = str(saved["memory_id"])
 
         await _call_tool(
             server,
             "remember",
             {
-                "heading": "Homelab Infra",
+                "headings": ["Homelab Infra"],
                 "content": "Homelab runs on Podman with libkrun.",
             },
         )
 
-        memories_md = (tmp_path / "memories.md").read_text(encoding="utf-8")
-        assert memories_md.startswith("# Memory\n")
-        assert (
-            "## Coffee Preference\n\nUser prefers iced espresso" in memories_md
+        coffee_md = (tmp_path / "coffee-preference.md").read_text(
+            encoding="utf-8",
         )
+        assert coffee_md == (
+            "# Coffee Preference\n\n"
+            "User prefers iced espresso in the morning.\n"
+        )
+        assert (tmp_path / "homelab-infra.md").is_file()
         assert (tmp_path / "index.db").is_file()
 
-        recalled = await _call_tool(
+        recalled = await _call_text(
             server,
             "recall",
             {"query": "espresso preference", "limit": 5},
         )
-        memories = recalled["memories"]
-        assert isinstance(memories, list)
-        assert len(memories) == 1
-        assert memories[0]["memory_id"] == saved_id
+        assert recalled == (
+            "# Coffee Preference\n\nUser prefers iced espresso in the morning."
+        )
 
         forgotten = await _call_tool(
             server,
             "forget",
-            {"memory_id": saved_id},
+            {"headings": ["Coffee Preference"]},
         )
         assert forgotten["deleted"] is True
+        assert not (tmp_path / "coffee-preference.md").exists()
 
         forgotten_again = await _call_tool(
             server,
             "forget",
-            {"memory_id": saved_id},
+            {"headings": ["Coffee Preference"]},
         )
         assert forgotten_again["deleted"] is False
 
-        after_forget = await _call_tool(
+        after_forget = await _call_text(
             server,
             "recall",
             {"query": "espresso", "limit": 5},
         )
-        assert after_forget["memories"] == []
+        assert after_forget == "No matching memories found."
 
     asyncio.run(scenario())
 
 
-def test_nested_headings_subheadings_and_manual_edit(
+def test_nested_headings_subheadings_and_manual_file(
     tmp_path: pathlib.Path,
 ) -> None:
     server, embedder = _make_server(tmp_path)
@@ -138,7 +152,7 @@ def test_nested_headings_subheadings_and_manual_edit(
             server,
             "remember",
             {
-                "heading": "Coffee",
+                "headings": ["Coffee"],
                 "content": "General coffee notes.",
             },
         )
@@ -146,58 +160,52 @@ def test_nested_headings_subheadings_and_manual_edit(
             server,
             "remember",
             {
-                "heading": "Espresso",
+                "headings": ["Coffee", "Espresso"],
                 "content": "Iced espresso only.",
-                "parent": "Coffee",
             },
         )
 
-        recalled = await _call_tool(
+        recalled = await _call_text(
             server,
             "recall",
             {"query": "coffee", "limit": 5},
         )
-        memories = recalled["memories"]
-        assert isinstance(memories, list)
-        by_headings = {tuple(m["headings"]): m for m in memories}
-        assert by_headings["Coffee",]["subheadings"] == ["Espresso"]
-        assert by_headings["Coffee", "Espresso"]["subheadings"] == []
+        assert "# Coffee\n\nGeneral coffee notes.\n\n1. Espresso" in recalled
+        assert "## Coffee > Espresso\n\nIced espresso only." in recalled
 
         calls_before_noop = len(embedder.calls)
-        await _call_tool(server, "recall", {"query": "coffee", "limit": 5})
+        await _call_text(server, "recall", {"query": "coffee", "limit": 5})
         # Only the query itself is embedded; cached sections are reused.
         assert len(embedder.calls) == calls_before_noop + 1
 
-        # Human edits memories.md directly to add a section.
-        md_path = tmp_path / "memories.md"
-        md_path.write_text(
-            md_path.read_text(encoding="utf-8")
-            + "\n## Container Setup\n\nPodman compose handles services.\n",
+        # Human creates a separate Markdown file directly.
+        (tmp_path / "container-setup.md").write_text(
+            "# Container Setup\n\nPodman compose handles services.\n",
             encoding="utf-8",
         )
-        infra = await _call_tool(
+        infra = await _call_text(
             server,
             "recall",
             {"query": "podman", "limit": 5},
         )
-        infra_memories = infra["memories"]
-        assert isinstance(infra_memories, list)
-        assert infra_memories[0]["headings"] == ["Container Setup"]
+        assert infra == "# Container Setup\n\nPodman compose handles services."
 
     asyncio.run(scenario())
 
 
-def test_validation_rejects_invalid_heading_content_and_parent(
+def test_validation_rejects_invalid_headings_and_content(
     tmp_path: pathlib.Path,
 ) -> None:
     server, _ = _make_server(tmp_path)
 
     async def scenario() -> None:
         for args in (
-            {"heading": "Bad # Heading", "content": "text"},
-            {"heading": "Line1\nLine2", "content": "text"},
-            {"heading": "Valid", "content": "## Subheading inside body"},
-            {"heading": "Orphan", "content": "text", "parent": "Missing"},
+            {"headings": [], "content": "text"},
+            {"headings": ["1", "2", "3", "4", "5", "6", "7"], "content": "x"},
+            {"headings": ["Bad # Heading"], "content": "text"},
+            {"headings": ["Line1\nLine2"], "content": "text"},
+            {"headings": ["Valid"], "content": "## Subheading inside body"},
+            {"headings": ["Missing", "Orphan"], "content": "text"},
         ):
             with pytest.raises(mcp_exceptions.ToolError):
                 await server.call_tool("remember", args)

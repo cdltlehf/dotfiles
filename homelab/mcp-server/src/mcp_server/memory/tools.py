@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Long-term memory tools backed by Markdown and a SQLite embedding cache."""
+"""Long-term memory tools backed by Markdown files and a SQLite cache."""
 
 import array
 import asyncio
@@ -10,6 +10,7 @@ import hashlib
 import importlib.resources
 import json
 import math
+import operator
 import pathlib
 import re
 import sqlite3
@@ -21,10 +22,7 @@ import pydantic
 
 from mcp_server import tool
 
-_MEMORIES_FILENAME: Final[str] = "memories.md"
 _INDEX_FILENAME: Final[str] = "index.db"
-_ROOT_HEADING: Final[str] = "# Memory"
-_MEMORY_ID_LEN: Final[int] = 12
 _MAX_HEADING_LEVEL: Final[int] = 6
 _HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _FENCE_RE: Final[re.Pattern[str]] = re.compile(r"^\s*(```|~~~)")
@@ -39,17 +37,12 @@ _SCHEMA_SQL: Final[str] = (
 
 @dataclasses.dataclass
 class MemoryStore:
-    """Markdown path, index DB path, embedding model, and lock."""
+    """Memory directory, index DB path, embedding model, and lock."""
 
     memory_dir: pathlib.Path
     embedding_model: str = "default"
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
     schema_initialized: bool = False
-
-    @property
-    def memories_path(self) -> pathlib.Path:
-        """Path to the Markdown memories file."""
-        return self.memory_dir / _MEMORIES_FILENAME
 
     @property
     def index_path(self) -> pathlib.Path:
@@ -77,20 +70,18 @@ class MemoryStore:
 
 @dataclasses.dataclass(frozen=True)
 class _ParsedSection:
+    file_path: pathlib.Path
     headings: tuple[str, ...]
     level: int
     content: str
     content_hash: str
     start_line: int
+    body_end_line: int
     subtree_end_line: int
 
     @property
     def headings_json(self) -> str:
         return json.dumps(list(self.headings), ensure_ascii=False)
-
-    @property
-    def memory_id(self) -> str:
-        return self.content_hash[:_MEMORY_ID_LEN]
 
     @property
     def embedding_text(self) -> str:
@@ -99,25 +90,17 @@ class _ParsedSection:
 
 
 class MemoryItem(pydantic.BaseModel):
-    """Represents a stored or recalled long-term memory section."""
+    """Represents a stored long-term memory section."""
 
-    memory_id: str
     headings: list[str]
     content: str
     subheadings: list[str] = pydantic.Field(default_factory=list)
-    score: float | None = None
-
-
-class MemoryRecallResult(pydantic.BaseModel):
-    """Represents the result of a long-term memory search."""
-
-    memories: list[MemoryItem]
 
 
 class MemoryForgetResult(pydantic.BaseModel):
     """Represents the result of deleting a long-term memory section."""
 
-    memory_id: str
+    headings: list[str]
     deleted: bool
 
 
@@ -135,6 +118,14 @@ def _validate_heading(value: str, name: str) -> str:
             f"{name} must be a single line without '#' characters.",
         )
     return cleaned
+
+
+def _validate_headings(headings: list[str]) -> list[str]:
+    if not 1 <= len(headings) <= _MAX_HEADING_LEVEL:
+        raise mcp_exceptions.ToolError(
+            f"headings must have between 1 and {_MAX_HEADING_LEVEL} items.",
+        )
+    return [_validate_heading(h, "headings") for h in headings]
 
 
 def _validate_content(value: str) -> str:
@@ -191,13 +182,14 @@ def _collect_raw_headers(lines: list[str]) -> list[tuple[int, int, str]]:
         if match := _HEADING_RE.match(line):
             level = len(match.group(1))
             title = match.group(2).strip()
-            if level == 1 and title == "Memory":
-                continue
             raw_headers.append((index, level, title))
     return raw_headers
 
 
-def _parse_sections(text: str) -> list[_ParsedSection]:
+def _parse_sections(
+    file_path: pathlib.Path,
+    text: str,
+) -> list[_ParsedSection]:
     lines = text.splitlines()
     raw_headers = _collect_raw_headers(lines)
     sections: list[_ParsedSection] = []
@@ -224,14 +216,27 @@ def _parse_sections(text: str) -> list[_ParsedSection]:
         )
         sections.append(
             _ParsedSection(
+                file_path=file_path,
                 headings=headings,
                 level=level,
                 content=content,
                 content_hash=_hash_section(headings, content),
                 start_line=start_line,
+                body_end_line=body_end,
                 subtree_end_line=subtree_end,
             ),
         )
+    return sections
+
+
+def _scan_all_sections(store: MemoryStore) -> list[_ParsedSection]:
+    if not store.memory_dir.exists():
+        return []
+    sections: list[_ParsedSection] = []
+    for md_path in sorted(store.memory_dir.rglob("*.md")):
+        if md_path.is_file():
+            text = md_path.read_text(encoding="utf-8")
+            sections.extend(_parse_sections(md_path, text))
     return sections
 
 
@@ -249,67 +254,89 @@ def _subheadings_map(
     return children
 
 
-def _read_memories_text(store: MemoryStore) -> str:
-    if not store.memories_path.is_file():
-        return ""
-    return store.memories_path.read_text(encoding="utf-8")
+def _topic_slug(topic: str) -> str:
+    cleaned = re.sub(r"[^\w\s-]", "", topic).strip().lower()
+    slug = re.sub(r"[-\s]+", "-", cleaned).strip("-")
+    if slug:
+        return slug
+    digest = hashlib.sha256(topic.encode("utf-8")).hexdigest()[:8]
+    return f"memory-{digest}"
 
 
-def _write_memories_text(store: MemoryStore, text: str) -> None:
-    store.memory_dir.mkdir(parents=True, exist_ok=True)
-    normalized = text.strip()
-    store.memories_path.write_text(
-        f"{normalized}\n" if normalized else "",
-        encoding="utf-8",
-    )
-
-
-def _find_parent_section(
+def _resolve_topic_file(
+    store: MemoryStore,
+    topic: str,
     sections: list[_ParsedSection],
-    parent: str,
-) -> _ParsedSection:
-    matches = [
-        section
-        for section in sections
-        if section.headings[-1] == parent
-        or " > ".join(section.headings) == parent
-    ]
-    if not matches:
-        raise mcp_exceptions.ToolError(f"Parent heading {parent!r} not found.")
-    if len(matches) > 1:
-        raise mcp_exceptions.ToolError(
-            f"Parent heading {parent!r} is ambiguous; pass full 'A > B' path.",
-        )
-    target = matches[0]
-    if target.level >= _MAX_HEADING_LEVEL:
-        raise mcp_exceptions.ToolError(
-            "Cannot nest a heading deeper than level 6.",
-        )
-    return target
+) -> pathlib.Path:
+    for section in sections:
+        if section.level == 1 and section.headings == (topic,):
+            return section.file_path
+    base = _topic_slug(topic)
+    candidate = store.memory_dir / f"{base}.md"
+    suffix = 2
+    while candidate.exists():
+        candidate = store.memory_dir / f"{base}-{suffix}.md"
+        suffix += 1
+    return candidate
 
 
-def _insert_section(
+def _write_markdown(file_path: pathlib.Path, text: str) -> None:
+    normalized = text.strip()
+    if not normalized:
+        file_path.unlink(missing_ok=True)
+        return
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_text(f"{normalized}\n", encoding="utf-8")
+
+
+def _insert_into_file(
     existing_text: str,
-    heading: str,
+    file_path: pathlib.Path,
+    headings: list[str],
     content: str,
-    parent: str | None,
-) -> tuple[str, tuple[str, ...]]:
-    base = existing_text or f"{_ROOT_HEADING}\n"
-    if parent is None:
-        block = f"## {heading}\n\n{content}"
-        updated = f"{base.rstrip()}\n\n{block}\n"
-        return updated, (heading,)
+) -> str:
+    if not existing_text.strip():
+        if len(headings) > 1:
+            raise mcp_exceptions.ToolError(
+                f"Parent heading {headings[0]!r} not found.",
+            )
+        return f"# {headings[0]}\n\n{content}\n"
 
-    sections = _parse_sections(base)
-    target = _find_parent_section(sections, parent)
-    level = target.level + 1
-    lines = base.splitlines()
-    block_lines = ["", f"{'#' * level} {heading}", "", *content.splitlines()]
+    lines = existing_text.splitlines()
+    sections = _parse_sections(file_path, existing_text)
+    if len(headings) == 1:
+        h1 = next((s for s in sections if s.headings == (headings[0],)), None)
+        if h1 is None:
+            raise mcp_exceptions.ToolError(
+                f"Heading {headings[0]!r} not found in {file_path.name}.",
+            )
+        insert_at = h1.body_end_line
+        while (
+            insert_at > h1.start_line + 1 and not lines[insert_at - 1].strip()
+        ):
+            insert_at -= 1
+        block_lines = ["", *content.splitlines()]
+        new_lines = [*lines[:insert_at], *block_lines, *lines[insert_at:]]
+        return "\n".join(new_lines) + "\n"
+
+    parent_path = tuple(headings[:-1])
+    target = next((s for s in sections if s.headings == parent_path), None)
+    if target is None:
+        raise mcp_exceptions.ToolError(
+            f"Parent heading {' > '.join(parent_path)!r} not found.",
+        )
+    level = len(headings)
+    block_lines = [
+        "",
+        f"{'#' * level} {headings[-1]}",
+        "",
+        *content.splitlines(),
+    ]
     insert_at = target.subtree_end_line
     while insert_at > 0 and not lines[insert_at - 1].strip():
         insert_at -= 1
     new_lines = [*lines[:insert_at], *block_lines, *lines[insert_at:]]
-    return "\n".join(new_lines) + "\n", (*target.headings, heading)
+    return "\n".join(new_lines) + "\n"
 
 
 def _remove_section_lines(text: str, section: _ParsedSection) -> str:
@@ -358,11 +385,11 @@ def _apply_index_diff(
 ) -> None:
     active_keys = {(s.headings_json, s.content_hash) for s in sections}
     with store.connect() as connection:
-        existing_rows = connection.execute(
+        rows = connection.execute(
             "SELECT headings_json, content_hash FROM chunks WHERE model = ?",
             (model,),
         ).fetchall()
-        for row in existing_rows:
+        for row in rows:
             key = (str(row["headings_json"]), str(row["content_hash"]))
             if key not in active_keys:
                 connection.execute(
@@ -370,7 +397,7 @@ def _apply_index_diff(
                     DELETE FROM chunks
                     WHERE headings_json = ? AND content_hash = ? AND model = ?
                     """,
-                    (key[0], key[1], model),
+                    (*key, model),
                 )
         for section in sections:
             key = (section.headings_json, section.content_hash)
@@ -381,7 +408,8 @@ def _apply_index_diff(
                 """
                 INSERT OR REPLACE INTO chunks (
                     content_hash, headings_json, content, model, embedding
-                ) VALUES (?, ?, ?, ?, ?)
+                )
+                VALUES (?, ?, ?, ?, ?)
                 """,
                 (
                     section.content_hash,
@@ -397,24 +425,19 @@ async def _sync_index(
     store: MemoryStore,
     openai_client: openai.AsyncClient,
 ) -> list[_ParsedSection]:
-    text = await asyncio.to_thread(_read_memories_text, store)
-    sections = _parse_sections(text)
+    sections = await asyncio.to_thread(_scan_all_sections, store)
     model = store.embedding_model or "default"
     cached = await asyncio.to_thread(_fetch_cached_keys, store, model)
-    missing = [
-        section
-        for section in sections
-        if (section.headings_json, section.content_hash) not in cached
-    ]
     new_embeddings: dict[tuple[str, str], tuple[float, ...]] = {}
-    for section in missing:
+    for section in sections:
         key = (section.headings_json, section.content_hash)
-        if key not in new_embeddings:
-            new_embeddings[key] = await _embed_text(
-                openai_client,
-                model,
-                section.embedding_text,
-            )
+        if key in cached or key in new_embeddings:
+            continue
+        new_embeddings[key] = await _embed_text(
+            openai_client,
+            model,
+            section.embedding_text,
+        )
     await asyncio.to_thread(
         _apply_index_diff,
         store,
@@ -425,26 +448,42 @@ async def _sync_index(
     return sections
 
 
+def _format_markdown_entry(
+    headings: list[str],
+    content: str,
+    subheadings: list[str],
+) -> str:
+    blocks = [f"{'#' * len(headings)} {' > '.join(headings)}"]
+    if content:
+        blocks.append(content)
+    if subheadings:
+        toc = "\n".join(
+            f"{index}. {sub}" for index, sub in enumerate(subheadings, 1)
+        )
+        blocks.append(toc)
+    return "\n\n".join(blocks)
+
+
 def _score_chunks(
     store: MemoryStore,
     model: str,
     query_vec: tuple[float, ...],
     sections: list[_ParsedSection],
     limit: int,
-) -> list[MemoryItem]:
+) -> str:
     query_dim = len(query_vec)
     children_by_parent = _subheadings_map(sections)
     with store.connect() as connection:
         rows = connection.execute(
             """
-            SELECT content_hash, headings_json, content, embedding
+            SELECT headings_json, content, embedding
             FROM chunks
             WHERE model = ?
             """,
             (model,),
         ).fetchall()
 
-    scored: list[MemoryItem] = []
+    scored: list[tuple[float, str]] = []
     for row in rows:
         raw_blob = row["embedding"]
         if len(raw_blob) != query_dim * 4:
@@ -453,32 +492,29 @@ def _score_chunks(
         similarity = math.sumprod(query_vec, vec)
         if similarity <= 0.0:
             continue
-        headings = json.loads(str(row["headings_json"]))
-        scored.append(
-            MemoryItem(
-                memory_id=str(row["content_hash"])[:_MEMORY_ID_LEN],
-                headings=headings,
-                content=str(row["content"]),
-                subheadings=children_by_parent.get(tuple(headings), []),
-                score=similarity,
-            ),
+        headings: list[str] = json.loads(str(row["headings_json"]))
+        entry = _format_markdown_entry(
+            headings=headings,
+            content=str(row["content"]),
+            subheadings=children_by_parent.get(tuple(headings), []),
         )
-    scored.sort(key=lambda item: item.score or 0.0, reverse=True)
-    return scored[:limit]
+        scored.append((similarity, entry))
+    if not scored:
+        return "No matching memories found."
+    scored.sort(key=operator.itemgetter(0), reverse=True)
+    return "\n\n---\n\n".join(entry for _, entry in scored[:limit])
 
 
-_HEADING_FIELD = pydantic.Field(
+_HEADINGS_FIELD = pydantic.Field(
     min_length=1,
-    description="Short single-line topic title (no '#').",
+    max_length=_MAX_HEADING_LEVEL,
+    description=(
+        "Heading path from top-level H1 topic to target section (1-6 items)."
+    ),
 )
 _CONTENT_FIELD = pydantic.Field(
     min_length=1,
     description="Durable fact, preference, or decision to save (no headings).",
-)
-_PARENT_FIELD = pydantic.Field(
-    description=(
-        "Optional existing parent topic (or 'A > B' path) to nest under."
-    ),
 )
 _QUERY_FIELD = pydantic.Field(
     min_length=1,
@@ -487,10 +523,6 @@ _QUERY_FIELD = pydantic.Field(
 _LIMIT_FIELD = pydantic.Field(
     ge=1,
     description="Maximum number of memories to return.",
-)
-_MEMORY_ID_FIELD = pydantic.Field(
-    min_length=1,
-    description="ID prefix of the memory section to delete.",
 )
 
 
@@ -507,46 +539,55 @@ def build_tools(
     )
 
     async def remember(
-        heading: Annotated[str, _HEADING_FIELD],
+        headings: Annotated[list[str], _HEADINGS_FIELD],
         content: Annotated[str, _CONTENT_FIELD],
-        parent: Annotated[str | None, _PARENT_FIELD] = None,
     ) -> MemoryItem:
         """Save durable user facts, preferences, or decisions."""
-        cleaned_heading = _validate_heading(heading, "heading")
+        cleaned_headings = _validate_headings(headings)
         cleaned_content = _validate_content(content)
-        cleaned_parent = (
-            _validate_heading(parent, "parent") if parent is not None else None
-        )
         async with store.lock:
-            existing = await asyncio.to_thread(_read_memories_text, store)
-            updated, target_headings = _insert_section(
-                existing,
-                cleaned_heading,
-                cleaned_content,
-                cleaned_parent,
+            existing_sections = await asyncio.to_thread(
+                _scan_all_sections,
+                store,
             )
-            await asyncio.to_thread(_write_memories_text, store, updated)
+            file_path = _resolve_topic_file(
+                store,
+                cleaned_headings[0],
+                existing_sections,
+            )
+            existing_text = (
+                await asyncio.to_thread(file_path.read_text, encoding="utf-8")
+                if file_path.is_file()
+                else ""
+            )
+            updated = _insert_into_file(
+                existing_text,
+                file_path,
+                cleaned_headings,
+                cleaned_content,
+            )
+            await asyncio.to_thread(_write_markdown, file_path, updated)
             sections = await _sync_index(store, openai_client)
+        target_key = tuple(cleaned_headings)
+        matched = next((s for s in sections if s.headings == target_key), None)
         children_by_parent = _subheadings_map(sections)
-        content_hash = _hash_section(target_headings, cleaned_content)
         return MemoryItem(
-            memory_id=content_hash[:_MEMORY_ID_LEN],
-            headings=list(target_headings),
-            content=cleaned_content,
-            subheadings=children_by_parent.get(target_headings, []),
+            headings=cleaned_headings,
+            content=matched.content if matched is not None else cleaned_content,
+            subheadings=children_by_parent.get(target_key, []),
         )
 
     async def recall(
         query: Annotated[str, _QUERY_FIELD],
         limit: Annotated[int, _LIMIT_FIELD] = 5,
-    ) -> MemoryRecallResult:
+    ) -> str:
         """Search saved user preferences, facts, and past decisions."""
         cleaned_query = _require_non_empty(query, "query")
         model = store.embedding_model or "default"
         async with store.lock:
             sections = await _sync_index(store, openai_client)
             query_vec = await _embed_text(openai_client, model, cleaned_query)
-            memories = await asyncio.to_thread(
+            return await asyncio.to_thread(
                 _score_chunks,
                 store,
                 model,
@@ -554,30 +595,37 @@ def build_tools(
                 sections,
                 limit,
             )
-        return MemoryRecallResult(memories=memories)
 
     async def forget(
-        memory_id: Annotated[str, _MEMORY_ID_FIELD],
+        headings: Annotated[list[str], _HEADINGS_FIELD],
     ) -> MemoryForgetResult:
-        """Delete an outdated or unwanted memory section by ID."""
-        cleaned_id = _require_non_empty(memory_id, "memory_id")
+        """Delete an outdated or unwanted memory section by heading path."""
+        cleaned_headings = _validate_headings(headings)
+        target_key = tuple(cleaned_headings)
         async with store.lock:
-            text = await asyncio.to_thread(_read_memories_text, store)
-            sections = _parse_sections(text)
-            matches = [
-                section
-                for section in sections
-                if section.content_hash.startswith(cleaned_id)
-            ]
-            if len(matches) > 1:
-                raise mcp_exceptions.ToolError(
-                    f"memory_id {cleaned_id!r} matches multiple sections.",
-                )
+            sections = await asyncio.to_thread(_scan_all_sections, store)
+            matches = [s for s in sections if s.headings == target_key]
             if not matches:
-                return MemoryForgetResult(memory_id=cleaned_id, deleted=False)
-            updated = _remove_section_lines(text, matches[0])
-            await asyncio.to_thread(_write_memories_text, store, updated)
+                return MemoryForgetResult(
+                    headings=cleaned_headings,
+                    deleted=False,
+                )
+            by_file: dict[pathlib.Path, list[_ParsedSection]] = {}
+            for section in matches:
+                by_file.setdefault(section.file_path, []).append(section)
+            for file_path, file_matches in by_file.items():
+                text = await asyncio.to_thread(
+                    file_path.read_text,
+                    encoding="utf-8",
+                )
+                for section in sorted(
+                    file_matches,
+                    key=lambda item: item.start_line,
+                    reverse=True,
+                ):
+                    text = _remove_section_lines(text, section)
+                await asyncio.to_thread(_write_markdown, file_path, text)
             await _sync_index(store, openai_client)
-        return MemoryForgetResult(memory_id=cleaned_id, deleted=True)
+        return MemoryForgetResult(headings=cleaned_headings, deleted=True)
 
     return (remember, recall, forget)
