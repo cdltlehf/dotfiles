@@ -82,13 +82,9 @@ def create_app(
     Each agent directory holds a ``root_agent.yaml`` config and an
     ``agent.json`` card, where ``${PUBLIC_URL}`` stands for ``public_url``.
     """
-    history_store: history.HistoryStore = (
-        history.SqliteHistoryStore(
-            settings.history_database_path,
-            settings.max_contexts,
-        )
-        if settings.history_database_path is not None
-        else history.InMemoryHistoryStore(settings.max_contexts)
+    history_store = history.HistoryStore(
+        settings.history_database_path,
+        settings.max_contexts,
     )
     app_routes = []
     for config_path in sorted(agents_dir.glob("*/root_agent.yaml")):
@@ -129,7 +125,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
-    history_db = os.environ.get("A2A_HISTORY_DATABASE_PATH", "")
     settings = agent.Settings(
         llm=openai.AsyncOpenAI(
             api_key=os.environ["A2A_LLM_API_KEY"],
@@ -137,7 +132,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
         model=os.environ["A2A_LLM_MODEL"],
         token_limit=int(os.environ["A2A_HISTORY_TOKEN_LIMIT"]),
-        history_database_path=pathlib.Path(history_db) if history_db else None,
+        history_database_path=pathlib.Path(
+            os.environ["A2A_HISTORY_DATABASE_PATH"],
+        ),
     )
     app = create_app(args.agents_dir, settings, os.environ["A2A_PUBLIC_URL"])
     uvicorn.run(app, host=args.host, port=args.port)

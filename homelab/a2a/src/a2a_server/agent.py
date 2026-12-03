@@ -40,7 +40,6 @@ _SILENT_REPLY_INSTRUCTION: Final[str] = (
 _ADK_THOUGHT_KEY: Final[str] = "adk_thought"
 _ADK_TYPE_KEY: Final[str] = "adk_type"
 _MAX_STEPS: Final[int] = 64
-_STORED_TOKEN_LIMIT_FACTOR: Final[int] = 10
 _CHARS_PER_TOKEN: Final[int] = 3
 _IMAGE_TOKENS: Final[int] = 1024
 _MESSAGE_TOKENS: Final[int] = 4
@@ -92,8 +91,8 @@ class Settings:
     llm: openai.AsyncOpenAI
     model: str
     token_limit: int
+    history_database_path: pathlib.Path
     max_contexts: int = 64
-    history_database_path: pathlib.Path | None = None
     connect: Callable[[str], pydantic_ai_mcp.MCPToolset[None]] = _connect_mcp
 
     def __post_init__(self) -> None:
@@ -305,8 +304,8 @@ class Agent(agent_execution.AgentExecutor):
                 context_id,
             )
             history_msgs = (
-                messages.ModelMessagesTypeAdapter.validate_python(loaded)
-                if loaded
+                messages.ModelMessagesTypeAdapter.validate_json(loaded)
+                if loaded is not None
                 else []
             )
 
@@ -328,18 +327,12 @@ class Agent(agent_execution.AgentExecutor):
             # stored history is rebuilt from the loaded one.
             run_msgs = result.all_messages()
             turn = run_msgs[_current_turn_start(run_msgs) :]
-            stored = _trim_history(
-                [_without_thinking(msg) for msg in history_msgs + turn],
-                self._settings.token_limit * _STORED_TOKEN_LIMIT_FACTOR,
-            )
+            stored = [_without_thinking(msg) for msg in history_msgs + turn]
             await asyncio.to_thread(
                 self._history_store.save,
                 self._config.name,
                 context_id,
-                messages.ModelMessagesTypeAdapter.dump_python(
-                    stored,
-                    mode="json",
-                ),
+                messages.ModelMessagesTypeAdapter.dump_json(stored).decode(),
             )
 
 
