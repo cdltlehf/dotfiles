@@ -430,14 +430,27 @@ def _user_prompt(message: a2a_types.Message) -> list[messages.UserContent]:
     return parts
 
 
-def _has_binary(result: dict[Any, Any] | list[Any]) -> bool:
-    return isinstance(result, list) and any(
-        isinstance(item, messages.BinaryContent) for item in result
-    )
+_MEDIA_PARTS: Final = (
+    messages.BinaryContent,
+    messages.ImageUrl,
+    messages.AudioUrl,
+    messages.DocumentUrl,
+    messages.VideoUrl,
+)
+
+
+def _has_media(value: object) -> bool:
+    if isinstance(value, _MEDIA_PARTS):
+        return True
+    if isinstance(value, list):
+        return any(_has_media(item) for item in value)
+    if isinstance(value, dict):
+        return any(_has_media(item) for item in value.values())
+    return False
 
 
 class _GuardTools(capabilities.AbstractCapability[None]):
-    """Catches tool transport errors and caps oversized string outputs."""
+    """Catches tool transport errors and caps oversized outputs."""
 
     def __init__(self, token_limit: int) -> None:
         self._max_chars = max(1, token_limit * _CHARS_PER_TOKEN // 2)
@@ -454,8 +467,8 @@ class _GuardTools(capabilities.AbstractCapability[None]):
     ) -> Any:
         del ctx, call, tool_def, args
         text = (
-            _JSON.dump_json(result).decode()
-            if isinstance(result, dict | list) and not _has_binary(result)
+            _JSON.dump_json(result, fallback=str).decode()
+            if isinstance(result, dict | list) and not _has_media(result)
             else result
         )
         if isinstance(text, str) and len(text) > self._max_chars:

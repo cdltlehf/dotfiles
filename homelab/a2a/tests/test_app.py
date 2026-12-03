@@ -161,7 +161,12 @@ def _fake_mcp_server() -> mcpserver.MCPServer:
         """Return a huge structured payload."""
         return [{"text": "z" * 100}] * 50
 
-    del draw, peek, verbose, verbose_json
+    @server.tool()
+    def verbose_dict() -> dict[str, str]:
+        """Return a huge dict payload."""
+        return {"text": "z" * 5000}
+
+    del draw, peek, verbose, verbose_json, verbose_dict
     return server
 
 
@@ -572,7 +577,10 @@ def test_counts_system_prompt_in_token_budget(
     assert llm.roles[1] == ["system", "user"]
 
 
-@pytest.mark.parametrize("tool_name", ["verbose", "verbose_json"])
+@pytest.mark.parametrize(
+    "tool_name",
+    ["verbose", "verbose_json", "verbose_dict"],
+)
 def test_truncates_oversized_tool_output(
     client: testclient.TestClient,
     llm: FakeLlm,
