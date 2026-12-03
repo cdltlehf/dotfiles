@@ -50,6 +50,6 @@ set-option -g window-status-separator " #[fg=brightblack]· "
 %endif
 
 set-option -g status-left-length 50
-set-option -g status-left "#[fg=default]#{E:@session_label}#{?client_prefix, #[fg=brightblack]#{@separator} #[fg=default]prefix#[default],}"
+set-option -g status-left "#[fg=default]#{E:@session_label}#{?client_prefix, #[fg=brightblack]#{@separator} #[fg=yellow]prefix#[default],}"
 set-option -g status-right-length 30
 set-option -g status-right "#[fg=brightblack]%a %b %d #{@separator} %H:%M"

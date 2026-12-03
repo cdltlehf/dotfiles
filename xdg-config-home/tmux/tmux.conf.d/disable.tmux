@@ -5,7 +5,7 @@ bind-key D \
   set-option prefix None\; \
   \
   set-option status-style "bg=default,fg=brightblack,none"\; \
-  set-option status-left "#[fg=brightblack]#{E:@disabled_session_label} #{@separator} disabled#{?#{==:#{client_key_table},enable_pending}, #{@separator} #[fg=default]prefix#[fg=brightblack],}"\; \
+  set-option status-left "#[fg=brightblack]#{E:@disabled_session_label} #{@separator} disabled#{?#{==:#{client_key_table},enable_pending}, #{@separator} #[fg=yellow]prefix#[fg=brightblack],}"\; \
   set-option status-right "#[fg=brightblack]Press C-b C-b to enable"\; \
   set-option window-status-current-style "bg=default,fg=brightblack,none"\; \
   set-option window-status-style "bg=default,fg=brightblack,none"
