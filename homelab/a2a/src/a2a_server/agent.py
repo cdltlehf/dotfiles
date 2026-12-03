@@ -4,6 +4,7 @@
 import asyncio
 from collections.abc import AsyncIterable, Callable, Sequence
 import dataclasses
+import functools
 import mimetypes
 import pathlib
 from typing import Any, Final, Literal, override
@@ -103,16 +104,11 @@ class Settings:
 
 
 class _StreamSink:
-    def __init__(
-        self,
-        updater: tasks.TaskUpdater,
-        artifact_id: str,
-    ) -> None:
+    def __init__(self, updater: tasks.TaskUpdater) -> None:
         self._updater = updater
-        self._artifact_id = artifact_id
+        self._artifact_id = str(uuid.uuid4())
         self._streamed_text = False
-        self._pending = ""
-        self._buffering = True
+        self._pending: str | None = ""
 
     async def _emit_text(self, text: str) -> None:
         if not text:
@@ -126,20 +122,17 @@ class _StreamSink:
         self._streamed_text = True
 
     async def on_text(self, chunk: str) -> None:
-        if not self._buffering:
+        if self._pending is None:
             await self._emit_text(chunk)
             return
         self._pending += chunk
         stripped = self._pending.lstrip()
-        if SILENT_REPLY.startswith(stripped):
-            return
         if (
-            stripped.startswith(SILENT_REPLY)
-            and not stripped[len(SILENT_REPLY) :].strip()
+            SILENT_REPLY.startswith(stripped)
+            or stripped.rstrip() == SILENT_REPLY
         ):
             return
-        self._buffering = False
-        pending, self._pending = self._pending, ""
+        pending, self._pending = self._pending, None
         await self._emit_text(pending)
 
     async def _send_status(self, part: a2a_types.Part) -> None:
@@ -172,12 +165,8 @@ class _StreamSink:
         part.metadata[_ADK_TYPE_KEY] = "function_response"
         await self._send_status(part)
 
-    async def on_files(self, parts: list[a2a_types.Part]) -> None:
-        if parts:
-            await self._updater.add_artifact(parts, last_chunk=True)
-
     async def finish(self) -> None:
-        if self._buffering and self._pending.strip() != SILENT_REPLY:
+        if self._pending is not None and self._pending.strip() != SILENT_REPLY:
             await self._emit_text(self._pending)
         if self._streamed_text:
             await self._updater.add_artifact(
@@ -186,6 +175,46 @@ class _StreamSink:
                 append=True,
                 last_chunk=True,
             )
+
+    async def handle_stream(
+        self,
+        ctx: pydantic_ai.RunContext[None],
+        stream: AsyncIterable[messages.AgentStreamEvent],
+    ) -> None:
+        del ctx
+        async for event in stream:
+            await self._handle_event(event)
+
+    async def _handle_event(self, event: messages.AgentStreamEvent) -> None:
+        if isinstance(event, messages.PartStartEvent):
+            if isinstance(event.part, messages.TextPart) and event.part.content:
+                await self.on_text(event.part.content)
+            elif (
+                isinstance(event.part, messages.ThinkingPart)
+                and event.part.content
+            ):
+                await self.on_thought(event.part.content)
+        elif isinstance(event, messages.PartDeltaEvent):
+            if (
+                isinstance(event.delta, messages.TextPartDelta)
+                and event.delta.content_delta
+            ):
+                await self.on_text(event.delta.content_delta)
+            elif (
+                isinstance(event.delta, messages.ThinkingPartDelta)
+                and event.delta.content_delta
+            ):
+                await self.on_thought(event.delta.content_delta)
+        elif isinstance(event, messages.FunctionToolCallEvent):
+            await self.on_tool_call(event.part)
+        elif isinstance(event, messages.FunctionToolResultEvent) and isinstance(
+            event.part,
+            messages.ToolReturnPart,
+        ):
+            await self.on_tool_result(event.part)
+            parts = _extract_resource_links(event.part.content)
+            if parts:
+                await self._updater.add_artifact(parts, last_chunk=True)
 
 
 class Agent(agent_execution.AgentExecutor):
@@ -237,18 +266,15 @@ class Agent(agent_execution.AgentExecutor):
         overhead = (len(instructions) // _CHARS_PER_TOKEN) + _MESSAGE_TOKENS
         budget = max(1, self._settings.token_limit - overhead)
 
-        def trim(
-            msgs: list[messages.ModelMessage],
-        ) -> list[messages.ModelMessage]:
-            return _trim_history(msgs, budget)
-
         return pydantic_ai.Agent(
             model,
             instructions=instructions,
             model_settings=model_settings,
             toolsets=toolsets,
             capabilities=[
-                capabilities.ProcessHistory(trim),
+                capabilities.ProcessHistory(
+                    functools.partial(_trim_history, token_limit=budget),
+                ),
                 _GuardTools(budget),
             ],
         )
@@ -267,13 +293,36 @@ class Agent(agent_execution.AgentExecutor):
             task = proto_helpers.new_task_from_user_message(context.message)
             await event_queue.enqueue_event(task)
         updater = tasks.TaskUpdater(event_queue, task.id, task.context_id)
-        sink = _StreamSink(updater, str(uuid.uuid4()))
-        await self._execute_locked(
-            task.context_id,
-            context.message,
-            updater,
-            sink,
-        )
+        sink = _StreamSink(updater)
+        async with self._lock_for(task.context_id):
+            await updater.start_work()
+            loaded = await asyncio.to_thread(
+                self._history_store.load,
+                self._config.name,
+                task.context_id,
+            )
+            history_msgs = (
+                messages.ModelMessagesTypeAdapter.validate_json(loaded)
+                if loaded is not None
+                else []
+            )
+            result = await self._build_agent().run(
+                _user_prompt(context.message),
+                message_history=history_msgs,
+                usage_limits=usage.UsageLimits(request_limit=_MAX_STEPS),
+                event_stream_handler=sink.handle_stream,
+            )
+            # The history processor shrinks the run's messages, so the
+            # stored history is rebuilt from the loaded one.
+            run_msgs = result.all_messages()
+            turn = run_msgs[_current_turn_start(run_msgs) :]
+            stored = history_msgs + [_without_thinking(msg) for msg in turn]
+            await asyncio.to_thread(
+                self._history_store.save,
+                self._config.name,
+                task.context_id,
+                messages.ModelMessagesTypeAdapter.dump_json(stored).decode(),
+            )
 
         await sink.finish()
         await updater.complete()
@@ -289,85 +338,6 @@ class Agent(agent_execution.AgentExecutor):
         The handler then marks the task canceled.
         """
         del context, event_queue
-
-    async def _execute_locked(
-        self,
-        context_id: str,
-        message: a2a_types.Message,
-        updater: tasks.TaskUpdater,
-        sink: _StreamSink,
-    ) -> None:
-        async with self._lock_for(context_id):
-            await updater.start_work()
-            loaded = await asyncio.to_thread(
-                self._history_store.load,
-                self._config.name,
-                context_id,
-            )
-            history_msgs = (
-                messages.ModelMessagesTypeAdapter.validate_json(loaded)
-                if loaded is not None
-                else []
-            )
-
-            async def handle(
-                ctx: pydantic_ai.RunContext[None],
-                stream: AsyncIterable[messages.AgentStreamEvent],
-            ) -> None:
-                del ctx
-                async for event in stream:
-                    await _handle_event(event, sink)
-
-            result = await self._build_agent().run(
-                _user_prompt(message),
-                message_history=history_msgs,
-                usage_limits=usage.UsageLimits(request_limit=_MAX_STEPS),
-                event_stream_handler=handle,
-            )
-            # The history processor shrinks the run's messages, so the
-            # stored history is rebuilt from the loaded one.
-            run_msgs = result.all_messages()
-            turn = run_msgs[_current_turn_start(run_msgs) :]
-            stored = [_without_thinking(msg) for msg in history_msgs + turn]
-            await asyncio.to_thread(
-                self._history_store.save,
-                self._config.name,
-                context_id,
-                messages.ModelMessagesTypeAdapter.dump_json(stored).decode(),
-            )
-
-
-async def _handle_event(
-    event: messages.AgentStreamEvent,
-    sink: _StreamSink,
-) -> None:
-    if isinstance(event, messages.PartStartEvent):
-        if isinstance(event.part, messages.TextPart) and event.part.content:
-            await sink.on_text(event.part.content)
-        elif (
-            isinstance(event.part, messages.ThinkingPart) and event.part.content
-        ):
-            await sink.on_thought(event.part.content)
-    elif isinstance(event, messages.PartDeltaEvent):
-        if (
-            isinstance(event.delta, messages.TextPartDelta)
-            and event.delta.content_delta
-        ):
-            await sink.on_text(event.delta.content_delta)
-        elif (
-            isinstance(event.delta, messages.ThinkingPartDelta)
-            and event.delta.content_delta
-        ):
-            await sink.on_thought(event.delta.content_delta)
-    elif isinstance(event, messages.FunctionToolCallEvent):
-        await sink.on_tool_call(event.part)
-    elif isinstance(event, messages.FunctionToolResultEvent) and isinstance(
-        event.part,
-        messages.ToolReturnPart,
-    ):
-        await sink.on_tool_result(event.part)
-        links = _extract_resource_links(event.part.content)
-        await sink.on_files(links)
 
 
 def _extract_resource_links(content: object) -> list[a2a_types.Part]:

@@ -40,16 +40,14 @@ class HistoryStore:
     @contextlib.contextmanager
     def _connect(self) -> Generator[sqlite3.Connection]:
         self._database_path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self._database_path)
-        try:
+        with (
+            contextlib.closing(
+                sqlite3.connect(self._database_path),
+            ) as connection,
+            connection,
+        ):
             self._ensure_schema(connection)
             yield connection
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
 
     def load(self, agent_name: str, context_id: str) -> str | None:
         """Return the stored messages JSON for ``context_id``, if any."""
@@ -82,18 +80,11 @@ class HistoryStore:
                 "updated_at = excluded.updated_at",
                 (agent_name, context_id, messages_json, now),
             )
-            rows = connection.execute(
+            connection.execute(
+                "DELETE FROM histories "
+                "WHERE agent_name = ? AND context_id NOT IN ("
                 "SELECT context_id FROM histories "
-                "WHERE agent_name = ? ORDER BY updated_at ASC",
-                (agent_name,),
-            ).fetchall()
-            excess = len(rows) - self._max_contexts
-            if excess > 0:
-                stale_keys = [
-                    (agent_name, str(row[0])) for row in rows[:excess]
-                ]
-                connection.executemany(
-                    "DELETE FROM histories "
-                    "WHERE agent_name = ? AND context_id = ?",
-                    stale_keys,
-                )
+                "WHERE agent_name = ? ORDER BY updated_at DESC LIMIT ?"
+                ")",
+                (agent_name, agent_name, self._max_contexts),
+            )
