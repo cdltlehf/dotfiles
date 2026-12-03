@@ -14,6 +14,7 @@ from a2a.server import context as server_context
 from a2a.server import request_handlers
 from a2a.server import routes
 from a2a.server import tasks
+from a2a.utils import constants
 from google.protobuf import json_format
 import openai
 from starlette import applications
@@ -25,12 +26,6 @@ from a2a_server import history
 
 _PUBLIC_URL_PLACEHOLDER = "${PUBLIC_URL}"
 _DEFAULT_MAX_TASKS = 256
-_TERMINAL_TASK_STATES = frozenset({
-    a2a_types.TaskState.TASK_STATE_COMPLETED,
-    a2a_types.TaskState.TASK_STATE_FAILED,
-    a2a_types.TaskState.TASK_STATE_CANCELED,
-    a2a_types.TaskState.TASK_STATE_REJECTED,
-})
 
 
 class BoundedTaskStore(tasks.InMemoryTaskStore):
@@ -58,7 +53,7 @@ class BoundedTaskStore(tasks.InMemoryTaskStore):
                 (
                     tid
                     for tid, state in self._states.items()
-                    if state in _TERMINAL_TASK_STATES
+                    if state in constants.TERMINAL_TASK_STATES
                 ),
                 None,
             )
