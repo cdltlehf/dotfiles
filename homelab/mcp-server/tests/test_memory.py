@@ -173,6 +173,36 @@ def test_nested_headings_subheadings_and_manual_file(
         assert "# Coffee\n\nGeneral coffee notes.\n\n1. Espresso" in recalled
         assert "## Coffee > Espresso\n\nIced espresso only." in recalled
 
+        # Duplicate heading appends instead of creating a second ## Espresso.
+        await _call_tool(
+            server,
+            "remember",
+            {
+                "headings": ["Coffee", "Espresso"],
+                "content": "Double shot preferred.",
+            },
+        )
+        direct = await _call_text(
+            server,
+            "recall",
+            {"headings": ["Coffee", "Espresso"]},
+        )
+        assert direct == (
+            "## Coffee > Espresso\n\n"
+            "Iced espresso only.\n\n"
+            "Double shot preferred."
+        )
+
+        # Listing top-level topics works without query or embeddings.
+        topics = await _call_text(server, "recall", {})
+        assert topics == "1. Coffee"
+
+        with pytest.raises(mcp_exceptions.ToolError):
+            await server.call_tool(
+                "recall",
+                {"query": "coffee", "headings": ["Coffee"]},
+            )
+
         calls_before_noop = len(embedder.calls)
         await _call_text(server, "recall", {"query": "coffee", "limit": 5})
         # Only the query itself is embedded; cached sections are reused.

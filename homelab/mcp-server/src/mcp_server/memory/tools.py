@@ -304,20 +304,25 @@ def _insert_into_file(
 
     lines = existing_text.splitlines()
     sections = _parse_sections(file_path, existing_text)
-    if len(headings) == 1:
-        h1 = next((s for s in sections if s.headings == (headings[0],)), None)
-        if h1 is None:
-            raise mcp_exceptions.ToolError(
-                f"Heading {headings[0]!r} not found in {file_path.name}.",
-            )
-        insert_at = h1.body_end_line
+    target_key = tuple(headings)
+    if existing := next(
+        (s for s in sections if s.headings == target_key),
+        None,
+    ):
+        insert_at = existing.body_end_line
         while (
-            insert_at > h1.start_line + 1 and not lines[insert_at - 1].strip()
+            insert_at > existing.start_line + 1
+            and not lines[insert_at - 1].strip()
         ):
             insert_at -= 1
         block_lines = ["", *content.splitlines()]
         new_lines = [*lines[:insert_at], *block_lines, *lines[insert_at:]]
         return "\n".join(new_lines) + "\n"
+
+    if len(headings) == 1:
+        raise mcp_exceptions.ToolError(
+            f"Heading {headings[0]!r} not found in {file_path.name}.",
+        )
 
     parent_path = tuple(headings[:-1])
     target = next((s for s in sections if s.headings == parent_path), None)
@@ -512,18 +517,94 @@ _HEADINGS_FIELD = pydantic.Field(
         "Heading path from top-level H1 topic to target section (1-6 items)."
     ),
 )
+_OPTIONAL_HEADINGS_FIELD = pydantic.Field(
+    min_length=1,
+    max_length=_MAX_HEADING_LEVEL,
+    description=(
+        "Optional exact heading path to read directly without searching."
+    ),
+)
 _CONTENT_FIELD = pydantic.Field(
     min_length=1,
     description="Durable fact, preference, or decision to save (no headings).",
 )
 _QUERY_FIELD = pydantic.Field(
     min_length=1,
-    description="Natural language query to search stored memories.",
+    description=(
+        "Natural language query to search stored memories. "
+        "Omit both query and headings to list top-level topics."
+    ),
 )
 _LIMIT_FIELD = pydantic.Field(
     ge=1,
     description="Maximum number of memories to return.",
 )
+
+
+async def _read_heading_path(
+    store: MemoryStore,
+    headings: list[str],
+) -> str:
+    cleaned_headings = _validate_headings(headings)
+    target_key = tuple(cleaned_headings)
+    async with store.lock:
+        sections = await asyncio.to_thread(_scan_all_sections, store)
+    matched = next((s for s in sections if s.headings == target_key), None)
+    if matched is None:
+        return "Memory section not found."
+    children_by_parent = _subheadings_map(sections)
+    return _format_markdown_entry(
+        headings=cleaned_headings,
+        content=matched.content,
+        subheadings=children_by_parent.get(target_key, []),
+    )
+
+
+async def _list_topics(store: MemoryStore) -> str:
+    async with store.lock:
+        sections = await asyncio.to_thread(_scan_all_sections, store)
+    topics = list(
+        dict.fromkeys(s.headings[0] for s in sections if s.level == 1),
+    )
+    if not topics:
+        return "No memories found."
+    return "\n".join(
+        f"{index}. {topic}" for index, topic in enumerate(topics, 1)
+    )
+
+
+async def _forget_headings(
+    store: MemoryStore,
+    openai_client: openai.AsyncClient,
+    headings: list[str],
+) -> MemoryForgetResult:
+    cleaned_headings = _validate_headings(headings)
+    target_key = tuple(cleaned_headings)
+    async with store.lock:
+        sections = await asyncio.to_thread(_scan_all_sections, store)
+        matches = [s for s in sections if s.headings == target_key]
+        if not matches:
+            return MemoryForgetResult(
+                headings=cleaned_headings,
+                deleted=False,
+            )
+        by_file: dict[pathlib.Path, list[_ParsedSection]] = {}
+        for section in matches:
+            by_file.setdefault(section.file_path, []).append(section)
+        for file_path, file_matches in by_file.items():
+            text = await asyncio.to_thread(
+                file_path.read_text,
+                encoding="utf-8",
+            )
+            for section in sorted(
+                file_matches,
+                key=lambda item: item.start_line,
+                reverse=True,
+            ):
+                text = _remove_section_lines(text, section)
+            await asyncio.to_thread(_write_markdown, file_path, text)
+        await _sync_index(store, openai_client)
+    return MemoryForgetResult(headings=cleaned_headings, deleted=True)
 
 
 def build_tools(
@@ -578,10 +659,20 @@ def build_tools(
         )
 
     async def recall(
-        query: Annotated[str, _QUERY_FIELD],
+        query: Annotated[str | None, _QUERY_FIELD] = None,
+        headings: Annotated[list[str] | None, _OPTIONAL_HEADINGS_FIELD] = None,
         limit: Annotated[int, _LIMIT_FIELD] = 5,
     ) -> str:
-        """Search saved user preferences, facts, and past decisions."""
+        """Search memories, read a heading path, or list top-level topics."""
+        if query is not None and headings is not None:
+            raise mcp_exceptions.ToolError(
+                "Pass either 'query' or 'headings', not both.",
+            )
+        if headings is not None:
+            return await _read_heading_path(store, headings)
+        if query is None:
+            return await _list_topics(store)
+
         cleaned_query = _require_non_empty(query, "query")
         model = store.embedding_model or "default"
         async with store.lock:
@@ -600,32 +691,6 @@ def build_tools(
         headings: Annotated[list[str], _HEADINGS_FIELD],
     ) -> MemoryForgetResult:
         """Delete an outdated or unwanted memory section by heading path."""
-        cleaned_headings = _validate_headings(headings)
-        target_key = tuple(cleaned_headings)
-        async with store.lock:
-            sections = await asyncio.to_thread(_scan_all_sections, store)
-            matches = [s for s in sections if s.headings == target_key]
-            if not matches:
-                return MemoryForgetResult(
-                    headings=cleaned_headings,
-                    deleted=False,
-                )
-            by_file: dict[pathlib.Path, list[_ParsedSection]] = {}
-            for section in matches:
-                by_file.setdefault(section.file_path, []).append(section)
-            for file_path, file_matches in by_file.items():
-                text = await asyncio.to_thread(
-                    file_path.read_text,
-                    encoding="utf-8",
-                )
-                for section in sorted(
-                    file_matches,
-                    key=lambda item: item.start_line,
-                    reverse=True,
-                ):
-                    text = _remove_section_lines(text, section)
-                await asyncio.to_thread(_write_markdown, file_path, text)
-            await _sync_index(store, openai_client)
-        return MemoryForgetResult(headings=cleaned_headings, deleted=True)
+        return await _forget_headings(store, openai_client, headings)
 
     return (remember, recall, forget)
