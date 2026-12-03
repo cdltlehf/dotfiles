@@ -4,6 +4,7 @@
 import asyncio
 from collections.abc import AsyncIterable, Callable, Sequence
 import dataclasses
+import json
 import mimetypes
 import pathlib
 from typing import Any, Final, Literal, override
@@ -429,6 +430,12 @@ def _user_prompt(message: a2a_types.Message) -> list[messages.UserContent]:
     return parts
 
 
+def _has_binary(result: dict[Any, Any] | list[Any]) -> bool:
+    return isinstance(result, list) and any(
+        isinstance(item, messages.BinaryContent) for item in result
+    )
+
+
 class _GuardTools(capabilities.AbstractCapability[None]):
     """Catches tool transport errors and caps oversized string outputs."""
 
@@ -446,8 +453,13 @@ class _GuardTools(capabilities.AbstractCapability[None]):
         result: Any,
     ) -> Any:
         del ctx, call, tool_def, args
-        if isinstance(result, str) and len(result) > self._max_chars:
-            return result[: self._max_chars] + "\n...[truncated]"
+        text = (
+            json.dumps(result, ensure_ascii=False, default=str)
+            if isinstance(result, dict | list) and not _has_binary(result)
+            else result
+        )
+        if isinstance(text, str) and len(text) > self._max_chars:
+            return text[: self._max_chars] + "\n...[truncated]"
         return result
 
     @override
