@@ -3,7 +3,7 @@
 
 import asyncio
 import base64
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 import dataclasses
 import json
 import pathlib
@@ -160,6 +160,17 @@ def _fake_mcp_server() -> mcpserver.MCPServer:
     return server
 
 
+_TOOLED_CONFIG: Final = (
+    "name: tooled\n"
+    "instruction: Use tools.\n"
+    "tools:\n"
+    "  - name: McpToolset\n"
+    "    args:\n"
+    "      streamable_http_connection_params:\n"
+    "        url: http://mcp.invalid/mcp\n"
+)
+
+
 def _write_agent(agents_dir: pathlib.Path, name: str, config: str) -> None:
     agent_dir = agents_dir / name
     agent_dir.mkdir()
@@ -186,13 +197,15 @@ def _write_agent(agents_dir: pathlib.Path, name: str, config: str) -> None:
     )
 
 
-def _openai_client(llm: FakeLlm) -> openai.AsyncOpenAI:
+def _openai_client(
+    handler: Callable[[httpx2.Request], object],
+) -> openai.AsyncOpenAI:
     return openai.AsyncOpenAI(
         api_key="test",
         base_url="http://llm.invalid/v1",
         max_retries=0,
         http_client=openai.DefaultAsyncHttpxClient(
-            transport=httpx2.MockTransport(llm.handle),
+            transport=httpx2.MockTransport(handler),
         ),
     )
 
@@ -211,17 +224,11 @@ def client(
     _write_agent(
         tmp_path,
         "tooled",
-        "name: tooled\n"
-        "instruction: Use tools.\n"
-        "tools:\n"
-        "  - name: McpToolset\n"
-        "    args:\n"
-        "      streamable_http_connection_params:\n"
-        "        url: http://mcp.invalid/mcp\n",
+        _TOOLED_CONFIG,
     )
     mcp_server = _fake_mcp_server()
     settings = agent.Settings(
-        llm=_openai_client(llm),
+        llm=_openai_client(llm.handle),
         model="fake",
         token_limit=1000,
         max_contexts=2,
@@ -395,18 +402,6 @@ def test_failed_turn_leaves_no_history(
     assert llm.roles[1] == ["system", "user"]
 
 
-def test_drops_oldest_turns_over_token_limit(
-    client: testclient.TestClient,
-    llm: FakeLlm,
-) -> None:
-    llm.replies += [{"content": "a" * 3000}, {"content": "Short."}]
-
-    _send(client, "plain", "Write a lot.")
-    _send(client, "plain", "Now briefly.")
-
-    assert llm.roles[1] == ["system", "user"]
-
-
 def test_keeps_turns_dropped_from_requests(tmp_path: pathlib.Path) -> None:
     _write_agent(tmp_path, "plain", "name: plain\ninstruction: Be brief.\n")
     llm = FakeLlm()
@@ -418,7 +413,7 @@ def test_keeps_turns_dropped_from_requests(tmp_path: pathlib.Path) -> None:
 
     def serve(token_limit: int) -> testclient.TestClient:
         settings = agent.Settings(
-            llm=_openai_client(llm),
+            llm=_openai_client(llm.handle),
             model="fake",
             token_limit=token_limit,
             history_database_path=tmp_path / "history.db",
@@ -555,7 +550,7 @@ def test_counts_system_prompt_in_token_budget(
         f"name: wordy\ninstruction: {'x' * 2400}\n",
     )
     settings = agent.Settings(
-        llm=_openai_client(llm),
+        llm=_openai_client(llm.handle),
         model="fake",
         token_limit=1000,
     )
@@ -672,7 +667,7 @@ def test_rejects_duplicate_tool_names(
     )
     mcp_server = _fake_mcp_server()
     settings = agent.Settings(
-        llm=_openai_client(llm),
+        llm=_openai_client(llm.handle),
         model="fake",
         token_limit=1000,
         connect=lambda _url: pydantic_ai_mcp.MCPToolset(mcp_server),
@@ -705,17 +700,11 @@ def test_returns_tool_transport_error_to_model(
     _write_agent(
         agents_dir,
         "tooled",
-        "name: tooled\n"
-        "instruction: Use tools.\n"
-        "tools:\n"
-        "  - name: McpToolset\n"
-        "    args:\n"
-        "      streamable_http_connection_params:\n"
-        "        url: http://mcp.invalid/mcp\n",
+        _TOOLED_CONFIG,
     )
     mcp_server = _fake_mcp_server()
     settings = agent.Settings(
-        llm=_openai_client(llm),
+        llm=_openai_client(llm.handle),
         model="fake",
         token_limit=1000,
         connect=lambda _url: pydantic_ai_mcp.MCPToolset(
@@ -749,14 +738,7 @@ def test_cancel_task_stops_the_turn(tmp_path: pathlib.Path) -> None:
 
     _write_agent(tmp_path, "plain", "name: plain\ninstruction: Be brief.\n")
     settings = agent.Settings(
-        llm=openai.AsyncOpenAI(
-            api_key="test",
-            base_url="http://llm.invalid/v1",
-            max_retries=0,
-            http_client=openai.DefaultAsyncHttpxClient(
-                transport=httpx2.MockTransport(slow_handle),
-            ),
-        ),
+        llm=_openai_client(slow_handle),
         model="fake",
         token_limit=1000,
     )
@@ -804,39 +786,6 @@ def test_cancel_task_stops_the_turn(tmp_path: pathlib.Path) -> None:
 
     assert cancelled.wait(5)
     assert task.status.state == a2a_types.TaskState.TASK_STATE_CANCELED
-
-
-def test_persists_history_across_restarts(tmp_path: pathlib.Path) -> None:
-    agents_dir = tmp_path / "agents"
-    agents_dir.mkdir()
-    _write_agent(
-        agents_dir,
-        "plain",
-        "name: plain\ndescription: plain\ninstruction: You are plain.\n",
-    )
-    llm = FakeLlm()
-    llm.replies += [{"content": "Nice to meet you."}, {"content": "Bob."}]
-    settings = agent.Settings(
-        llm=_openai_client(llm),
-        model="fake",
-        token_limit=4096,
-        history_database_path=tmp_path / "history.db",
-    )
-    with testclient.TestClient(
-        app.create_app(agents_dir, settings, "https://example.test"),
-    ) as client_one:
-        _send(client_one, "plain", "My name is Bob.", context_id="persisted")
-    with testclient.TestClient(
-        app.create_app(agents_dir, settings, "https://example.test"),
-    ) as client_two:
-        _send(client_two, "plain", "What is my name?", context_id="persisted")
-    assert [msg["role"] for msg in llm.requests[-1]] == [
-        "system",
-        "user",
-        "assistant",
-        "user",
-    ]
-    assert llm.requests[-1][2]["content"] == "Nice to meet you."
 
 
 def test_bounded_task_store_evicts_oldest_terminal_tasks() -> None:
