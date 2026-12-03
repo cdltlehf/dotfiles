@@ -231,6 +231,7 @@ def client(
         llm=_openai_client(llm.handle),
         model="fake",
         token_limit=1000,
+        history_database_path=tmp_path / "history.db",
         max_contexts=2,
         connect=lambda _url: pydantic_ai_mcp.MCPToolset(mcp_server),
     )
@@ -553,6 +554,7 @@ def test_counts_system_prompt_in_token_budget(
         llm=_openai_client(llm.handle),
         model="fake",
         token_limit=1000,
+        history_database_path=tmp_path / "history.db",
     )
     llm.replies += [{"content": "a" * 800}, {"content": "Short."}]
 
@@ -670,6 +672,7 @@ def test_rejects_duplicate_tool_names(
         llm=_openai_client(llm.handle),
         model="fake",
         token_limit=1000,
+        history_database_path=tmp_path / "history.db",
         connect=lambda _url: pydantic_ai_mcp.MCPToolset(mcp_server),
     )
 
@@ -707,6 +710,7 @@ def test_returns_tool_transport_error_to_model(
         llm=_openai_client(llm.handle),
         model="fake",
         token_limit=1000,
+        history_database_path=tmp_path / "history.db",
         connect=lambda _url: pydantic_ai_mcp.MCPToolset(
             mcp_server,
             process_tool_call=broken_call,
@@ -741,6 +745,7 @@ def test_cancel_task_stops_the_turn(tmp_path: pathlib.Path) -> None:
         llm=_openai_client(slow_handle),
         model="fake",
         token_limit=1000,
+        history_database_path=tmp_path / "history.db",
     )
     with testclient.TestClient(
         app.create_app(tmp_path, settings, _PUBLIC_URL),
