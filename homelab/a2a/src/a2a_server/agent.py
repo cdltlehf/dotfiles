@@ -318,7 +318,7 @@ class Agent(agent_execution.AgentExecutor):
             p_agent = self._build_agent()
             async with p_agent.iter(
                 _user_prompt(message),
-                message_history=list(history_msgs),
+                message_history=history_msgs,
                 usage_limits=usage.UsageLimits(request_limit=_MAX_STEPS),
             ) as run:
                 async for node in run:
