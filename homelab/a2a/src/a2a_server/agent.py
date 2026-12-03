@@ -2,9 +2,8 @@
 """Runs an agent's conversation loop via Pydantic AI over A2A."""
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterable, Callable, Sequence
 import dataclasses
-import json
 import mimetypes
 import pathlib
 from typing import Any, Final, Literal, override
@@ -46,10 +45,6 @@ _CHARS_PER_TOKEN: Final[int] = 3
 _IMAGE_TOKENS: Final[int] = 1024
 _MESSAGE_TOKENS: Final[int] = 4
 
-type JsonValue = (
-    str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None
-)
-
 
 class _Config(pydantic.BaseModel):
     model_config = pydantic.ConfigDict(extra="forbid", frozen=True)
@@ -69,7 +64,7 @@ class _Toolset(_Config):
 
 
 class _HttpOptions(_Config):
-    extra_body: dict[str, JsonValue] = {}
+    extra_body: dict[str, pydantic.JsonValue] = {}
 
 
 class _GenerateContentConfig(_Config):
@@ -147,11 +142,14 @@ class _StreamSink:
         pending, self._pending = self._pending, ""
         await self._emit_text(pending)
 
-    async def on_thought(self, chunk: str) -> None:
-        part = a2a_types.Part(text=chunk, metadata={_ADK_THOUGHT_KEY: True})
+    async def _send_status(self, part: a2a_types.Part) -> None:
         await self._updater.start_work(
             message=self._updater.new_agent_message([part]),
         )
+
+    async def on_thought(self, chunk: str) -> None:
+        part = a2a_types.Part(text=chunk, metadata={_ADK_THOUGHT_KEY: True})
+        await self._send_status(part)
 
     async def on_tool_call(self, call: messages.ToolCallPart) -> None:
         part = proto_helpers.new_data_part({
@@ -160,9 +158,7 @@ class _StreamSink:
             "args": call.args_as_dict(),
         })
         part.metadata[_ADK_TYPE_KEY] = "function_call"
-        await self._updater.start_work(
-            message=self._updater.new_agent_message([part]),
-        )
+        await self._send_status(part)
 
     async def on_tool_result(
         self,
@@ -174,9 +170,7 @@ class _StreamSink:
             "response": {"result": result.model_response_str()},
         })
         part.metadata[_ADK_TYPE_KEY] = "function_response"
-        await self._updater.start_work(
-            message=self._updater.new_agent_message([part]),
-        )
+        await self._send_status(part)
 
     async def on_files(self, parts: list[a2a_types.Part]) -> None:
         if parts:
@@ -246,7 +240,7 @@ class Agent(agent_execution.AgentExecutor):
         def trim(
             msgs: list[messages.ModelMessage],
         ) -> list[messages.ModelMessage]:
-            return _trim_history(_drop_past_thinking(msgs), budget)
+            return _trim_history(msgs, budget)
 
         return pydantic_ai.Agent(
             model,
@@ -315,17 +309,21 @@ class Agent(agent_execution.AgentExecutor):
                 if loaded
                 else []
             )
-            p_agent = self._build_agent()
-            async with p_agent.iter(
+
+            async def handle(
+                ctx: pydantic_ai.RunContext[None],
+                stream: AsyncIterable[messages.AgentStreamEvent],
+            ) -> None:
+                del ctx
+                async for event in stream:
+                    await _handle_event(event, sink)
+
+            result = await self._build_agent().run(
                 _user_prompt(message),
                 message_history=history_msgs,
                 usage_limits=usage.UsageLimits(request_limit=_MAX_STEPS),
-            ) as run:
-                async for node in run:
-                    await _stream_node(p_agent, node, run.ctx, sink)
-                result = run.result
-            if result is None:
-                raise RuntimeError("agent run produced no result")
+                event_stream_handler=handle,
+            )
             # The history processor shrinks the run's messages, so the
             # stored history is rebuilt from the loaded one.
             run_msgs = result.all_messages()
@@ -345,24 +343,10 @@ class Agent(agent_execution.AgentExecutor):
             )
 
 
-async def _stream_node(
-    p_agent: pydantic_ai.Agent[None, str],
-    node: object,
-    ctx: object,
+async def _handle_event(
+    event: messages.AgentStreamEvent,
     sink: _StreamSink,
 ) -> None:
-    if pydantic_ai.Agent.is_model_request_node(node):
-        async with node.stream(ctx) as stream:
-            async for event in stream:
-                await _handle_model_event(event, sink)
-    elif pydantic_ai.Agent.is_call_tools_node(node):
-        async with node.stream(ctx) as stream:
-            async for event in stream:
-                await _handle_tool_event(event, sink)
-    del p_agent
-
-
-async def _handle_model_event(event: object, sink: _StreamSink) -> None:
     if isinstance(event, messages.PartStartEvent):
         if isinstance(event.part, messages.TextPart) and event.part.content:
             await sink.on_text(event.part.content)
@@ -381,10 +365,7 @@ async def _handle_model_event(event: object, sink: _StreamSink) -> None:
             and event.delta.content_delta
         ):
             await sink.on_thought(event.delta.content_delta)
-
-
-async def _handle_tool_event(event: object, sink: _StreamSink) -> None:
-    if isinstance(event, messages.FunctionToolCallEvent):
+    elif isinstance(event, messages.FunctionToolCallEvent):
         await sink.on_tool_call(event.part)
     elif isinstance(event, messages.FunctionToolResultEvent) and isinstance(
         event.part,
@@ -409,14 +390,6 @@ def _extract_resource_links(content: object) -> list[a2a_types.Part]:
                 a2a_types.Part(
                     raw=item.data,
                     media_type=item.media_type,
-                ),
-            )
-        elif isinstance(item, pydantic_ai_mcp.ResourceLink):
-            parts.append(
-                a2a_types.Part(
-                    url=item.uri,
-                    media_type=item.mime_type or "",
-                    filename=item.name or "",
                 ),
             )
         elif isinstance(item, str) and item.startswith((
@@ -517,9 +490,7 @@ def _estimate_message_tokens(msg: messages.ModelMessage) -> int:
         elif isinstance(part, (messages.TextPart, messages.ThinkingPart)):
             total_chars += len(part.content)
         elif isinstance(part, messages.ToolCallPart):
-            total_chars += len(part.tool_name) + len(
-                json.dumps(part.args, default=str),
-            )
+            total_chars += len(part.tool_name) + len(part.args_as_json_str())
         elif isinstance(
             part,
             (messages.ToolReturnPart, messages.RetryPromptPart),
@@ -552,13 +523,6 @@ def _without_thinking(msg: messages.ModelMessage) -> messages.ModelMessage:
             if not isinstance(part, messages.ThinkingPart)
         ],
     )
-
-
-def _drop_past_thinking(
-    msgs: list[messages.ModelMessage],
-) -> list[messages.ModelMessage]:
-    start = _current_turn_start(msgs)
-    return [_without_thinking(msg) for msg in msgs[:start]] + msgs[start:]
 
 
 def _trim_history(
