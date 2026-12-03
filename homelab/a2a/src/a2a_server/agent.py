@@ -35,6 +35,11 @@ _SILENT_REPLY_INSTRUCTION: Final[str] = (
     " addressed to another participant or your reply would only repeat what"
     f" others have said, respond with exactly {SILENT_REPLY} and nothing else."
 )
+# A2A defines no fields for thoughts or tool events, so parts carry the
+# metadata keys of Google ADK's A2A converter.
+# Reference: https://github.com/google/adk-python/blob/v2.15.1/src/google/adk/a2a/converters/part_converter.py
+_ADK_THOUGHT_KEY: Final[str] = "adk_thought"
+_ADK_TYPE_KEY: Final[str] = "adk_type"
 _MAX_STEPS: Final[int] = 64
 _CHARS_PER_TOKEN: Final[int] = 3
 _IMAGE_TOKENS: Final[int] = 1024
@@ -142,7 +147,7 @@ class _StreamSink:
         await self._emit_text(pending)
 
     async def on_thought(self, chunk: str) -> None:
-        part = a2a_types.Part(text=chunk, metadata={"adk_thought": True})
+        part = a2a_types.Part(text=chunk, metadata={_ADK_THOUGHT_KEY: True})
         await self._updater.start_work(
             message=self._updater.new_agent_message([part]),
         )
@@ -153,7 +158,7 @@ class _StreamSink:
             "name": call.tool_name,
             "args": call.args_as_dict(),
         })
-        part.metadata["adk_type"] = "function_call"
+        part.metadata[_ADK_TYPE_KEY] = "function_call"
         await self._updater.start_work(
             message=self._updater.new_agent_message([part]),
         )
@@ -167,7 +172,7 @@ class _StreamSink:
             "name": result.tool_name,
             "response": {"result": result.model_response_str()},
         })
-        part.metadata["adk_type"] = "function_response"
+        part.metadata[_ADK_TYPE_KEY] = "function_response"
         await self._updater.start_work(
             message=self._updater.new_agent_message([part]),
         )
