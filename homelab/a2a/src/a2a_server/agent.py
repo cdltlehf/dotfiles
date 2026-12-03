@@ -144,25 +144,9 @@ class _StreamSink:
         part = a2a_types.Part(text=chunk, metadata={_ADK_THOUGHT_KEY: True})
         await self._send_status(part)
 
-    async def on_tool_call(self, call: messages.ToolCallPart) -> None:
-        part = proto_helpers.new_data_part({
-            "id": call.tool_call_id,
-            "name": call.tool_name,
-            "args": call.args_as_dict(),
-        })
+    async def _emit_function_call(self, payload: dict[str, Any]) -> None:
+        part = proto_helpers.new_data_part(payload)
         part.metadata[_ADK_TYPE_KEY] = "function_call"
-        await self._send_status(part)
-
-    async def on_tool_result(
-        self,
-        result: messages.ToolReturnPart,
-    ) -> None:
-        part = proto_helpers.new_data_part({
-            "id": result.tool_call_id,
-            "name": result.tool_name,
-            "response": {"result": result.model_response_str()},
-        })
-        part.metadata[_ADK_TYPE_KEY] = "function_response"
         await self._send_status(part)
 
     async def finish(self) -> None:
@@ -185,35 +169,53 @@ class _StreamSink:
         async for event in stream:
             await self._handle_event(event)
 
+    async def _handle_part(self, part: messages.ModelResponsePart) -> None:
+        if isinstance(part, messages.TextPart) and part.content:
+            await self.on_text(part.content)
+        elif isinstance(part, messages.ThinkingPart) and part.content:
+            await self.on_thought(part.content)
+        elif isinstance(part, messages.ToolCallPart):
+            await self._emit_function_call({
+                "id": part.tool_call_id,
+                "name": part.tool_name,
+                "args": part.args,
+            })
+
+    async def _handle_delta(
+        self,
+        delta: messages.ModelResponsePartDelta,
+    ) -> None:
+        if isinstance(delta, messages.TextPartDelta) and delta.content_delta:
+            await self.on_text(delta.content_delta)
+        elif (
+            isinstance(delta, messages.ThinkingPartDelta)
+            and delta.content_delta
+        ):
+            await self.on_thought(delta.content_delta)
+        elif isinstance(delta, messages.ToolCallPartDelta):
+            await self._emit_function_call({
+                "id": delta.tool_call_id,
+                "name": delta.tool_name_delta,
+                "args": delta.args_delta,
+            })
+
     async def _handle_event(self, event: messages.AgentStreamEvent) -> None:
         if isinstance(event, messages.PartStartEvent):
-            if isinstance(event.part, messages.TextPart) and event.part.content:
-                await self.on_text(event.part.content)
-            elif (
-                isinstance(event.part, messages.ThinkingPart)
-                and event.part.content
-            ):
-                await self.on_thought(event.part.content)
+            await self._handle_part(event.part)
         elif isinstance(event, messages.PartDeltaEvent):
-            if (
-                isinstance(event.delta, messages.TextPartDelta)
-                and event.delta.content_delta
-            ):
-                await self.on_text(event.delta.content_delta)
-            elif (
-                isinstance(event.delta, messages.ThinkingPartDelta)
-                and event.delta.content_delta
-            ):
-                await self.on_thought(event.delta.content_delta)
+            await self._handle_delta(event.delta)
         elif isinstance(event, messages.FunctionToolCallEvent):
-            await self.on_tool_call(event.part)
-        elif isinstance(event, messages.FunctionToolResultEvent) and isinstance(
-            event.part,
-            messages.ToolReturnPart,
+            await self._emit_function_call({
+                "id": event.part.tool_call_id,
+                "name": event.part.tool_name,
+                "args": event.part.args_as_dict(),
+            })
+        elif (
+            isinstance(event, messages.FunctionToolResultEvent)
+            and isinstance(event.part, messages.ToolReturnPart)
+            and (parts := _extract_resource_links(event.part.content))
         ):
-            await self.on_tool_result(event.part)
-            if parts := _extract_resource_links(event.part.content):
-                await self._updater.add_artifact(parts, last_chunk=True)
+            await self._updater.add_artifact(parts, last_chunk=True)
 
 
 class Agent(agent_execution.AgentExecutor):
