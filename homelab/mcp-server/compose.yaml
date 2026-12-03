@@ -11,6 +11,7 @@ services:
       - MCP_PUBLIC_URL=${SELFHOST_MCP_PUBLIC_URL:-}
       - MCP_MEDIA_DIR=/data
       - MCP_MEMORY_DATABASE_PATH=/data/memory/memory.db
+      - MCP_WEB_CACHE_DIR=/cache/web
       - MCP_SPEECH_MODEL=${SELFHOST_SPEECH_MODEL:-}
       - MCP_EMBEDDING_MODEL=${SELFHOST_EMBEDDINGS_MODEL:-}
       - MCP_ENABLE_IMAGE=${SELFHOST_IMAGE_GENERATIONS_MODEL:+1}
@@ -24,6 +25,7 @@ services:
       - MCP_IMAGE_DEFAULT_NEGATIVE_PROMPT=${SELFHOST_MCP_IMAGE_NEGATIVE_PROMPT:-}
     volumes:
       - ${SELFHOST_MCP_DATA_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server}:/data:rw
+      - ${SELFHOST_MCP_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/mcp-server}:/cache:rw
     depends_on:
       llama-embedding-server:
         condition: service_started

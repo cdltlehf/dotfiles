@@ -108,6 +108,68 @@ def test_web_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(run())
 
 
+def test_fetch_web_semantic_query(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = mcpserver.MCPServer("test-web-rag")
+
+    def fake_fetch_limited(
+        http_client: object,
+        url: str,
+        *,
+        max_bytes: int,
+    ) -> asyncio.Future[tuple[bytes, str, str, str]]:
+        del http_client, max_bytes
+        html = (
+            b"<h1>Docs</h1>"
+            b"<h2>Auth</h2><p>Use Bearer token.</p>"
+            b"<h2>Pricing</h2><p>Free tier available.</p>"
+        )
+        return _resolved((html, url, "text/html", "utf-8"))
+
+    def fake_embed_create(
+        *,
+        model: str,
+        **kwargs: object,
+    ) -> asyncio.Future[types.SimpleNamespace]:
+        del model
+        text = str(kwargs["input"]).lower()
+        vec = [1.0, 0.0] if "auth" in text or "token" in text else [0.0, 1.0]
+        return _resolved(
+            types.SimpleNamespace(data=[types.SimpleNamespace(embedding=vec)]),
+        )
+
+    fake_openai = types.SimpleNamespace(
+        embeddings=types.SimpleNamespace(create=fake_embed_create),
+    )
+    http_client = types.SimpleNamespace()
+    for tool in web.build_tools(
+        http_client,
+        search_base_url="http://searxng.invalid",
+        cache_dir=tmp_path / "web_cache",
+        openai_client=fake_openai,
+        embedding_model="embed-test",
+    ):
+        server.add_tool(tool)
+    monkeypatch.setattr(web.net, "fetch_limited", fake_fetch_limited)
+
+    async def run() -> None:
+        res = await server.call_tool(
+            "fetch_web",
+            {
+                "url": "https://example.com/docs",
+                "query": "authentication token",
+            },
+        )
+        text = res.content[0].text
+        assert "## Docs > Auth" in text
+        assert "Use Bearer token." in text
+        assert "Pricing" not in text
+
+    asyncio.run(run())
+
+
 def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
     server = mcpserver.MCPServer("test-audio")
     audio_dir = tmp_path / "audio"
