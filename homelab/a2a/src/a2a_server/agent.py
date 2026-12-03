@@ -41,6 +41,7 @@ _SILENT_REPLY_INSTRUCTION: Final[str] = (
 _ADK_THOUGHT_KEY: Final[str] = "adk_thought"
 _ADK_TYPE_KEY: Final[str] = "adk_type"
 _MAX_STEPS: Final[int] = 64
+_STORED_TOKEN_LIMIT_FACTOR: Final[int] = 10
 _CHARS_PER_TOKEN: Final[int] = 3
 _IMAGE_TOKENS: Final[int] = 1024
 _MESSAGE_TOKENS: Final[int] = 4
@@ -245,7 +246,7 @@ class Agent(agent_execution.AgentExecutor):
         def trim(
             msgs: list[messages.ModelMessage],
         ) -> list[messages.ModelMessage]:
-            return _trim_history(msgs, budget)
+            return _trim_history(_drop_past_thinking(msgs), budget)
 
         return pydantic_ai.Agent(
             model,
@@ -325,16 +326,22 @@ class Agent(agent_execution.AgentExecutor):
                 result = run.result
             if result is None:
                 raise RuntimeError("agent run produced no result")
-            saved = messages.ModelMessagesTypeAdapter.dump_python(
-                result.all_messages(),
-                mode="json",
+            # The history processor shrinks the run's messages, so the
+            # stored history is rebuilt from the loaded one.
+            run_msgs = result.all_messages()
+            turn = run_msgs[_current_turn_start(run_msgs) :]
+            stored = _trim_history(
+                [_without_thinking(msg) for msg in history_msgs + turn],
+                self._settings.token_limit * _STORED_TOKEN_LIMIT_FACTOR,
             )
-            trimmed = _trim_raw(saved, self._settings.token_limit)
             await asyncio.to_thread(
                 self._history_store.save,
                 self._config.name,
                 context_id,
-                trimmed,
+                messages.ModelMessagesTypeAdapter.dump_python(
+                    stored,
+                    mode="json",
+                ),
             )
 
 
@@ -527,6 +534,33 @@ def _is_user_turn_start(msg: messages.ModelMessage) -> bool:
     )
 
 
+def _current_turn_start(msgs: Sequence[messages.ModelMessage]) -> int:
+    return max(
+        (i for i, msg in enumerate(msgs) if _is_user_turn_start(msg)),
+        default=0,
+    )
+
+
+def _without_thinking(msg: messages.ModelMessage) -> messages.ModelMessage:
+    if not isinstance(msg, messages.ModelResponse):
+        return msg
+    return dataclasses.replace(
+        msg,
+        parts=[
+            part
+            for part in msg.parts
+            if not isinstance(part, messages.ThinkingPart)
+        ],
+    )
+
+
+def _drop_past_thinking(
+    msgs: list[messages.ModelMessage],
+) -> list[messages.ModelMessage]:
+    start = _current_turn_start(msgs)
+    return [_without_thinking(msg) for msg in msgs[:start]] + msgs[start:]
+
+
 def _trim_history(
     msgs: list[messages.ModelMessage],
     token_limit: int,
@@ -549,12 +583,3 @@ def _trim_history(
         used += cost
     kept_turns.reverse()
     return [msg for turn in kept_turns for msg in turn]
-
-
-def _trim_raw(
-    raw_msgs: list[dict[str, object]],
-    token_limit: int,
-) -> list[dict[str, object]]:
-    validated = messages.ModelMessagesTypeAdapter.validate_python(raw_msgs)
-    trimmed = _trim_history(validated, token_limit)
-    return messages.ModelMessagesTypeAdapter.dump_python(trimmed, mode="json")
