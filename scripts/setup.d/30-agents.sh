@@ -34,6 +34,34 @@ if command -v pi >/dev/null; then
   symlink "${XDG_CONFIG_HOME}/agents/pi/settings.json" "${PI_CODING_AGENT_DIR}/settings.json"
 fi
 
+if command -v uvx >/dev/null; then
+  mcp_src="${BASE_DIR}/homelab/mcp-server"
+  if command -v claude >/dev/null; then
+    claude mcp remove --scope user local-tools 2>/dev/null || true
+    claude mcp add --scope user \
+      -e MCP_ENABLE_IMAGE=0 -e MCP_ENABLE_AUDIO=0 \
+      -e MCP_ENABLE_SPEECH=0 -e MCP_ENABLE_MEMORY=0 \
+      -e MCP_ENABLE_VIDEO=0 -e MCP_ENABLE_MEDIA=0 \
+      local-tools -- uvx --from "${mcp_src}" mcp-server --transport stdio
+  fi
+
+  if command -v agy >/dev/null; then
+    agy mcp add \
+      -e MCP_ENABLE_IMAGE=0 -e MCP_ENABLE_AUDIO=0 \
+      -e MCP_ENABLE_SPEECH=0 -e MCP_ENABLE_MEMORY=0 \
+      -e MCP_ENABLE_VIDEO=0 -e MCP_ENABLE_MEDIA=0 \
+      local-tools -- uvx --from "${mcp_src}" mcp-server --transport stdio
+  fi
+
+  if command -v pi >/dev/null; then
+    pi mcp add local-tools \
+      --env MCP_ENABLE_IMAGE=0 --env MCP_ENABLE_AUDIO=0 \
+      --env MCP_ENABLE_SPEECH=0 --env MCP_ENABLE_MEMORY=0 \
+      --env MCP_ENABLE_VIDEO=0 --env MCP_ENABLE_MEDIA=0 \
+      -- uvx --from "${mcp_src}" mcp-server --transport stdio
+  fi
+fi
+
 if [ -n "${AGENT_MCP_URL:-}" ] && [ -n "${AGENT_MCP_API_KEY:-}" ]; then
   if command -v claude >/dev/null; then
     claude mcp remove --scope user remote-tools 2>/dev/null || true
