@@ -29,6 +29,8 @@ from pydantic_ai.providers import openai as openai_providers
 
 from a2a_server import history
 
+# Only the exact token counts as silence, because staying silent when a
+# reply is due does more harm than showing a malformed token.
 SILENT_REPLY: Final[str] = "NO_REPLY"
 _SILENT_REPLY_INSTRUCTION: Final[str] = (
     "If a message does not call for your reply, for example because it is"

@@ -6,9 +6,6 @@ Open operational items for the custom loop in `src/a2a_server/` (ADR 0016).
     `kairos` connects to every MCP server and lists its tools before the first
     LLM call. That adds latency, and an unreachable MCP server fails turns that
     need no tool.
-*   [ ] **Consider a looser `NO_REPLY` match.** Only the exact token, ignoring
-    surrounding whitespace, counts as silence. A small model may write
-    `NO_REPLY.` or quote it, and that text then reaches the chat.
 *   [ ] **Compact history on context overflow.** `ProcessHistory` trims the
     history by an estimated token count before each request. A
     `compact_history` capability could summarize old turns instead, and
