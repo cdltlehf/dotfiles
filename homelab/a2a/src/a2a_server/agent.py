@@ -4,7 +4,6 @@
 import asyncio
 from collections.abc import AsyncIterable, Callable, Sequence
 import dataclasses
-import json
 import mimetypes
 import pathlib
 from typing import Any, Final, Literal, override
@@ -41,6 +40,7 @@ _SILENT_REPLY_INSTRUCTION: Final[str] = (
 _ADK_THOUGHT_KEY: Final[str] = "adk_thought"
 _ADK_TYPE_KEY: Final[str] = "adk_type"
 _MAX_STEPS: Final[int] = 64
+_JSON: Final = pydantic.TypeAdapter(object)
 _CHARS_PER_TOKEN: Final[int] = 3
 _IMAGE_TOKENS: Final[int] = 1024
 _MESSAGE_TOKENS: Final[int] = 4
@@ -454,7 +454,7 @@ class _GuardTools(capabilities.AbstractCapability[None]):
     ) -> Any:
         del ctx, call, tool_def, args
         text = (
-            json.dumps(result, ensure_ascii=False, default=str)
+            _JSON.dump_json(result).decode()
             if isinstance(result, dict | list) and not _has_binary(result)
             else result
         )
