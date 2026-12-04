@@ -19,8 +19,8 @@ where its condition does not hold.
 
 *   Engineering decisions that no tool enforces SHOULD adhere to the [Google
     Engineering Practices Documentation][google-eng-practices].
-*   Before committing, agents SHOULD check changed code for [code
-    smells][code-smells].
+*   Before committing, agents MUST check changed code for [code
+    smells][code-smells] and ad-hoc workarounds.
 *   Code smells that agents find SHOULD be removed with refactorings from
     the [Refactoring catalog][refactoring-catalog].
 *   Code and configurations SHOULD maintain vendor neutrality and avoid
@@ -39,6 +39,8 @@ where its condition does not hold.
 *   Agents MUST answer questions and investigations without editing files.
 *   Unless explicitly requested, agents MUST ask before irreversible actions,
     external side effects, or VCS-history changes.
+*   Agents MUST NOT commit ad-hoc workarounds or technical debt unless
+    unavoidable and approved by the user with the reason documented.
 *   After three failed attempts or recurring errors, agents SHOULD stop and
     consult the user.
 *   Agents SHOULD verify user premises against observed evidence and raise
