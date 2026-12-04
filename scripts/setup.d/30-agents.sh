@@ -16,8 +16,8 @@ export PI_CODING_AGENT_DIR
 mkdir -p "${HOME}/.agents/skills"
 symlink "${XDG_CONFIG_HOME}/agents/AGENTS.md" "${HOME}/.agents/AGENTS.md"
 
-if [ -d "${XDG_CONFIG_HOME}/agents/skills" ]; then
-  for skill_dir in "${XDG_CONFIG_HOME}/agents/skills"/*; do
+if [ -d "${BASE_DIR}/skills" ]; then
+  for skill_dir in "${BASE_DIR}/skills"/*; do
     [ -d "${skill_dir}" ] || continue
     symlink "${skill_dir}" "${HOME}/.agents/skills/$(basename "${skill_dir}")"
   done
