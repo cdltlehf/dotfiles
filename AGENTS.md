@@ -117,6 +117,9 @@ names a rule. Everything before this section MUST stay identical to
     `profile.local.example` with its default value.
 *   `TODO.md` files MUST list only open work; agents MUST remove completed
     items and delete empty `TODO.md` files.
+*   Repository tooling and linter configurations, such as `prek.toml`,
+    `.markdownlint.yaml`, and `biome.json`, SHOULD stay synchronized with
+    `xdg-templates-dir/` for the languages used in the project.
 
 [deb822]: https://manpages.debian.org/trixie/dpkg-dev/deb822.5.en.html
 [gitignore]: https://git-scm.com/docs/gitignore#_pattern_format
