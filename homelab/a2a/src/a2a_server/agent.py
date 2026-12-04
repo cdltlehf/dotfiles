@@ -2,7 +2,7 @@
 """Runs an agent's conversation loop via Pydantic AI over A2A."""
 
 import asyncio
-from collections.abc import AsyncIterable, Callable, Sequence
+from collections.abc import AsyncIterable, Callable, Iterator, Sequence
 import dataclasses
 import functools
 import mimetypes
@@ -103,12 +103,26 @@ class Settings:
             raise ValueError("max_contexts must be positive")
 
 
+def _collect_urls(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        if value.startswith(("http://", "https://", "/")):
+            yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from _collect_urls(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _collect_urls(item)
+
+
 class _StreamSink:
     def __init__(self, updater: tasks.TaskUpdater) -> None:
         self._updater = updater
         self._artifact_id = str(uuid.uuid4())
         self._streamed_text = False
         self._pending: str | None = ""
+        self._pending_files: list[a2a_types.Part] = []
+        self._consumed_urls: set[str] = set()
 
     async def _emit_text(self, text: str) -> None:
         if not text:
@@ -144,9 +158,13 @@ class _StreamSink:
         part = a2a_types.Part(text=chunk, metadata={_ADK_THOUGHT_KEY: True})
         await self._send_status(part)
 
-    async def _emit_function_call(self, payload: dict[str, Any]) -> None:
+    async def _send_adk_data(
+        self,
+        adk_type: str,
+        payload: dict[str, Any],
+    ) -> None:
         part = proto_helpers.new_data_part(payload)
-        part.metadata[_ADK_TYPE_KEY] = "function_call"
+        part.metadata[_ADK_TYPE_KEY] = adk_type
         await self._send_status(part)
 
     async def finish(self) -> None:
@@ -159,6 +177,13 @@ class _StreamSink:
                 append=True,
                 last_chunk=True,
             )
+        final_files = [
+            part
+            for part in self._pending_files
+            if not (part.HasField("url") and part.url in self._consumed_urls)
+        ]
+        if final_files:
+            await self._updater.add_artifact(final_files, last_chunk=True)
 
     async def handle_stream(
         self,
@@ -175,11 +200,14 @@ class _StreamSink:
         elif isinstance(part, messages.ThinkingPart) and part.content:
             await self.on_thought(part.content)
         elif isinstance(part, messages.ToolCallPart):
-            await self._emit_function_call({
-                "id": part.tool_call_id,
-                "name": part.tool_name,
-                "args": part.args,
-            })
+            await self._send_adk_data(
+                "function_call",
+                {
+                    "id": part.tool_call_id,
+                    "name": part.tool_name,
+                    "args": part.args,
+                },
+            )
 
     async def _handle_delta(
         self,
@@ -193,11 +221,14 @@ class _StreamSink:
         ):
             await self.on_thought(delta.content_delta)
         elif isinstance(delta, messages.ToolCallPartDelta):
-            await self._emit_function_call({
-                "id": delta.tool_call_id,
-                "name": delta.tool_name_delta,
-                "args": delta.args_delta,
-            })
+            await self._send_adk_data(
+                "function_call",
+                {
+                    "id": delta.tool_call_id,
+                    "name": delta.tool_name_delta,
+                    "args": delta.args_delta,
+                },
+            )
 
     async def _handle_event(self, event: messages.AgentStreamEvent) -> None:
         if isinstance(event, messages.PartStartEvent):
@@ -205,17 +236,31 @@ class _StreamSink:
         elif isinstance(event, messages.PartDeltaEvent):
             await self._handle_delta(event.delta)
         elif isinstance(event, messages.FunctionToolCallEvent):
-            await self._emit_function_call({
-                "id": event.part.tool_call_id,
-                "name": event.part.tool_name,
-                "args": event.part.args_as_dict(),
-            })
-        elif (
-            isinstance(event, messages.FunctionToolResultEvent)
-            and isinstance(event.part, messages.ToolReturnPart)
-            and (parts := _extract_resource_links(event.part.content))
+            args = event.part.args_as_dict()
+            self._consumed_urls.update(_collect_urls(args))
+            await self._send_adk_data(
+                "function_call",
+                {
+                    "id": event.part.tool_call_id,
+                    "name": event.part.tool_name,
+                    "args": args,
+                },
+            )
+        elif isinstance(event, messages.FunctionToolResultEvent) and isinstance(
+            event.part,
+            messages.ToolReturnPart,
         ):
-            await self._updater.add_artifact(parts, last_chunk=True)
+            await self._send_adk_data(
+                "function_response",
+                {
+                    "id": event.part.tool_call_id,
+                    "name": event.part.tool_name,
+                    "response": {"result": event.part.model_response_str()},
+                },
+            )
+            self._pending_files.extend(
+                _extract_resource_links(event.part.content),
+            )
 
 
 class Agent(agent_execution.AgentExecutor):
