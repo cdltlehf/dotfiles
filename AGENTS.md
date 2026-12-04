@@ -42,6 +42,9 @@ The key words in this document are to be interpreted as described in [BCP
         (WCAG) 2.2][wcag-2.2] Level AA and SHOULD conform to Level AAA.
     *   Colors SHOULD be represented and manipulated in a perceptually uniform
         color space, such as Oklab or Oklch.
+    *   Dark themes SHOULD use Oklab lightness `0.18 <= L <= 0.90` for neutral
+        surfaces and body text, following [Material Design Dark
+        Theme][material-dark-theme].
 *   Version numbers and dependency constraints SHOULD adhere to [Semantic
     Versioning][semver].
 
@@ -90,6 +93,7 @@ The key words in this document are to be interpreted as described in [BCP
 [google-style-guides]: https://google.github.io/styleguide/README.md
 [madr]: https://adr.github.io/madr/
 [macos-library]: https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/MacOSXDirectories/MacOSXDirectories.html
+[material-dark-theme]: https://m2.material.io/design/color/dark-theme.html
 [semver]: https://semver.org/spec/v2.0.0.md
 [twelve-factor]: https://12factor.net/
 [usability-heuristics]: https://www.nngroup.com/articles/ten-usability-heuristics/
