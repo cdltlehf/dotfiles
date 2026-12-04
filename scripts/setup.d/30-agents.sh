@@ -43,30 +43,28 @@ fi
 
 if command -v uvx >/dev/null; then
   mcp_src="${BASE_DIR}/homelab/mcp-server"
-  if command -v claude >/dev/null; then
-    claude mcp remove --scope user local-tools 2>/dev/null || true
-    claude mcp add --scope user local-tools -- \
+  add_local_tools() {
+    "$@" -- \
       env MCP_ENABLE_IMAGE=0 MCP_ENABLE_AUDIO=0 \
       MCP_ENABLE_SPEECH=0 MCP_ENABLE_MEMORY=0 \
       MCP_ENABLE_VIDEO=0 MCP_ENABLE_MEDIA=0 \
       uvx --from "${mcp_src}" mcp-server --transport stdio
+  }
+
+  if command -v claude >/dev/null; then
+    claude mcp remove --scope user local-tools 2>/dev/null || true
+    add_local_tools claude mcp add --scope user local-tools
   fi
 
   if command -v agy >/dev/null; then
-    agy mcp add local-tools -- \
-      env MCP_ENABLE_IMAGE=0 MCP_ENABLE_AUDIO=0 \
-      MCP_ENABLE_SPEECH=0 MCP_ENABLE_MEMORY=0 \
-      MCP_ENABLE_VIDEO=0 MCP_ENABLE_MEDIA=0 \
-      uvx --from "${mcp_src}" mcp-server --transport stdio
+    add_local_tools agy mcp add local-tools
   fi
 
   if command -v pi >/dev/null; then
-    pi mcp add local-tools -- \
-      env MCP_ENABLE_IMAGE=0 MCP_ENABLE_AUDIO=0 \
-      MCP_ENABLE_SPEECH=0 MCP_ENABLE_MEMORY=0 \
-      MCP_ENABLE_VIDEO=0 MCP_ENABLE_MEDIA=0 \
-      uvx --from "${mcp_src}" mcp-server --transport stdio
+    add_local_tools pi mcp add local-tools
   fi
+
+  unset -f add_local_tools
 fi
 
 if [ -n "${AGENT_MCP_URL:-}" ] && [ -n "${AGENT_MCP_API_KEY:-}" ]; then

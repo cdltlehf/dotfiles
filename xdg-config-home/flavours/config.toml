@@ -1,9 +1,0 @@
-[[items]]
-file = "${XDG_STATE_HOME:-~/.local/state}/sh/colors.sh"
-rewrite = true
-template = "shell"
-
-[[items]]
-file = "${XDG_CONFIG_HOME:-~/.config}/ghostty/themes/flavours"
-rewrite = true
-template = "ghostty"

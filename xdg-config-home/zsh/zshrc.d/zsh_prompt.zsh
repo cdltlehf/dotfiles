@@ -66,7 +66,7 @@ __prompt_char() {
     print -n "?"
     count=1
   fi
-  repeat ${count} print -n -- "${symbol}"
+  repeat ${count}; do print -n -- "${symbol}"; done
   print -n " "
 }
 
