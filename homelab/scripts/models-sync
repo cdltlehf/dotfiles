@@ -18,7 +18,7 @@ def resolve_manifest(argv: list[str]) -> Path:
     if env_path := os.environ.get("SELFHOST_MODELS_FILE"):
         return Path(env_path)
     config_home = Path(
-        os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+        os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config",
     )
     return config_home / "homelab" / "models.toml"
 
