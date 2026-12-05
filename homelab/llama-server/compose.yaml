@@ -19,16 +19,12 @@ services:
     volumes:
       - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/responses:/models:ro
     command: [
-      "--cache-type-k", "q8_0",
-      "--cache-type-v", "q8_0",
-      "--ctx-size", "32768",
       "--host", "0.0.0.0",
       "--metrics",
       "--models-dir", "/models",
       "--models-max", "1",
       "--parallel", "1",
       "--sleep-idle-seconds", "300",
-      "--ubatch-size", "512",
     ]
 
   llama-embedding-server:
