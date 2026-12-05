@@ -272,7 +272,7 @@ def build_tools(
 
     async def get_transcription_result(
         job_id: media.JobId,
-        wait_seconds: media.WaitSeconds = 10.0,
+        wait_seconds: media.WaitSeconds = 25.0,
     ) -> media.JobStatus:
         """Return an async transcription job's status and text."""
         job = store.jobs.get(job_id)
