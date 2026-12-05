@@ -17,6 +17,9 @@ export SELFHOST_API_KEY="your-secret-api-key"
 # export SELFHOST_IMAGE_GENERATIONS_MODEL=""
 # export SELFHOST_MODELS_FILE=""  # default: $XDG_CONFIG_HOME/homelab/models.toml
 
+# llama-server (homelab/llama-server/compose.yaml)
+# export SELFHOST_LLAMA_ENV_FILE=""  # default: $XDG_CONFIG_HOME/homelab/llama.env
+
 # mcp-server (homelab/mcp-server/compose.yaml)
 # export SELFHOST_MCP_PUBLIC_URL=""  # default: each request's host
 # export SELFHOST_MCP_ALLOWED_HOSTS=""

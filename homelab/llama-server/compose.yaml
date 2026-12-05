@@ -10,13 +10,17 @@ services:
       - responses
     devices:
       - /dev/dri:/dev/dri
+    env_file:
+      - path: >-
+          ${SELFHOST_LLAMA_ENV_FILE:-${XDG_CONFIG_HOME:-${HOME}/.config}/homelab/llama.env}
+        required: false
     environment:
       - LLAMA_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
     volumes:
       - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/responses:/models:ro
     command: [
-      "--cache-type-k", "q4_0",
-      "--cache-type-v", "q4_0",
+      "--cache-type-k", "q8_0",
+      "--cache-type-v", "q8_0",
       "--ctx-size", "32768",
       "--host", "0.0.0.0",
       "--metrics",
