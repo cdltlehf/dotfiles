@@ -6,5 +6,6 @@
   },
   "defaultThinkingLevel": "off",
   "lastChangelogVersion": "1.8.0",
-  "theme": "system"
+  "theme": "system",
+  "packages": ["npm:pi-subagents", "npm:pi-schedule-prompt"]
 }
