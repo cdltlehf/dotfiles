@@ -1,42 +1,28 @@
+x-whisper-common: &whisper-common
+  image: local/whisper-server-krunkit:latest
+  restart: unless-stopped
+  profiles:
+    - stt
+  devices:
+    - /dev/dri:/dev/dri
+  volumes:
+    - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/stt:/models:ro
+    - ../scripts/whisper-entrypoint:/usr/local/bin/entrypoint:ro
+  # Placeholder fallback: compose evaluates :? even when this profile is off;
+  # homelab/Makefile sets SELFHOST_STT_MODEL when active.
+  entrypoint: ["/usr/local/bin/entrypoint"]
+  environment:
+    - MODEL=${SELFHOST_STT_MODEL:-missing}
+
 services:
   whisper-server:
+    <<: *whisper-common
     build:
       context: .
       dockerfile: Containerfile
-    image: local/whisper-server-krunkit:latest
     container_name: whisper-server
-    restart: unless-stopped
-    profiles:
-      - transcriptions
-    devices:
-      - /dev/dri:/dev/dri
-    volumes:
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/transcriptions:/models:ro
-    # Placeholder fallback: compose evaluates :? even when this profile is off;
-    # homelab/Makefile sets SELFHOST_TRANSCRIPTIONS_MODEL when active.
-    command: [
-      "--model", "/models/${SELFHOST_TRANSCRIPTIONS_MODEL:-missing}",
-      "--convert",
-      "--language", "auto",
-      "--host", "0.0.0.0"
-    ]
 
   whisper-translate-server:
-    image: local/whisper-server-krunkit:latest
+    <<: *whisper-common
     container_name: whisper-translate-server
-    restart: unless-stopped
-    profiles:
-      - transcriptions
-    devices:
-      - /dev/dri:/dev/dri
-    volumes:
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/transcriptions:/models:ro
-    # Placeholder fallback: compose evaluates :? even when this profile is off;
-    # homelab/Makefile sets SELFHOST_TRANSCRIPTIONS_MODEL when active.
-    command: [
-      "--model", "/models/${SELFHOST_TRANSCRIPTIONS_MODEL:-missing}",
-      "--translate",
-      "--convert",
-      "--language", "auto",
-      "--host", "0.0.0.0"
-    ]
+    command: ["--translate"]

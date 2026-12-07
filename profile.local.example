@@ -8,13 +8,16 @@
 export SELFHOST_API_KEY="your-secret-api-key"
 # export SELFHOST_DOMAIN=""  # default: localhost
 
-# Model overrides (default: first entry in ${SELFHOST_MODELS_DIR:-$XDG_DATA_HOME/models}/*)
+# Model overrides (default: first bundle in ${SELFHOST_MODELS_DIR:-$XDG_DATA_HOME/models}/*/bundles)
 # export SELFHOST_MODELS_DIR=""  # default: $XDG_DATA_HOME/models
-# export SELFHOST_RESPONSES_MODEL=""
+# export SELFHOST_CHAT_MODEL=""
 # export SELFHOST_EMBEDDINGS_MODEL=""
-# export SELFHOST_TRANSCRIPTIONS_MODEL=""
-# export SELFHOST_SPEECH_MODEL=""
-# export SELFHOST_IMAGE_GENERATIONS_MODEL=""
+# export SELFHOST_TTS_MODEL=""
+# export SELFHOST_STT_MODEL=""
+# export SELFHOST_IMAGE_MODEL=""
+# export SELFHOST_IMAGE_CFG_SCALE=""  # default: sd-server default (7.0)
+# export SELFHOST_IMAGE_STEPS=""  # default: sd-server default (20)
+# export SELFHOST_IMAGE_SAMPLING_METHOD=""  # default: sd-server model-specific default
 # export SELFHOST_MODELS_FILE=""  # default: $XDG_CONFIG_HOME/homelab/models.toml
 
 # llama-server (homelab/llama-server/compose.yaml)
@@ -31,7 +34,7 @@ export SELFHOST_API_KEY="your-secret-api-key"
 # a2a (homelab/a2a/compose.yaml); agents are served at /a2a/<agent>
 # export SELFHOST_A2A_PUBLIC_URL="http://a2a.localhost:18000"
 # export SELFHOST_A2A_LLM_API_KEY=""  # default: SELFHOST_API_KEY
-# export SELFHOST_A2A_LLM_MODEL=""  # default: SELFHOST_RESPONSES_MODEL
+# export SELFHOST_A2A_LLM_MODEL=""  # default: SELFHOST_CHAT_MODEL
 # export SELFHOST_A2A_LLM_BASE_URL="http://gateway:8000/v1"
 # export SELFHOST_A2A_HISTORY_TOKEN_LIMIT="16384"
 # export SELFHOST_A2A_STATE_DIR=""  # default: $XDG_STATE_HOME/a2a

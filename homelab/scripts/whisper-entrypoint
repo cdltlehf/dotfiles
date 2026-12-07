@@ -1,0 +1,20 @@
+#!/bin/sh
+
+set -eu
+
+dir="/models/bundles/${MODEL:?MODEL is required}"
+model=""
+
+for f in "${dir}"/*.bin; do
+  if [ -e "${f}" ]; then
+    model="${f}"
+    break
+  fi
+done
+
+exec whisper-server \
+  --model "${model:-${dir}}" \
+  --convert \
+  --language auto \
+  --host 0.0.0.0 \
+  "$@"

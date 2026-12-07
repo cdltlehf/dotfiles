@@ -1,0 +1,31 @@
+#!/bin/sh
+
+set -eu
+
+preset=/tmp/models.ini
+: >"${preset}"
+
+for d in /models/bundles/*; do
+  [ -d "${d}" ] || continue
+  name="$(basename "${d}")"
+  main=""
+  mmproj=""
+  for f in "${d}"/*.gguf; do
+    [ -e "${f}" ] || continue
+    case "$(basename "${f}")" in
+    draft.gguf) ;;
+    mmproj*) mmproj="${f}" ;;
+    *) [ -z "${main}" ] && main="${f}" ;;
+    esac
+  done
+  [ -n "${main}" ] || continue
+  printf '[%s]\nmodel = %s\n' "${name}" "${main}" >>"${preset}"
+  if [ -n "${mmproj}" ]; then
+    printf 'mmproj = %s\n' "${mmproj}" >>"${preset}"
+  fi
+  if [ -e "${d}/draft.gguf" ]; then
+    printf 'model-draft = %s/draft.gguf\n' "${d}" >>"${preset}"
+  fi
+done
+
+exec llama-server --models-preset "${preset}" "$@"

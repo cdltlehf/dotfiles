@@ -28,14 +28,9 @@ SELFHOST_MCP_DATA_DIR := $(or $(SELFHOST_MCP_DATA_DIR),$(XDG_DATA_HOME)/mcp-serv
 SELFHOST_MCP_CACHE_DIR := $(or $(SELFHOST_MCP_CACHE_DIR),$(XDG_CACHE_HOME)/mcp-server)
 SELFHOST_A2A_STATE_DIR := $(or $(SELFHOST_A2A_STATE_DIR),$(XDG_STATE_HOME)/a2a)
 
-capabilities := responses embeddings speech transcriptions image-generations
-responses_glob := responses/*
-embeddings_glob := embeddings/*
-speech_glob := speech/*
-transcriptions_glob := transcriptions/*.bin
-image-generations_glob := image-generations/*.gguf
+capabilities := chat embeddings tts stt image
 
-first_model = $(firstword $(wildcard $(SELFHOST_MODELS_DIR)/$($(1)_glob)))
+first_model = $(firstword $(wildcard $(SELFHOST_MODELS_DIR)/$(1)/bundles/*))
 detected_profiles := $(foreach c,$(capabilities),$(if $(call first_model,$(c)),$(c)))
 
 comma := ,
@@ -44,18 +39,18 @@ COMPOSE_PROFILES := $(or $(COMPOSE_PROFILES),$(subst $(space),$(comma),$(strip $
 export COMPOSE_PROFILES
 profiles := $(patsubst *,$(capabilities),$(subst $(comma),$(space),$(COMPOSE_PROFILES)))
 
-SELFHOST_RESPONSES_MODEL := $(or $(SELFHOST_RESPONSES_MODEL),$(patsubst %.gguf,%,$(notdir $(call first_model,responses))))
-SELFHOST_EMBEDDINGS_MODEL := $(or $(SELFHOST_EMBEDDINGS_MODEL),$(patsubst %.gguf,%,$(notdir $(call first_model,embeddings))))
-SELFHOST_SPEECH_MODEL := $(or $(SELFHOST_SPEECH_MODEL),$(patsubst %.gguf,%,$(notdir $(call first_model,speech))))
-SELFHOST_TRANSCRIPTIONS_MODEL := $(or $(SELFHOST_TRANSCRIPTIONS_MODEL),$(notdir $(call first_model,transcriptions)))
-SELFHOST_IMAGE_GENERATIONS_MODEL := $(or $(SELFHOST_IMAGE_GENERATIONS_MODEL),$(notdir $(call first_model,image-generations)))
+SELFHOST_CHAT_MODEL := $(or $(SELFHOST_CHAT_MODEL),$(notdir $(call first_model,chat)))
+SELFHOST_EMBEDDINGS_MODEL := $(or $(SELFHOST_EMBEDDINGS_MODEL),$(notdir $(call first_model,embeddings)))
+SELFHOST_TTS_MODEL := $(or $(SELFHOST_TTS_MODEL),$(notdir $(call first_model,tts)))
+SELFHOST_STT_MODEL := $(or $(SELFHOST_STT_MODEL),$(notdir $(call first_model,stt)))
+SELFHOST_IMAGE_MODEL := $(or $(SELFHOST_IMAGE_MODEL),$(notdir $(call first_model,image)))
 
-responses_vars := SELFHOST_RESPONSES_MODEL
+chat_vars := SELFHOST_CHAT_MODEL
 embeddings_vars := SELFHOST_EMBEDDINGS_MODEL
-speech_vars := SELFHOST_SPEECH_MODEL
-transcriptions_vars := SELFHOST_TRANSCRIPTIONS_MODEL
-image-generations_vars := SELFHOST_IMAGE_GENERATIONS_MODEL
-image-generations_dirs := $(SELFHOST_MODELS_DIR)/image-generations/upscalers $(SELFHOST_MODELS_DIR)/image-generations/loras
+tts_vars := SELFHOST_TTS_MODEL
+stt_vars := SELFHOST_STT_MODEL
+image_vars := SELFHOST_IMAGE_MODEL SELFHOST_IMAGE_CFG_SCALE SELFHOST_IMAGE_STEPS SELFHOST_IMAGE_SAMPLING_METHOD
+image_dirs := $(SELFHOST_MODELS_DIR)/image/upscalers $(SELFHOST_MODELS_DIR)/image/loras
 
 compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)" $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
 required_dirs := $(SELFHOST_MCP_DATA_DIR) $(SELFHOST_MCP_CACHE_DIR) $(SELFHOST_A2A_STATE_DIR) $(foreach p,$(profiles),$($(p)_dirs))
@@ -90,7 +85,7 @@ env: ## Show resolved Compose profiles and model variables
 logs: ## Follow service logs
 	@$(compose_env) $(COMPOSE) logs -f
 
-MODAL ?= responses
+MODAL ?= chat
 
 .PHONY: models-download
 models-download: ## Download model from Hugging Face (REPO=... [MODAL=<capability>] [FILE=...])

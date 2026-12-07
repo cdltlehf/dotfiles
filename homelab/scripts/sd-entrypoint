@@ -1,0 +1,45 @@
+#!/bin/sh
+
+set -eu
+
+dir="/models/bundles/${MODEL:?MODEL is required}"
+main=""
+te=""
+vae=""
+
+for f in "${dir}"/*.safetensors "${dir}"/*.gguf; do
+  [ -e "${f}" ] || continue
+  case "$(basename "${f}")" in
+  text-encoder.*) te="${f}" ;;
+  vae.*) vae="${f}" ;;
+  *) [ -z "${main}" ] && main="${f}" ;;
+  esac
+done
+
+set -- \
+  --vae-tiling \
+  --seed -1 \
+  --listen-ip 0.0.0.0 \
+  --serve-html-path /usr/local/share/sd-server/index.html \
+  "$@"
+
+if [ -d /models/upscalers ]; then
+  set -- "$@" --hires-upscalers-dir /models/upscalers
+fi
+if [ -d /models/loras ]; then
+  set -- "$@" --lora-model-dir /models/loras
+fi
+if [ -n "${te}" ] || [ -n "${vae}" ]; then
+  set -- "$@" --diffusion-model "${main}"
+  [ -n "${te}" ] && set -- "$@" --llm "${te}"
+  [ -n "${vae}" ] && set -- "$@" --vae "${vae}"
+else
+  set -- "$@" --model "${main}"
+fi
+[ -n "${CFG_SCALE:-}" ] && set -- "$@" --cfg-scale "${CFG_SCALE}"
+[ -n "${STEPS:-}" ] && set -- "$@" --steps "${STEPS}"
+if [ -n "${SAMPLING_METHOD:-}" ]; then
+  set -- "$@" --sampling-method "${SAMPLING_METHOD}"
+fi
+
+exec sd-server "$@"

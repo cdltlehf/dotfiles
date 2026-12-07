@@ -7,19 +7,17 @@ services:
     container_name: sd-server
     restart: unless-stopped
     profiles:
-      - image-generations
+      - image
     devices:
       - /dev/dri:/dev/dri
     volumes:
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/image-generations:/models:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/image:/models:ro
+      - ../scripts/sd-entrypoint:/usr/local/bin/entrypoint:ro
     # Placeholder fallback: compose evaluates :? even when this profile is off;
-    # homelab/Makefile sets SELFHOST_IMAGE_GENERATIONS_MODEL when active.
-    command: [
-      "--model", "/models/${SELFHOST_IMAGE_GENERATIONS_MODEL:-missing}",
-      "--hires-upscalers-dir", "/models/upscalers",
-      "--lora-model-dir", "/models/loras",
-      "--vae-tiling",
-      "--seed", "-1",
-      "--listen-ip", "0.0.0.0",
-      "--serve-html-path", "/usr/local/share/sd-server/index.html"
-    ]
+    # homelab/Makefile sets SELFHOST_IMAGE_MODEL when active.
+    entrypoint: ["/usr/local/bin/entrypoint"]
+    environment:
+      - MODEL=${SELFHOST_IMAGE_MODEL:-missing}
+      - CFG_SCALE=${SELFHOST_IMAGE_CFG_SCALE:-}
+      - STEPS=${SELFHOST_IMAGE_STEPS:-}
+      - SAMPLING_METHOD=${SELFHOST_IMAGE_SAMPLING_METHOD:-}
