@@ -309,11 +309,10 @@ def _build_retrieval_tools(
 ) -> tuple[tool.Tool, ...]:
     async def get_image_result(
         job_id: media.JobId,
-        wait_seconds: media.WaitSeconds = 25.0,
     ) -> mcpserver.Image | media.JobStatus:
         """Return a compressed preview image, or the job status."""
         if job := store.jobs.get(job_id):
-            await job.settle(wait_seconds)
+            await job.settle(media.POLL_WAIT_SECONDS)
             if job.status != media.JobState.COMPLETED:
                 return media.JobStatus(
                     job_id=job_id,

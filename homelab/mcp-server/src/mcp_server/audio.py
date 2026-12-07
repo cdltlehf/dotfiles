@@ -272,7 +272,6 @@ def build_tools(
 
     async def get_transcription_result(
         job_id: media.JobId,
-        wait_seconds: media.WaitSeconds = 25.0,
     ) -> media.JobStatus:
         """Return an async transcription job's status and text."""
         job = store.jobs.get(job_id)
@@ -282,7 +281,7 @@ def build_tools(
                 status=media.JobState.FAILED,
                 error=f"Job {job_id} not found.",
             )
-        await job.settle(wait_seconds)
+        await job.settle(media.POLL_WAIT_SECONDS)
         return media.JobStatus(
             job_id=job_id,
             status=job.status,

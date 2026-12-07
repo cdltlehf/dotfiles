@@ -209,7 +209,7 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         job_id = started.structured_content["job_id"]
         res = await server.call_tool(
             "get_media_url",
-            {"job_id": job_id, "wait_seconds": 5.0},
+            {"job_id": job_id},
         )
         audio_url = res.structured_content["url"]
         assert audio_url == f"http://localhost:18001/media/audio/{job_id}.wav"
@@ -265,7 +265,7 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
         job_id = started.structured_content["job_id"]
         preview = await server.call_tool(
             "get_image_result",
-            {"job_id": job_id, "wait_seconds": 5.0},
+            {"job_id": job_id},
         )
         assert preview.content[0].mime_type == "image/png"
         assert (image_dir / f"{job_id}.png").is_file()
@@ -327,7 +327,6 @@ def test_audio_async_transcription_and_translation(
                 "get_transcription_result",
                 {
                     "job_id": t_job.structured_content["job_id"],
-                    "wait_seconds": 5.0,
                 },
             )
             assert t_res.structured_content["status"] == "completed"
@@ -341,7 +340,6 @@ def test_audio_async_transcription_and_translation(
                 "get_transcription_result",
                 {
                     "job_id": tr_job.structured_content["job_id"],
-                    "wait_seconds": 5.0,
                 },
             )
             assert tr_res.structured_content["status"] == "completed"

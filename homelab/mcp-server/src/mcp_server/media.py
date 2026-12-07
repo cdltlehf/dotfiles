@@ -214,17 +214,13 @@ class MediaStore:
 _PROCESS_TIMEOUT: Final[float] = 600.0
 _ARTIFACT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{32}$")
 
+# Stays safely under the 60-second MCP SDK default client timeout.
+POLL_WAIT_SECONDS: Final[float] = 50.0
 _JOB_ID_FIELD = pydantic.Field(
     description="Async job ID (also usable as media ID once completed).",
 )
-_WAIT_SECONDS_FIELD = pydantic.Field(
-    ge=0.0,
-    le=50.0,
-    description="Maximum seconds to wait for job completion (0-50).",
-)
 
 type JobId = Annotated[str, _JOB_ID_FIELD]
-type WaitSeconds = Annotated[float, _WAIT_SECONDS_FIELD]
 
 
 class MediaResult(pydantic.BaseModel):
@@ -563,14 +559,13 @@ def build_tools(store: MediaStore) -> tuple[tool.Tool, ...]:
 
     async def get_media_url(
         job_id: JobId,
-        wait_seconds: WaitSeconds = 25.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, JobStatus]:
         """Return an async job's status and media URL."""
         job = store.jobs.get(job_id)
         if job is None:
             return _build_persisted_status(store, ctx, job_id)
-        await job.settle(wait_seconds)
+        await job.settle(POLL_WAIT_SECONDS)
         return _build_job_status(store, ctx, job)
 
     return (get_media_url,)

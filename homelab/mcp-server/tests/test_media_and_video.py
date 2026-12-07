@@ -202,7 +202,7 @@ def test_atomic_video_pipeline_end_to_end(
     async def _wait_video(cid: str) -> None:
         st = await mcp.call_tool(
             "get_media_url",
-            {"job_id": cid, "wait_seconds": 15.0},
+            {"job_id": cid},
         )
         assert st.structured_content["status"] == "completed"
         assert st.structured_content["url"] == f"/media/videos/{cid}.mp4"
@@ -275,7 +275,7 @@ def test_atomic_video_pipeline_end_to_end(
         ).structured_content["job_id"]
         bad_fade = await mcp.call_tool(
             "get_media_url",
-            {"job_id": bad_fade_id, "wait_seconds": 15.0},
+            {"job_id": bad_fade_id},
         )
         assert bad_fade.structured_content["status"] == "failed"
 
