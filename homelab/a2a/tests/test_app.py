@@ -187,20 +187,14 @@ def _fake_mcp_server() -> mcpserver.MCPServer:
 
 
 _TOOLED_CONFIG: Final = (
-    "name: tooled\n"
-    "instruction: Use tools.\n"
-    "tools:\n"
-    "  - name: McpToolset\n"
-    "    args:\n"
-    "      streamable_http_connection_params:\n"
-    "        url: http://mcp.invalid/mcp\n"
+    'instruction = "Use tools."\nmcp_servers = ["http://mcp.invalid/mcp"]\n'
 )
 
 
 def _write_agent(agents_dir: pathlib.Path, name: str, config: str) -> None:
     agent_dir = agents_dir / name
     agent_dir.mkdir()
-    (agent_dir / "root_agent.yaml").write_text(config)
+    (agent_dir / "agent.toml").write_text(config)
     (agent_dir / "agent.json").write_text(
         json.dumps(
             {
@@ -246,7 +240,7 @@ def client(
     tmp_path: pathlib.Path,
     llm: FakeLlm,
 ) -> Iterator[testclient.TestClient]:
-    _write_agent(tmp_path, "plain", "name: plain\ninstruction: Be brief.\n")
+    _write_agent(tmp_path, "plain", 'instruction = "Be brief."\n')
     _write_agent(
         tmp_path,
         "tooled",
@@ -452,7 +446,7 @@ def test_failed_turn_leaves_no_history(
 
 
 def test_keeps_turns_dropped_from_requests(tmp_path: pathlib.Path) -> None:
-    _write_agent(tmp_path, "plain", "name: plain\ninstruction: Be brief.\n")
+    _write_agent(tmp_path, "plain", 'instruction = "Be brief."\n')
     llm = FakeLlm()
     llm.replies += [
         {"content": "a" * 3000},
@@ -596,7 +590,7 @@ def test_counts_system_prompt_in_token_budget(
     _write_agent(
         agents_dir,
         "wordy",
-        f"name: wordy\ninstruction: {'x' * 2400}\n",
+        f'instruction = "{"x" * 2400}"\n',
     )
     settings = agent.Settings(
         llm=_openai_client(llm.handle),
@@ -708,17 +702,8 @@ def test_rejects_duplicate_tool_names(
     _write_agent(
         agents_dir,
         "dup",
-        "name: dup\n"
-        "instruction: Use tools.\n"
-        "tools:\n"
-        "  - name: McpToolset\n"
-        "    args:\n"
-        "      streamable_http_connection_params:\n"
-        "        url: http://mcp-a.invalid/mcp\n"
-        "  - name: McpToolset\n"
-        "    args:\n"
-        "      streamable_http_connection_params:\n"
-        "        url: http://mcp-b.invalid/mcp\n",
+        'instruction = "Use tools."\n'
+        'mcp_servers = ["http://mcp-a.invalid/mcp", "http://mcp-b.invalid/mcp"]\n',
     )
     mcp_server = _fake_mcp_server()
     settings = agent.Settings(
@@ -793,7 +778,7 @@ def test_cancel_task_stops_the_turn(tmp_path: pathlib.Path) -> None:
             raise
         return httpx2.Response(500)
 
-    _write_agent(tmp_path, "plain", "name: plain\ninstruction: Be brief.\n")
+    _write_agent(tmp_path, "plain", 'instruction = "Be brief."\n')
     settings = agent.Settings(
         llm=_openai_client(slow_handle),
         model="fake",

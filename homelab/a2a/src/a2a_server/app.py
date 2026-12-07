@@ -7,6 +7,7 @@ from collections.abc import Sequence
 import logging
 import os
 import pathlib
+import tomllib
 from typing import override
 
 from a2a import types as a2a_types
@@ -19,7 +20,6 @@ from google.protobuf import json_format
 import openai
 from starlette import applications
 import uvicorn
-import yaml
 
 from a2a_server import agent
 from a2a_server import history
@@ -79,7 +79,7 @@ def create_app(
 ) -> applications.Starlette:
     """Create the app that serves each agent under ``/a2a/<name>``.
 
-    Each agent directory holds a ``root_agent.yaml`` config and an
+    Each agent directory holds an ``agent.toml`` config and an
     ``agent.json`` card, where ``${PUBLIC_URL}`` stands for ``public_url``.
     """
     history_store = history.HistoryStore(
@@ -87,10 +87,10 @@ def create_app(
         settings.max_contexts,
     )
     app_routes = []
-    for config_path in sorted(agents_dir.glob("*/root_agent.yaml")):
+    for config_path in sorted(agents_dir.glob("*/agent.toml")):
         agent_dir = config_path.parent
         config = agent.AgentConfig.model_validate(
-            yaml.safe_load(config_path.read_text()),
+            tomllib.loads(config_path.read_text()),
         )
         card = json_format.Parse(
             (agent_dir / "agent.json")
@@ -99,7 +99,12 @@ def create_app(
             a2a_types.AgentCard(),
         )
         handler = request_handlers.DefaultRequestHandler(
-            agent_executor=agent.Agent(config, settings, history_store),
+            agent_executor=agent.Agent(
+                agent_dir.name,
+                config,
+                settings,
+                history_store,
+            ),
             task_store=BoundedTaskStore(),
             agent_card=card,
         )

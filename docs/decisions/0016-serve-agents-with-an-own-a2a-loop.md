@@ -31,7 +31,7 @@ Does serving them still need ADK?
 
 Chosen option: "Run an own loop," because each plugin and the role alternation problem reduce to a few lines once the server holds the history, while a custom ADK server would still need the plugins.
 
-The `a2a-server` package in `homelab/a2a` reads the subset of the ADK agent config format that the agents use and rejects any other key.
+The `a2a-server` package in `homelab/a2a` reads each agent's `agent.toml` (`instruction`, optional `mcp_servers`, optional `extra_body`) alongside its A2A `agent.json` card, rejecting unknown keys.
 A turn joins the history only when it succeeds, and a silent reply stays in the history as `NO_REPLY`.
 
 ### Consequences

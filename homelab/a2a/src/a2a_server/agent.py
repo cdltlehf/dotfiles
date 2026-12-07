@@ -7,7 +7,7 @@ import dataclasses
 import functools
 import mimetypes
 import pathlib
-from typing import Any, Final, Literal, override
+from typing import Any, Final, override
 from urllib import parse as urlparse
 import uuid
 import weakref
@@ -47,39 +47,14 @@ _IMAGE_TOKENS: Final[int] = 1024
 _MESSAGE_TOKENS: Final[int] = 4
 
 
-class _Config(pydantic.BaseModel):
+class AgentConfig(pydantic.BaseModel):
+    """Per-agent runtime configuration loaded from ``agent.toml``."""
+
     model_config = pydantic.ConfigDict(extra="forbid", frozen=True)
 
-
-class _ConnectionParams(_Config):
-    url: str
-
-
-class _ToolsetArgs(_Config):
-    streamable_http_connection_params: _ConnectionParams
-
-
-class _Toolset(_Config):
-    name: Literal["McpToolset"]
-    args: _ToolsetArgs
-
-
-class _HttpOptions(_Config):
-    extra_body: dict[str, pydantic.JsonValue] = {}
-
-
-class _GenerateContentConfig(_Config):
-    http_options: _HttpOptions = _HttpOptions()
-
-
-class AgentConfig(_Config):
-    """The subset of the ADK agent config format that the server supports."""
-
-    name: str
-    description: str = ""
     instruction: str
-    tools: tuple[_Toolset, ...] = ()
-    generate_content_config: _GenerateContentConfig = _GenerateContentConfig()
+    mcp_servers: tuple[str, ...] = ()
+    extra_body: dict[str, pydantic.JsonValue] = {}
 
 
 def _connect_mcp(url: str) -> pydantic_ai_mcp.MCPToolset[None]:
@@ -268,11 +243,13 @@ class Agent(agent_execution.AgentExecutor):
 
     def __init__(
         self,
+        name: str,
         config: AgentConfig,
         settings: Settings,
         history_store: history.HistoryStore,
     ) -> None:
         """Initialize the agent."""
+        self._name = name
         self._config = config
         self._settings = settings
         self._history_store = history_store
@@ -294,17 +271,12 @@ class Agent(agent_execution.AgentExecutor):
                 openai_client=self._settings.llm,
             ),
         )
-        extra_body = (
-            self._config.generate_content_config.http_options.extra_body
-        )
+        extra_body = self._config.extra_body
         model_settings: openai_models.OpenAIChatModelSettings | None = (
             {"extra_body": extra_body} if extra_body else None
         )
         toolsets = [
-            self._settings.connect(
-                toolset.args.streamable_http_connection_params.url,
-            )
-            for toolset in self._config.tools
+            self._settings.connect(url) for url in self._config.mcp_servers
         ]
         instructions = (
             f"{self._config.instruction}\n\n{_SILENT_REPLY_INSTRUCTION}"
@@ -344,7 +316,7 @@ class Agent(agent_execution.AgentExecutor):
             await updater.start_work()
             loaded = await asyncio.to_thread(
                 self._history_store.load,
-                self._config.name,
+                self._name,
                 task.context_id,
             )
             history_msgs = (
@@ -365,7 +337,7 @@ class Agent(agent_execution.AgentExecutor):
             stored = history_msgs + [_without_thinking(msg) for msg in turn]
             await asyncio.to_thread(
                 self._history_store.save,
-                self._config.name,
+                self._name,
                 task.context_id,
                 messages.ModelMessagesTypeAdapter.dump_json(stored).decode(),
             )
