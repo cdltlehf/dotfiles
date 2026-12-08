@@ -1,4 +1,2 @@
 enable=all
-severity=style
 external-sources=true
-check-sourced=true

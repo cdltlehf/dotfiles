@@ -1,6 +1,5 @@
 # Reference: https://caddyserver.com/docs/caddyfile
 # Reference: https://platform.openai.com/docs/api-reference
-
 {
 	servers {
 		trusted_proxies static private_ranges
