@@ -139,22 +139,6 @@ def _fake_mcp_server() -> mcpserver.MCPServer:
         )
 
     @server.tool()
-    def animate(image_url: str) -> mcp_types.CallToolResult:
-        """Animate an image URL into a video."""
-        del image_url
-        return mcp_types.CallToolResult(
-            content=[
-                mcp_types.TextContent(type="text", text="animated"),
-                mcp_types.ResourceLink(
-                    type="resource_link",
-                    name="cat.mp4",
-                    uri="http://mcp.invalid/cat.mp4",
-                    mime_type="video/mp4",
-                ),
-            ],
-        )
-
-    @server.tool()
     def peek() -> mcp_types.CallToolResult:
         """Return inline image bytes."""
         return mcp_types.CallToolResult(
@@ -182,7 +166,7 @@ def _fake_mcp_server() -> mcpserver.MCPServer:
         """Return a huge dict payload."""
         return {"text": "z" * 5000}
 
-    del draw, animate, peek, verbose, verbose_json, verbose_dict
+    del draw, peek, verbose, verbose_json, verbose_dict
     return server
 
 
@@ -395,28 +379,6 @@ def test_attaches_inline_image_content_to_reply(
     assert _text(task) == "Here is the preview."
     assert _files(task) == [
         a2a_types.Part(raw=b"imgbytes", media_type="image/jpeg"),
-    ]
-
-
-def test_filters_consumed_intermediate_resource_links(
-    client: testclient.TestClient,
-    llm: FakeLlm,
-) -> None:
-    llm.replies += [
-        _tool_call("draw"),
-        _tool_call("animate", json.dumps({"image_url": _IMAGE_URL})),
-        {"content": "Video ready."},
-    ]
-
-    task = _send(client, "tooled", "Make a video.")
-
-    assert _text(task) == "Video ready."
-    assert _files(task) == [
-        a2a_types.Part(
-            url="http://mcp.invalid/cat.mp4",
-            filename="cat.mp4",
-            media_type="video/mp4",
-        ),
     ]
 
 

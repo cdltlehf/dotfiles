@@ -2,7 +2,7 @@
 """Runs an agent's conversation loop via Pydantic AI over A2A."""
 
 import asyncio
-from collections.abc import AsyncIterable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterable, Callable, Sequence
 import dataclasses
 import functools
 import mimetypes
@@ -78,26 +78,12 @@ class Settings:
             raise ValueError("max_contexts must be positive")
 
 
-def _collect_urls(value: object) -> Iterator[str]:
-    if isinstance(value, str):
-        if value.startswith(("http://", "https://", "/")):
-            yield value
-    elif isinstance(value, list):
-        for item in value:
-            yield from _collect_urls(item)
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _collect_urls(item)
-
-
 class _StreamSink:
     def __init__(self, updater: tasks.TaskUpdater) -> None:
         self._updater = updater
         self._artifact_id = str(uuid.uuid4())
         self._streamed_text = False
         self._pending: str | None = ""
-        self._pending_files: list[a2a_types.Part] = []
-        self._consumed_urls: set[str] = set()
 
     async def _emit_text(self, text: str) -> None:
         if not text:
@@ -152,13 +138,6 @@ class _StreamSink:
                 append=True,
                 last_chunk=True,
             )
-        final_files = [
-            part
-            for part in self._pending_files
-            if not (part.HasField("url") and part.url in self._consumed_urls)
-        ]
-        if final_files:
-            await self._updater.add_artifact(final_files, last_chunk=True)
 
     async def handle_stream(
         self,
@@ -211,14 +190,12 @@ class _StreamSink:
         elif isinstance(event, messages.PartDeltaEvent):
             await self._handle_delta(event.delta)
         elif isinstance(event, messages.FunctionToolCallEvent):
-            args = event.part.args_as_dict()
-            self._consumed_urls.update(_collect_urls(args))
             await self._send_adk_data(
                 "function_call",
                 {
                     "id": event.part.tool_call_id,
                     "name": event.part.tool_name,
-                    "args": args,
+                    "args": event.part.args_as_dict(),
                 },
             )
         elif isinstance(event, messages.FunctionToolResultEvent) and isinstance(
@@ -233,9 +210,8 @@ class _StreamSink:
                     "response": {"result": event.part.model_response_str()},
                 },
             )
-            self._pending_files.extend(
-                _extract_resource_links(event.part.content),
-            )
+            for part in _extract_resource_links(event.part.content):
+                await self._updater.add_artifact([part], last_chunk=True)
 
 
 class Agent(agent_execution.AgentExecutor):
