@@ -49,7 +49,7 @@ chat_vars := SELFHOST_CHAT_MODEL
 embeddings_vars := SELFHOST_EMBEDDINGS_MODEL
 tts_vars := SELFHOST_TTS_MODEL
 stt_vars := SELFHOST_STT_MODEL
-image_vars := SELFHOST_IMAGE_MODEL SELFHOST_IMAGE_CFG_SCALE SELFHOST_IMAGE_STEPS SELFHOST_IMAGE_SAMPLING_METHOD
+image_vars := SELFHOST_IMAGE_MODEL
 image_dirs := $(SELFHOST_MODELS_DIR)/image/upscalers $(SELFHOST_MODELS_DIR)/image/loras
 
 compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)" $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")

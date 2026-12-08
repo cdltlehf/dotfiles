@@ -34,8 +34,8 @@ Chosen option: "Name capabilities by role (`chat`, `embeddings`, `tts`, `stt`, `
 
 * Capabilities use role-based kebab-case names (`chat`, `embeddings`, `tts`, `stt`, `image`) for directories under `$XDG_DATA_HOME/models/`, Compose profiles, and `SELFHOST_<CAPABILITY>_MODEL` variables.
 * Every runnable model lives in `<capability>/bundles/<id>/`; shared building blocks live in `<capability>/components/<role>/` and are linked into bundles via two-level relative symlinks (`../../components/<role>/<file>`) using role names (`draft.gguf`, `text-encoder.*`, `vae.*`).
-* `llama-server` (`chat`) generates `/tmp/models.ini` from `/models/bundles/*/` at startup and launches with `--models-preset`, wiring `mmproj` and `model-draft` per bundle without hardcoding model-specific speculative modes.
-* `sd-server` (`image`) inspects `/models/bundles/${MODEL}` at startup and selects `--diffusion-model` + `--llm` + `--vae` when role links exist, or `--model` otherwise.
+* `llama-server` (`chat`) generates `/tmp/models.ini` from `/models/bundles/*/` at startup and launches with `--models-preset`, wiring `mmproj`, `model-draft`, and an optional per-bundle `llama.ini` without hardcoding model-specific flags.
+* `sd-server` (`image`) inspects `/models/bundles/${MODEL}` at startup, sources an optional per-bundle `sd.env`, and selects `--diffusion-model` + `--llm` + `--vae` when role links exist, or `--model` otherwise.
 * `homelab/Makefile` discovers every capability with one rule: `$(SELFHOST_MODELS_DIR)/$(1)/bundles/*`.
 
 ### Consequences

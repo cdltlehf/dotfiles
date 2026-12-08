@@ -10,10 +10,6 @@ services:
       - chat
     devices:
       - /dev/dri:/dev/dri
-    env_file:
-      - path: >-
-          ${SELFHOST_LLAMA_ENV_FILE:-${XDG_CONFIG_HOME:-${HOME}/.config}/homelab/llama.env}
-        required: false
     environment:
       - LLAMA_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
     volumes:

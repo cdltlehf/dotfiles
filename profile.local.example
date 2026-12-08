@@ -15,13 +15,7 @@ export SELFHOST_API_KEY="your-secret-api-key"
 # export SELFHOST_TTS_MODEL=""
 # export SELFHOST_STT_MODEL=""
 # export SELFHOST_IMAGE_MODEL=""
-# export SELFHOST_IMAGE_CFG_SCALE=""  # default: sd-server default (7.0)
-# export SELFHOST_IMAGE_STEPS=""  # default: sd-server default (20)
-# export SELFHOST_IMAGE_SAMPLING_METHOD=""  # default: sd-server model-specific default
 # export SELFHOST_MODELS_FILE=""  # default: $XDG_CONFIG_HOME/homelab/models.toml
-
-# llama-server (homelab/llama-server/compose.yaml)
-# export SELFHOST_LLAMA_ENV_FILE=""  # default: $XDG_CONFIG_HOME/homelab/llama.env
 
 # mcp-server (homelab/mcp-server/compose.yaml)
 # export SELFHOST_MCP_PUBLIC_URL=""  # default: each request's host

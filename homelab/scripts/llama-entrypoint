@@ -26,6 +26,10 @@ for d in /models/bundles/*; do
   if [ -e "${d}/draft.gguf" ]; then
     printf 'model-draft = %s/draft.gguf\n' "${d}" >>"${preset}"
   fi
+  if [ -f "${d}/llama.ini" ]; then
+    cat "${d}/llama.ini" >>"${preset}"
+    printf '\n' >>"${preset}"
+  fi
 done
 
 exec llama-server --models-preset "${preset}" "$@"

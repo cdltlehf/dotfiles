@@ -18,6 +18,3 @@ services:
     entrypoint: ["/usr/local/bin/entrypoint"]
     environment:
       - MODEL=${SELFHOST_IMAGE_MODEL:-missing}
-      - CFG_SCALE=${SELFHOST_IMAGE_CFG_SCALE:-}
-      - STEPS=${SELFHOST_IMAGE_STEPS:-}
-      - SAMPLING_METHOD=${SELFHOST_IMAGE_SAMPLING_METHOD:-}

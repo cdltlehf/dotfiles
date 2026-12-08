@@ -3,6 +3,10 @@
 set -eu
 
 dir="/models/bundles/${MODEL:?MODEL is required}"
+if [ -f "${dir}/sd.env" ]; then
+  # shellcheck source=/dev/null
+  . "${dir}/sd.env"
+fi
 main=""
 te=""
 vae=""
@@ -18,6 +22,7 @@ done
 
 set -- \
   --vae-tiling \
+  --vae-tile-size 512 \
   --seed -1 \
   --listen-ip 0.0.0.0 \
   --serve-html-path /usr/local/share/sd-server/index.html \
@@ -41,5 +46,6 @@ fi
 if [ -n "${SAMPLING_METHOD:-}" ]; then
   set -- "$@" --sampling-method "${SAMPLING_METHOD}"
 fi
+[ -n "${WEIGHT_TYPE:-}" ] && set -- "$@" --type "${WEIGHT_TYPE}"
 
 exec sd-server "$@"
