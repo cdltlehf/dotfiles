@@ -29,7 +29,6 @@ fi
 
 if command -v agy >/dev/null; then
   symlink "${HOME}/.agents/AGENTS.md" "${HOME}/.gemini/GEMINI.md"
-  symlink "${HOME}/.agents/skills" "${HOME}/.gemini/antigravity-cli/skills"
 fi
 
 if command -v codex >/dev/null; then
@@ -84,3 +83,12 @@ if [ -n "${AGENT_MCP_URL:-}" ] && [ -n "${AGENT_MCP_API_KEY:-}" ]; then
 fi
 
 "${BASE_DIR}/scripts/skills-install"
+
+# Claude Code reads only ~/.claude/skills, where it also keeps its own synced
+# skills, so it gets one link per skill instead of a link to the directory.
+if command -v claude >/dev/null; then
+  for skill_dir in "${HOME}/.agents/skills"/*; do
+    [ -d "${skill_dir}" ] || continue
+    symlink "${skill_dir}" "${HOME}/.claude/skills/$(basename "${skill_dir}")"
+  done
+fi
