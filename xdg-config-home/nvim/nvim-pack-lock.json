@@ -17,7 +17,7 @@
       "src": "https://github.com/junegunn/fzf.vim"
     },
     "gitsigns.nvim": {
-      "rev": "3a807e2df9b8cf65997d49d41842d6229b484eed",
+      "rev": "43522561d6c6db677c3fc45c875c9680247eee61",
       "src": "https://github.com/lewis6991/gitsigns.nvim"
     },
     "nvim-lspconfig": {
@@ -25,7 +25,7 @@
       "src": "https://github.com/neovim/nvim-lspconfig"
     },
     "nvim-web-devicons": {
-      "rev": "55ded669f2adc8bbf486a2f1a4c27e25d67f0e5e",
+      "rev": "ff24e6b2dca4468aceb55418aa6938273dadb8eb",
       "src": "https://github.com/nvim-tree/nvim-web-devicons"
     },
     "oil.nvim": {
@@ -37,7 +37,7 @@
       "src": "https://github.com/sphamba/smear-cursor.nvim"
     },
     "styleguide": {
-      "rev": "1235895ea03eaad0e60981cb6bf2e5cdfd51520e",
+      "rev": "fdbfa1336302cd92bdb7e621a5b1a711afb52be6",
       "src": "https://github.com/google/styleguide",
       "version": "'gh-pages'"
     },
@@ -62,7 +62,7 @@
       "src": "https://github.com/tpope/vim-obsession"
     },
     "vim-oscyank": {
-      "rev": "d67d76b2f19b868b70a1cf33a779d71dc092cb30",
+      "rev": "30eca71137f83af67f4030dd89caab716df0a2ed",
       "src": "https://github.com/ojroques/vim-oscyank"
     },
     "vim-projectionist": {
@@ -90,7 +90,7 @@
       "src": "https://github.com/tpope/vim-vinegar"
     },
     "vimtex": {
-      "rev": "2448688ea2b1cb734a2cb2e9e2d9e4dfc8df603c",
+      "rev": "42873e106035627818982e739faf124a660d84d8",
       "src": "https://github.com/lervag/vimtex"
     },
     "wgsl.vim": {
