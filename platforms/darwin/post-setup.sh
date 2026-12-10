@@ -60,7 +60,8 @@ fi
 
 if command -v brew >/dev/null && brew list zathura >/dev/null 2>&1; then
   if [ ! -d "/Applications/Zathura.app" ]; then
-    download "${ZATHURA_APP_CONVERT_URL}" | sh
+    installer="$(download "${ZATHURA_APP_CONVERT_URL}")"
+    sh -c "${installer}"
   fi
   zathura_lib_dir="$(brew --prefix zathura 2>/dev/null || true)/lib/zathura"
   mkdir -p "${zathura_lib_dir}"

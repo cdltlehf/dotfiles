@@ -13,7 +13,8 @@ if [ "${1:-}" = "--update" ]; then
 fi
 url="${1:?usage: fetch-with-cache [--update] URL}"
 dir="${XDG_CACHE_HOME:-${HOME}/.cache}/fetch-with-cache"
-body="${dir}/$(printf '%s' "${url}" | cksum | cut -d ' ' -f 1)"
+checksum="$(printf '%s' "${url}" | cksum)"
+body="${dir}/${checksum%% *}"
 
 if "${update}" || [ ! -e "${body}" ]; then
   mkdir -p "${dir}"

@@ -70,7 +70,9 @@ if [ -f "${GIT_DIR}/HEAD" ]; then
   esac
 fi
 
-git status --porcelain=v2 --branch --untracked-files=normal 2>/dev/null | awk \
+status="$(git status --porcelain=v2 --branch --untracked-files=normal 2>/dev/null)" ||
+  exit 0
+printf '%s\n' "${status}" | awk \
   -v charset="${LC_TERMINAL_GLYPHS:-ascii}" \
   -v op="${operation}" \
   -v op_branch="${rebase_branch}" \

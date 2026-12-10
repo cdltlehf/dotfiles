@@ -21,28 +21,29 @@ jq '[.profiles[] | select(.selected) | .complex_modifications.rules[]?]' \
 jq -s '[.[].rules[]]' "${RULES_DIR}"/*.json >"${tmpdir}/desired.json"
 
 descriptions() {
-  jq -r '.[].description' "$1" | sort -u
+  jq -r '.[].description' "$1" >"$1.descriptions"
+  sort -u "$1.descriptions"
 }
 
 descriptions "${tmpdir}/current.json" >"${tmpdir}/current.txt"
 descriptions "${tmpdir}/desired.json" >"${tmpdir}/desired.txt"
+comm -13 "${tmpdir}/current.txt" "${tmpdir}/desired.txt" >"${tmpdir}/added.txt"
+comm -23 "${tmpdir}/current.txt" "${tmpdir}/desired.txt" >"${tmpdir}/removed.txt"
+comm -12 "${tmpdir}/current.txt" "${tmpdir}/desired.txt" >"${tmpdir}/common.txt"
 
-comm -13 "${tmpdir}/current.txt" "${tmpdir}/desired.txt" |
-  while IFS= read -r description; do
-    echo "Missing from karabiner.json: ${description}"
+while IFS= read -r description; do
+  echo "Missing from karabiner.json: ${description}"
+done <"${tmpdir}/added.txt"
+while IFS= read -r description; do
+  echo "Missing from the repository: ${description}"
+done <"${tmpdir}/removed.txt"
+while IFS= read -r description; do
+  for side in current desired; do
+    jq -S --arg d "${description}" '.[] | select(.description == $d)' \
+      "${tmpdir}/${side}.json" >"${tmpdir}/rule.${side}.json"
   done
-comm -23 "${tmpdir}/current.txt" "${tmpdir}/desired.txt" |
-  while IFS= read -r description; do
-    echo "Missing from the repository: ${description}"
-  done
-comm -12 "${tmpdir}/current.txt" "${tmpdir}/desired.txt" |
-  while IFS= read -r description; do
-    for side in current desired; do
-      jq -S --arg d "${description}" '.[] | select(.description == $d)' \
-        "${tmpdir}/${side}.json" >"${tmpdir}/rule.${side}.json"
-    done
-    diff -u --color=auto \
-      --label "${description} (karabiner.json)" \
-      --label "${description} (repository)" \
-      "${tmpdir}/rule.current.json" "${tmpdir}/rule.desired.json" || true
-  done
+  diff -u --color=auto \
+    --label "${description} (karabiner.json)" \
+    --label "${description} (repository)" \
+    "${tmpdir}/rule.current.json" "${tmpdir}/rule.desired.json" || true
+done <"${tmpdir}/common.txt"
