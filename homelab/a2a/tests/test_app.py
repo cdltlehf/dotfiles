@@ -152,6 +152,19 @@ def _fake_mcp_server() -> mcpserver.MCPServer:
         )
 
     @server.tool()
+    def photo() -> mcp_types.CallToolResult:
+        """Return a large inline image."""
+        return mcp_types.CallToolResult(
+            content=[
+                mcp_types.ImageContent(
+                    type="image",
+                    data=base64.b64encode(bytes(30000)).decode(),
+                    mime_type="image/png",
+                ),
+            ],
+        )
+
+    @server.tool()
     def verbose() -> str:
         """Return a huge payload."""
         return "z" * 5000
@@ -166,7 +179,7 @@ def _fake_mcp_server() -> mcpserver.MCPServer:
         """Return a huge dict payload."""
         return {"text": "z" * 5000}
 
-    del draw, peek, verbose, verbose_json, verbose_dict
+    del draw, peek, photo, verbose, verbose_json, verbose_dict
     return server
 
 
@@ -569,6 +582,34 @@ def test_counts_system_prompt_in_token_budget(
         _send(wordy_client, "wordy", "Second")
 
     assert llm.roles[1] == ["system", "user"]
+
+
+def test_counts_tool_image_as_one_image_in_token_budget(
+    tmp_path: pathlib.Path,
+    llm: FakeLlm,
+) -> None:
+    _write_agent(tmp_path, "tooled", _TOOLED_CONFIG)
+    mcp_server = _fake_mcp_server()
+    settings = agent.Settings(
+        llm=_openai_client(llm.handle),
+        model="fake",
+        token_limit=3000,
+        history_database_path=tmp_path / "history.db",
+        connect=lambda _url: pydantic_ai_mcp.MCPToolset(mcp_server),
+    )
+    llm.replies += [
+        _tool_call("photo"),
+        {"content": "Took it."},
+        {"content": "Sure."},
+    ]
+
+    with testclient.TestClient(
+        app.create_app(tmp_path, settings, _PUBLIC_URL),
+    ) as tooled_client:
+        _send(tooled_client, "tooled", "Take a photo.")
+        _send(tooled_client, "tooled", "Thanks.")
+
+    assert "tool" in llm.roles[2]
 
 
 @pytest.mark.parametrize(
