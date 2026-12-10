@@ -129,8 +129,10 @@ download() {
   fi
 
   if [ -n "${_failure}" ]; then
+    # Output to stdout feeds an installer, which must not run on nothing.
+    [ "${_out}" != "-" ] || die "${_failure}"
     warning "${_failure}"
-    [ "${_out}" = "-" ] || rm -f "${_out}"
+    rm -f "${_out}"
   elif [ "${_out}" != "-" ]; then
     [ -z "${_mode}" ] || chmod "${_mode}" "${_out}"
     mv -f "${_out}" "${_dest}"
