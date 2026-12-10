@@ -1,3 +1,8 @@
+# Requires GNU make 3.82 or later for .SHELLFLAGS.
+ifeq ($(filter oneshell,$(.FEATURES)),)
+$(error GNU make 3.82 or later is required)
+endif
+
 MAKEFLAGS += --warn-undefined-variables
 MAKEFLAGS += --no-builtin-rules
 SHELL := /bin/bash

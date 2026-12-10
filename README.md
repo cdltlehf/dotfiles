@@ -2,7 +2,7 @@
 
 ## Requirements
 
-sh (POSIX-compliant), curl (or wget), git, make
+sh (POSIX-compliant), curl (or wget), git, GNU make
 
 ## Layout
 
