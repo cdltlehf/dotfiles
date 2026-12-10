@@ -9,3 +9,9 @@ brew-diff: ## Diff Brewfile
 .PHONY: brew-check
 brew-check: ## Check Brewfile
 	@brew bundle check --no-upgrade --file=$(BREWFILE)
+
+# The Brewfile declares packages for macOS only.
+ifeq ($(shell uname -s),Darwin)
+installcheck: brew-check
+diff: brew-diff
+endif

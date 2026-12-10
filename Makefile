@@ -90,7 +90,7 @@ clean: ## Clean dangling symlinks and cache
 distclean: clean ## Clean all artifacts and caches
 
 .PHONY: installcheck
-installcheck: brew-check mise-check nvim-lsp-check ## Check that declared packages and language servers are installed
+installcheck: mise-check nvim-lsp-check ## Check that declared packages and language servers are installed
 
 .PHONY: check
 check: bats-test ## Run tests
@@ -101,7 +101,6 @@ lint: prek-run ## Run linters
 .PHONY: diff
 diff: ## Diff package manifests and repository configs
 diff: \
-	brew-diff \
 	defaults-diff \
 	karabiner-diff \
 	links-diff \
