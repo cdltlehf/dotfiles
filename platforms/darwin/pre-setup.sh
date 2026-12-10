@@ -23,7 +23,7 @@ if [ -z "${_brew_prefix}" ]; then
       _brew_prefix="/usr/local"
       ;;
     *)
-      warning "Unsupported macOS architecture: ${ARCH}"
+      die "Unsupported macOS architecture: ${ARCH}"
       ;;
   esac
 fi
