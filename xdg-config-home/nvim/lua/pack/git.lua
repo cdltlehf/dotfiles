@@ -8,7 +8,7 @@ local change_next = function()
   if vim.wo.diff then
     vim.cmd.normal({ "]c", bang = true })
   else
-    gs.next_hunk()
+    gs.nav_hunk("next")
   end
 end
 
@@ -17,7 +17,7 @@ local change_prev = function()
   if vim.wo.diff then
     vim.cmd.normal({ "[c", bang = true })
   else
-    gs.prev_hunk()
+    gs.nav_hunk("prev")
   end
 end
 
