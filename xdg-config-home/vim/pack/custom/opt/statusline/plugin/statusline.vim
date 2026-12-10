@@ -39,7 +39,7 @@ function! s:format_smart_path(raw_path) abort
     return '[No Name]'
   endif
 
-  let l:glyphs = getenv('LC_TERMINAL_GLYPHS')
+  let l:glyphs = getenv('LC_TERMINAL_GLYPHS') ?? 'ascii'
   let l:ellipsis = (l:glyphs ==# 'ascii') ? '...' : '…'
 
   let l:git_root = exists('*FugitiveGitDir') ? FugitiveExtractGitDir(a:raw_path) : ''
@@ -107,7 +107,7 @@ augroup statusline_cache
 augroup end
 
 function! StatusLineRender() abort
-  let l:glyphs = getenv('LC_TERMINAL_GLYPHS')
+  let l:glyphs = getenv('LC_TERMINAL_GLYPHS') ?? 'ascii'
   let l:sep = (l:glyphs ==# 'ascii') ? '%#StatusLineDim# . ' : '%#StatusLineDim# · '
 
   let l:left_parts = []
