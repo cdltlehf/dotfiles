@@ -13,9 +13,7 @@ services:
       - "A2A_LLM_API_KEY=${SELFHOST_A2A_LLM_API_KEY:-\
         ${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}}"
       - A2A_LLM_BASE_URL=${SELFHOST_A2A_LLM_BASE_URL:-http://gateway:8000/v1}
-      # Placeholder fallback: compose evaluates :? even when this profile is
-      # off; homelab/Makefile sets SELFHOST_CHAT_MODEL when active.
-      - A2A_LLM_MODEL=${SELFHOST_A2A_LLM_MODEL:-${SELFHOST_CHAT_MODEL:-missing}}
+      - A2A_LLM_MODEL=${SELFHOST_A2A_LLM_MODEL:-${SELFHOST_CHAT_MODEL:-}}
       - A2A_HISTORY_TOKEN_LIMIT=${SELFHOST_A2A_HISTORY_TOKEN_LIMIT:-16384}
       - A2A_HISTORY_DATABASE_PATH=/data/history.db
     volumes:

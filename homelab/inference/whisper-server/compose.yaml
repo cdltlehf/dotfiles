@@ -8,11 +8,9 @@ x-whisper-common: &whisper-common
   volumes:
     - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/stt:/models:ro
     - ./entrypoint:/usr/local/bin/entrypoint:ro
-  # Placeholder fallback: compose evaluates :? even when this profile is off;
-  # homelab/Makefile sets SELFHOST_STT_MODEL when active.
   entrypoint: ["/usr/local/bin/entrypoint"]
   environment:
-    - MODEL=${SELFHOST_STT_MODEL:-missing}
+    - MODEL=${SELFHOST_STT_MODEL:-}
 
 services:
   whisper-server:
