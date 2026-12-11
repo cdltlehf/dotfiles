@@ -12,7 +12,5 @@ services:
       - /dev/dri:/dev/dri
     volumes:
       - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/stt:/models:ro
-      - ./entrypoint:/usr/local/bin/entrypoint:ro
-    entrypoint: ["/usr/local/bin/entrypoint"]
     environment:
       - MODEL=${SELFHOST_STT_MODEL:-}

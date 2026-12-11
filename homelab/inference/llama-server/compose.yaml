@@ -14,7 +14,6 @@ services:
       - LLAMA_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
     volumes:
       - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/chat:/models:ro
-      - ./entrypoint:/usr/local/bin/entrypoint:ro
     entrypoint: ["/usr/local/bin/entrypoint"]
     command: [
       "--host", "0.0.0.0",

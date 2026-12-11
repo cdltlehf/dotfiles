@@ -19,5 +19,6 @@ ENV LD_LIBRARY_PATH=/usr/local/bin:${LD_LIBRARY_PATH:-}
 WORKDIR /models
 VOLUME ["/models"]
 
+COPY entrypoint /usr/local/bin/entrypoint
 EXPOSE 9931
 ENTRYPOINT ["llama-server"]

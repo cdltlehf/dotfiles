@@ -21,5 +21,6 @@ ENV LD_LIBRARY_PATH=/usr/local/lib:/usr/local/bin:${LD_LIBRARY_PATH:-}
 WORKDIR /tmp
 VOLUME ["/models"]
 
+COPY entrypoint /usr/local/bin/entrypoint
 EXPOSE 8080
-ENTRYPOINT ["whisper-server"]
+ENTRYPOINT ["/usr/local/bin/entrypoint"]

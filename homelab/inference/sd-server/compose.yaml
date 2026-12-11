@@ -12,8 +12,6 @@ services:
       - /dev/dri:/dev/dri
     volumes:
       - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/image:/models:ro
-      - ./entrypoint:/usr/local/bin/entrypoint:ro
-    entrypoint: ["/usr/local/bin/entrypoint"]
     command: ["--weight-residency-ttl", "300"]
     environment:
       - MODEL=${SELFHOST_IMAGE_MODEL:-}

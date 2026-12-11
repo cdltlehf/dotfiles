@@ -27,7 +27,7 @@ How should the homelab cover the role that llama-swap plays?
 Chosen option: "Keep the model servers as compose services and group them in one compose file," because the only capability that llama-swap adds and the homelab can't cheaply match is coordinating memory across server types, and that need hasn't occurred.
 
 * `homelab/inference/compose.yaml` includes the model server services: `llama-server`, `llama-embedding-server`, `llama-speech-server`, `whisper-server`, and `sd-server`.
-* Each server directory under `homelab/inference/` holds its `Containerfile`, `compose.yaml`, and, where needed, the `entrypoint` that it mounts.
+* Each server directory under `homelab/inference/` holds its `Containerfile`, `compose.yaml`, and, where needed, the `entrypoint` that its image copies.
 * `gateway` stays outside the group because it also routes `mcp-server`, `a2a`, and `searxng`.
 
 ### Consequences
