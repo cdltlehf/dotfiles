@@ -30,7 +30,7 @@ How should `/v1/images/edits` be served without exceeding device memory or break
 Chosen option: "Remove `sd-edit-server` and the `image-edits` capability, and route `/v1/images/edits` to `sd-server`," because reusing the loaded image generation model via `img2img` needs zero extra memory and keeps the art style consistent.
 
 The `gateway` proxies both `/v1/images/generations` and `/v1/images/edits` to `sd-server:1234`, and `mcp-server` applies the configured default image prompts to `start_image_edit` as well as `start_image_generation`.
-The capability naming convention in [ADR 0014](0014-name-selfhost-capabilities-by-openai-endpoint.md) remains in effect for active capabilities.
+[ADR 0019](0019-organize-models-by-capability-bundles.md) has since replaced the capability naming of [ADR 0014](0014-name-selfhost-capabilities-by-openai-endpoint.md).
 
 ### Consequences
 

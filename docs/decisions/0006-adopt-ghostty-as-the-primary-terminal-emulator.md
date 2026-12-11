@@ -19,7 +19,7 @@ Chosen option: "Ghostty," because its native Swift/AppKit user interface provide
   * Italic style: Victor Mono (Medium Italic and Bold Italic).
   * Fallbacks: Pretendard GOV for Korean, Symbols Nerd Font for icons, and JuliaMono for mathematical and technical Unicode blocks.
   * Window appearance: native tabs, background opacity of 0.9, and macOS regular glass blur.
-  * Palette: Modus Vivendi, with dynamic Base16 integration through `flavours`.
+  * Palette: Ghostty's built-in Modus Vivendi theme, as ADR 0002 decides.
 * Other terminal emulators (WezTerm, Kitty, Alacritty, and iTerm2) are uninstalled and their configurations removed to keep the dotfiles minimal and maintainable.
 
 ### Consequences
