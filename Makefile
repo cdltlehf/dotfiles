@@ -75,15 +75,14 @@ upgrade: ## Upgrade tools
 
 .PHONY: clean
 clean: TARGET_DIRS := $(XDG_CONFIG_HOME) $(XDG_TEMPLATES_DIR) $(BIN_DIR) $(CURDIR)
-clean: ## Clean dangling symlinks and cache
+clean: ## Clean dangling symlinks, setup backups, and cache
 	@for d in $(TARGET_DIRS); do \
 		[[ -d "$$d" ]] || continue; \
 		symlinks -dr "$$d" | grep -v '^absolute:' || true; \
-		find "$$d" \( -name "*.bak" -o -name ".*.bak" \) -prune \
-			-exec rm -rf {} +; \
+		find "$$d" -name "*.dotfiles-*.bak" -prune -exec rm -rf {} +; \
 	done
 	@symlinks -d "$(HOME)" | grep -v '^absolute:' || true
-	@find "$(HOME)" -maxdepth 1 -name ".*.bak" -exec rm -rf {} +
+	@find "$(HOME)" -maxdepth 1 -name ".*.dotfiles-*.bak" -exec rm -rf {} +
 	@rm -rf "$(XDG_CACHE_HOME)/evalcache"
 
 .PHONY: distclean

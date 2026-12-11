@@ -92,7 +92,7 @@ symlink() {
   fi
   if [ "$(readlink "${_dest}" 2>/dev/null || true)" != "${_src}" ]; then
     if [ -e "${_dest}" ] || [ -L "${_dest}" ]; then
-      mv -f "${_dest}" "${_dest}.$(date +%Y%m%d%H%M%S || true).bak"
+      mv -f "${_dest}" "${_dest}.dotfiles-$(date +%Y%m%d%H%M%S || true).bak"
     fi
     mkdir -p "$(dirname "${_dest}")"
     ln -s "${_src}" "${_dest}"
