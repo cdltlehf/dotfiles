@@ -112,6 +112,13 @@
 		}
 	}
 
+	# llama.cpp router management, which pi's llama.cpp provider calls.
+	@llama-router path /models /models/* /props
+	handle @llama-router {
+		import protect
+		reverse_proxy llama-server:9931
+	}
+
 	handle /v1/* {
 		import allow-api-cors
 		import protect
