@@ -52,7 +52,7 @@ function! BufferLine() abort
       let l:s .= '%#TabLine# ' . l:i . " "
       let l:s .= '%#TabLine#' . l:bufname
     else
-      let l:bar = (getenv('LC_TERMINAL_GLYPHS') ==# 'ascii') ? " |" : " ▏"
+      let l:bar = ((getenv('LC_TERMINAL_GLYPHS') ?? 'ascii') ==# 'ascii') ? " |" : " ▏"
       let l:s .= '%#TabLineSelNr# ' . l:i . l:bar
       let l:s .= '%#TabLineSel#' . l:bufname
     endif

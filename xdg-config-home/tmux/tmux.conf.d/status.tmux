@@ -20,14 +20,14 @@ set-option -g window-status-style "bg=default,fg=brightblack,none"
 set-option -g window-status-activity-style "fg=brightblack,none"
 set-option -g window-status-bell-style "fg=yellow,none"
 
-%if "#{==:$LC_TERMINAL_GLYPHS,ascii}"
-set-option -g @separator "."
+%if "#{==:$LC_TERMINAL_GLYPHS,nerdfont}"
+set-option -g @separator "·"
 set-option -g @session_label "[#{session_name}]"
 set-option -g @disabled_session_label "[#{session_name}]"
 
-set-option -g window-status-current-format "#I:#W#{?window_flags,#{window_flags},}#{?pane_synchronized,#[fg=brightred]S#[default],}"
-set-option -g window-status-format "#I:#W#{?window_flags,#{window_flags},}#{?pane_synchronized,#[fg=brightred]S#[default],}"
-set-option -gu window-status-separator
+set-option -g window-status-current-format "#I:#W*#{?pane_synchronized, #[fg=brightred]#[default],#{?window_zoomed_flag, ,#{?window_marked_flag, ,}}}"
+set-option -g window-status-format "#I:#W#{?window_bell_flag, #[fg=yellow]#[default],#{?window_activity_flag, ,#{?window_silence_flag, ,#{?window_last_flag, ,}}}}"
+set-option -g window-status-separator " #[fg=brightblack]· "
 
 %elif "#{==:$LC_TERMINAL_GLYPHS,unicode}"
 set-option -g @separator "·"
@@ -39,13 +39,13 @@ set-option -g window-status-format "#I:#W#{?window_bell_flag, #[fg=yellow]‼#[d
 set-option -g window-status-separator " #[fg=brightblack]· "
 
 %else
-set-option -g @separator "·"
+set-option -g @separator "."
 set-option -g @session_label "[#{session_name}]"
 set-option -g @disabled_session_label "[#{session_name}]"
 
-set-option -g window-status-current-format "#I:#W*#{?pane_synchronized, #[fg=brightred]#[default],#{?window_zoomed_flag, ,#{?window_marked_flag, ,}}}"
-set-option -g window-status-format "#I:#W#{?window_bell_flag, #[fg=yellow]#[default],#{?window_activity_flag, ,#{?window_silence_flag, ,#{?window_last_flag, ,}}}}"
-set-option -g window-status-separator " #[fg=brightblack]· "
+set-option -g window-status-current-format "#I:#W#{?window_flags,#{window_flags},}#{?pane_synchronized,#[fg=brightred]S#[default],}"
+set-option -g window-status-format "#I:#W#{?window_flags,#{window_flags},}#{?pane_synchronized,#[fg=brightred]S#[default],}"
+set-option -gu window-status-separator
 
 %endif
 
