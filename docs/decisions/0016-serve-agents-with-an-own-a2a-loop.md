@@ -45,7 +45,7 @@ A turn joins the history only when it succeeds, and a silent reply stays in the 
 
 This decision supersedes ADR 0015.
 
-Since 2026-12-03 the loop runs on [Pydantic AI](https://ai.pydantic.dev/): Pydantic AI drives the tool calls, and the server still keeps the history in its own database.
+[ADR 0024](0024-run-the-a2a-loop-on-pydantic-ai.md) moved the loop onto Pydantic AI, and the server still owns the history.
 
 ### Revisit Criteria
 
