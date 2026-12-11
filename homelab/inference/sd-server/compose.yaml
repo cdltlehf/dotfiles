@@ -16,5 +16,6 @@ services:
     # Placeholder fallback: compose evaluates :? even when this profile is off;
     # homelab/Makefile sets SELFHOST_IMAGE_MODEL when active.
     entrypoint: ["/usr/local/bin/entrypoint"]
+    command: ["--weight-residency-ttl", "300"]
     environment:
       - MODEL=${SELFHOST_IMAGE_MODEL:-missing}
