@@ -7,12 +7,14 @@ from itertools import starmap
 import math
 import pathlib
 import struct
-import types
+from typing import Any
 import uuid
 import wave
 
 import httpx
+from mcp import types as mcp_types
 from mcp.server import mcpserver
+import openai
 from PIL import Image as PilImage
 import pytest
 from starlette import testclient
@@ -51,6 +53,17 @@ def _peak(path: pathlib.Path, start: float, end: float) -> int:
         wav.setpos(int(start * rate))
         frames = wav.readframes(int((end - start) * rate))
     return max(starmap(abs, struct.iter_unpack("<h", frames)))
+
+
+async def _call_structured(
+    server: mcpserver.MCPServer[object],
+    name: str,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    result = await server.call_tool(name, arguments)
+    assert isinstance(result, mcp_types.CallToolResult)
+    assert result.structured_content is not None
+    return result.structured_content
 
 
 @pytest.fixture
@@ -202,35 +215,42 @@ def test_atomic_video_pipeline_end_to_end(
 
     mcp = mcpserver.MCPServer("test-video")
     client = httpx.AsyncClient()
+    unused_gateway = openai.AsyncOpenAI(
+        api_key="test",
+        base_url="http://gateway.invalid/v1",
+    )
     for tool in (
-        *audio.build_tools(types.SimpleNamespace(), media_store, client),
+        *audio.build_tools(unused_gateway, media_store, client),
         *video.build_tools(media_store, client),
         *media.build_tools(media_store),
     ):
         mcp.add_tool(tool)
 
     async def _wait_video(cid: str) -> None:
-        st = await mcp.call_tool(
+        st = await _call_structured(
+            mcp,
             "get_media_url",
             {"job_id": cid},
         )
-        assert st.structured_content["status"] == "completed"
-        assert st.structured_content["url"] == f"/media/videos/{cid}.mp4"
+        assert st["status"] == "completed"
+        assert st["url"] == f"/media/videos/{cid}.mp4"
 
     async def run() -> None:
-        probed_audio = await mcp.call_tool(
+        probed_audio = await _call_structured(
+            mcp,
             "probe_media",
             {"source": f"http://mcp-server:8000/media/audio/{aud}.wav"},
         )
-        assert probed_audio.structured_content["has_audio"] is True
-        assert probed_audio.structured_content["has_video"] is False
-        assert probed_audio.structured_content["duration"] == pytest.approx(
+        assert probed_audio["has_audio"] is True
+        assert probed_audio["has_video"] is False
+        assert probed_audio["duration"] == pytest.approx(
             0.6,
             abs=0.05,
         )
 
         clip1 = (
-            await mcp.call_tool(
+            await _call_structured(
+                mcp,
                 "start_image_to_video",
                 {
                     "image": img1,
@@ -244,9 +264,10 @@ def test_atomic_video_pipeline_end_to_end(
                     },
                 },
             )
-        ).structured_content["job_id"]
+        )["job_id"]
         clip2 = (
-            await mcp.call_tool(
+            await _call_structured(
+                mcp,
                 "start_image_to_video",
                 {
                     "image": f"http://localhost:18001/media/images/{img2}.png",
@@ -256,13 +277,14 @@ def test_atomic_video_pipeline_end_to_end(
                     },
                 },
             )
-        ).structured_content["job_id"]
+        )["job_id"]
 
         for cid in (clip1, clip2):
             await _wait_video(cid)
 
         concat_id = (
-            await mcp.call_tool(
+            await _call_structured(
+                mcp,
                 "start_concat_videos",
                 {
                     "videos": [clip1, f"/media/videos/{clip2}.mp4"],
@@ -270,11 +292,12 @@ def test_atomic_video_pipeline_end_to_end(
                     "transition_seconds": 0.1,
                 },
             )
-        ).structured_content["job_id"]
+        )["job_id"]
         await _wait_video(concat_id)
 
         bad_fade_id = (
-            await mcp.call_tool(
+            await _call_structured(
+                mcp,
                 "start_concat_videos",
                 {
                     "videos": [clip1, f"/media/videos/{clip2}.mp4"],
@@ -282,24 +305,27 @@ def test_atomic_video_pipeline_end_to_end(
                     "transition_seconds": 0.3,
                 },
             )
-        ).structured_content["job_id"]
-        bad_fade = await mcp.call_tool(
+        )["job_id"]
+        bad_fade = await _call_structured(
+            mcp,
             "get_media_url",
             {"job_id": bad_fade_id},
         )
-        assert bad_fade.structured_content["status"] == "failed"
+        assert bad_fade["status"] == "failed"
 
-        aud_concat = await mcp.call_tool(
+        aud_concat = await _call_structured(
+            mcp,
             "concat_audio",
             {"audio_list": [aud, aud2], "gap_seconds": 0.2},
         )
-        joined_audio_url = aud_concat.structured_content["url"]
+        joined_audio_url = aud_concat["url"]
         assert joined_audio_url.startswith("/media/audio/")
-        probed_joined = await mcp.call_tool(
+        probed_joined = await _call_structured(
+            mcp,
             "probe_media",
             {"source": joined_audio_url},
         )
-        assert probed_joined.structured_content["duration"] == pytest.approx(
+        assert probed_joined["duration"] == pytest.approx(
             1.1,
             abs=0.05,
         )
@@ -309,19 +335,21 @@ def test_atomic_video_pipeline_end_to_end(
         assert _peak(joined_path, 0.65, 0.75) == 0
         assert _peak(joined_path, 0.9, 1.0) > 0
 
-        merged = await mcp.call_tool(
+        merged = await _call_structured(
+            mcp,
             "merge_video_audio",
             {"video": concat_id, "audio": joined_audio_url},
         )
-        video_url = merged.structured_content["url"]
+        video_url = merged["url"]
         assert video_url.startswith("/media/videos/")
 
-        probed_final = await mcp.call_tool(
+        probed_final = await _call_structured(
+            mcp,
             "probe_media",
             {"source": video_url},
         )
-        assert probed_final.structured_content["has_video"] is True
-        assert probed_final.structured_content["has_audio"] is True
+        assert probed_final["has_video"] is True
+        assert probed_final["has_audio"] is True
 
     async def run_with_jobs() -> None:
         async with media_store.jobs.running():

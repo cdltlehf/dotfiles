@@ -22,7 +22,7 @@ version = "0.1.0"
 mcp-server = "mcp_server.app:main"
 
 [dependency-groups]
-dev = ["pytest>=9.2.0", "ty>=1.4.0"]
+dev = ["httpx2>=2.16.2", "pytest>=9.2.0", "ty>=1.4.0"]
 
 [tool.ruff]
 line-length = 80

@@ -52,8 +52,11 @@ def _check_public_host(hostname: str) -> None:
     if not addr_info:
         raise ValueError(f"Could not resolve host: {hostname}")
     for _, _, _, _, sockaddr in addr_info:
-        raw_ip = sockaddr[0]
-        ip = ipaddress.ip_address(raw_ip.split("%", 1)[0])
+        match sockaddr:
+            case (str() as raw_ip, *_):
+                ip = ipaddress.ip_address(raw_ip.split("%", 1)[0])
+            case _:
+                raise ValueError(f"Refusing non-IP address for {hostname}")
         if not ip.is_global:
             raise ValueError(f"Refusing non-public IP address: {ip}")
 

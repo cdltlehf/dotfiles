@@ -3,12 +3,17 @@
 
 import asyncio
 import base64
+from collections.abc import Callable
 import io
+import json
 import pathlib
-import types
+from typing import Any
 
 import httpx
+import httpx2
+from mcp import types as mcp_types
 from mcp.server import mcpserver
+import openai
 from PIL import Image as PilImage
 import pytest
 
@@ -24,6 +29,47 @@ def _resolved[T](value: T) -> asyncio.Future[T]:
     future: asyncio.Future[T] = asyncio.get_running_loop().create_future()
     future.set_result(value)
     return future
+
+
+def _gateway_client(
+    handler: Callable[[httpx2.Request], httpx2.Response],
+) -> openai.AsyncOpenAI:
+    return openai.AsyncOpenAI(
+        api_key="test",
+        base_url="http://gateway.invalid/v1",
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+    )
+
+
+async def _call_structured(
+    server: mcpserver.MCPServer[object],
+    name: str,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    result = await server.call_tool(name, arguments)
+    assert isinstance(result, mcp_types.CallToolResult)
+    assert result.structured_content is not None
+    return result.structured_content
+
+
+async def _call_first_content(
+    server: mcpserver.MCPServer[object],
+    name: str,
+    arguments: dict[str, Any],
+) -> mcp_types.ContentBlock:
+    result = await server.call_tool(name, arguments)
+    assert isinstance(result, mcp_types.CallToolResult)
+    return result.content[0]
+
+
+async def _call_text(
+    server: mcpserver.MCPServer[object],
+    name: str,
+    arguments: dict[str, Any],
+) -> str:
+    first = await _call_first_content(server, name, arguments)
+    assert isinstance(first, mcp_types.TextContent)
+    return first.text
 
 
 def _make_png(width: int = 64, height: int = 64) -> bytes:
@@ -49,31 +95,25 @@ def test_web_tools(monkeypatch: pytest.MonkeyPatch) -> None:
             "utf-8",
         ))
 
-    def fake_get(
-        url: str,
-        *,
-        params: dict[str, str],
-    ) -> asyncio.Future[httpx.Response]:
-        assert url == "http://searxng.invalid/search"
-        assert params["q"] == "homelab"
-        return _resolved(
-            httpx.Response(
-                200,
-                request=httpx.Request("GET", url),
-                json={
-                    "results": [
-                        {
-                            "title": "Result",
-                            "url": "https://example.com",
-                            "content": "Snippet",
-                            "engine": "duckduckgo",
-                        },
-                    ],
-                },
-            ),
+    def search(request: httpx.Request) -> httpx.Response:
+        url = request.url
+        assert url.copy_with(query=None) == "http://searxng.invalid/search"
+        assert url.params["q"] == "homelab"
+        return httpx.Response(
+            200,
+            json={
+                "results": [
+                    {
+                        "title": "Result",
+                        "url": "https://example.com",
+                        "content": "Snippet",
+                        "engine": "duckduckgo",
+                    },
+                ],
+            },
         )
 
-    http_client = types.SimpleNamespace(get=fake_get)
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(search))
     for tool in (
         *clock.build_tools(),
         *web.build_tools(
@@ -85,23 +125,28 @@ def test_web_tools(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(web.net, "fetch_limited", fake_fetch_limited)
 
     async def run() -> None:
-        now_res = await server.call_tool(
+        now_res = await _call_structured(
+            server,
             "get_current_time",
             {"timezone": "Asia/Seoul"},
         )
-        assert now_res.structured_content["timezone"] == "Asia/Seoul"
+        assert now_res["timezone"] == "Asia/Seoul"
 
-        fetched = await server.call_tool(
+        text = await _call_text(
+            server,
             "fetch_web",
             {"url": "https://example.com"},
         )
-        text = fetched.content[0].text
         assert "Hello" in text
         assert "World" in text
         assert "<script>" not in text
 
-        searched = await server.call_tool("search_web", {"query": "homelab"})
-        results = searched.structured_content["result"]
+        searched = await _call_structured(
+            server,
+            "search_web",
+            {"query": "homelab"},
+        )
+        results = searched["result"]
         assert len(results) == 1
         assert results[0]["title"] == "Result"
 
@@ -128,41 +173,34 @@ def test_fetch_web_semantic_query(
         )
         return _resolved((html, url, "text/html", "utf-8"))
 
-    def fake_embed_create(
-        *,
-        model: str,
-        **kwargs: object,
-    ) -> asyncio.Future[types.SimpleNamespace]:
-        del model
-        text = str(kwargs["input"]).lower()
+    def embed(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/embeddings"
+        text = str(json.loads(request.content)["input"]).lower()
         vec = [1.0, 0.0] if "auth" in text or "token" in text else [0.0, 1.0]
-        return _resolved(
-            types.SimpleNamespace(data=[types.SimpleNamespace(embedding=vec)]),
+        return httpx2.Response(
+            200,
+            json={"data": [{"embedding": vec, "index": 0}]},
         )
 
-    fake_openai = types.SimpleNamespace(
-        embeddings=types.SimpleNamespace(create=fake_embed_create),
-    )
-    http_client = types.SimpleNamespace()
     for tool in web.build_tools(
-        http_client,
+        httpx.AsyncClient(),
         search_base_url="http://searxng.invalid",
         cache_dir=tmp_path / "web_cache",
-        openai_client=fake_openai,
+        openai_client=_gateway_client(embed),
         embedding_model="embed-test",
     ):
         server.add_tool(tool)
     monkeypatch.setattr(web.net, "fetch_limited", fake_fetch_limited)
 
     async def run() -> None:
-        res = await server.call_tool(
+        text = await _call_text(
+            server,
             "fetch_web",
             {
                 "url": "https://example.com/docs",
                 "query": "authentication token",
             },
         )
-        text = res.content[0].text
         assert "## Docs > Auth" in text
         assert "Use Bearer token." in text
         assert "Pricing" not in text
@@ -175,17 +213,11 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
 
-    def fake_speech_create(
-        **kwargs: object,
-    ) -> asyncio.Future[types.SimpleNamespace]:
-        assert kwargs["input"] == "hello"
-        return _resolved(types.SimpleNamespace(content=b"RIFFfakewav"))
+    def synthesize(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/audio/speech"
+        assert json.loads(request.content)["input"] == "hello"
+        return httpx2.Response(200, content=b"RIFFfakewav")
 
-    gateway_client = types.SimpleNamespace(
-        audio=types.SimpleNamespace(
-            speech=types.SimpleNamespace(create=fake_speech_create),
-        ),
-    )
     store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),
         public_url="http://localhost:18001",
@@ -193,7 +225,7 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
     )
     for tool in (
         *speech.build_tools(
-            gateway_client,
+            _gateway_client(synthesize),
             store,
             speech_model="qwen-tts",
         ),
@@ -202,16 +234,18 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         server.add_tool(tool)
 
     async def run() -> None:
-        started = await server.call_tool(
+        started = await _call_structured(
+            server,
             "start_speech_generation",
             {"text": "hello"},
         )
-        job_id = started.structured_content["job_id"]
-        res = await server.call_tool(
+        job_id = started["job_id"]
+        res = await _call_structured(
+            server,
             "get_media_url",
             {"job_id": job_id},
         )
-        audio_url = res.structured_content["url"]
+        audio_url = res["url"]
         assert audio_url == f"http://localhost:18001/media/audio/{job_id}.wav"
         assert (audio_dir / f"{job_id}.wav").read_bytes() == b"RIFFfakewav"
 
@@ -228,28 +262,20 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
     image_dir.mkdir()
     png_b64 = base64.b64encode(_make_png()).decode("ascii")
 
-    def fake_generate(
-        **kwargs: object,
-    ) -> asyncio.Future[types.SimpleNamespace]:
-        assert "cat" in str(kwargs["prompt"])
-        return _resolved(
-            types.SimpleNamespace(
-                data=[types.SimpleNamespace(b64_json=png_b64)],
-            ),
-        )
+    def generate(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/images/generations"
+        assert "cat" in json.loads(request.content)["prompt"]
+        return httpx2.Response(200, json={"data": [{"b64_json": png_b64}]})
 
     store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),
         public_url="",
         media_dir=tmp_path,
     )
-    image_client = types.SimpleNamespace(
-        images=types.SimpleNamespace(generate=fake_generate),
-    )
     for tool in (
         *image.build_tools(
-            image_client,
-            types.SimpleNamespace(),
+            _gateway_client(generate),
+            httpx.AsyncClient(),
             store,
             default_prompts=("masterpiece", "blurry"),
         ),
@@ -258,16 +284,19 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
         server.add_tool(tool)
 
     async def run() -> None:
-        started = await server.call_tool(
+        started = await _call_structured(
+            server,
             "start_image_generation",
             {"prompt": "cat"},
         )
-        job_id = started.structured_content["job_id"]
-        preview = await server.call_tool(
+        job_id = started["job_id"]
+        preview = await _call_first_content(
+            server,
             "get_image_result",
             {"job_id": job_id},
         )
-        assert preview.content[0].mime_type == "image/png"
+        assert isinstance(preview, mcp_types.ImageContent)
+        assert preview.mime_type == "image/png"
         assert (image_dir / f"{job_id}.png").is_file()
 
     async def run_with_jobs() -> None:
@@ -286,63 +315,54 @@ def test_audio_async_transcription_and_translation(
     sample_id = "0123456789abcdef0123456789abcdef"
     (audio_dir / f"{sample_id}.wav").write_bytes(b"RIFFfakewav")
 
-    def fake_transcribe(
-        **kwargs: object,
-    ) -> asyncio.Future[types.SimpleNamespace]:
-        assert kwargs["model"] == "whisper"
-        return _resolved(types.SimpleNamespace(text="hello world"))
+    texts = {
+        "/v1/audio/transcriptions": "hello world",
+        "/v1/audio/translations": "translated text",
+    }
 
-    def fake_translate(
-        **kwargs: object,
-    ) -> asyncio.Future[types.SimpleNamespace]:
-        assert kwargs["model"] == "whisper"
-        return _resolved(types.SimpleNamespace(text="translated text"))
+    def transcribe(request: httpx2.Request) -> httpx2.Response:
+        assert b'name="model"\r\n\r\nwhisper\r\n' in request.content
+        return httpx2.Response(200, json={"text": texts[request.url.path]})
 
-    gateway_client = types.SimpleNamespace(
-        audio=types.SimpleNamespace(
-            transcriptions=types.SimpleNamespace(create=fake_transcribe),
-            translations=types.SimpleNamespace(create=fake_translate),
-        ),
-    )
     store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),
         public_url="http://localhost:18001",
         media_dir=tmp_path,
     )
     for tool in audio.build_tools(
-        gateway_client,
+        _gateway_client(transcribe),
         store,
-        types.SimpleNamespace(),
+        httpx.AsyncClient(),
         transcribe_model="whisper",
     ):
         server.add_tool(tool)
 
     async def run() -> None:
         async with store.jobs.running():
-            t_job = await server.call_tool(
+            t_job = await _call_structured(
+                server,
                 "start_audio_transcription",
                 {"audio_url": sample_id},
             )
-            t_res = await server.call_tool(
+            t_res = await _call_structured(
+                server,
                 "get_transcription_result",
-                {
-                    "job_id": t_job.structured_content["job_id"],
-                },
+                {"job_id": t_job["job_id"]},
             )
-            assert t_res.structured_content["status"] == "completed"
-            assert t_res.structured_content["text"] == "hello world"
+            assert t_res["status"] == "completed"
+            assert t_res["text"] == "hello world"
 
-            tr_job = await server.call_tool(
+            tr_job = await _call_structured(
+                server,
                 "start_audio_translation",
                 {"audio_url": sample_id},
             )
-            tr_res = await server.call_tool(
+            tr_res = await _call_structured(
+                server,
                 "get_transcription_result",
-                {
-                    "job_id": tr_job.structured_content["job_id"],
-                },
+                {"job_id": tr_job["job_id"]},
             )
-            assert tr_res.structured_content["status"] == "completed"
-            assert tr_res.structured_content["text"] == "translated text"
+            assert tr_res["status"] == "completed"
+            assert tr_res["text"] == "translated text"
 
     asyncio.run(run())
