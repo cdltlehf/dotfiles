@@ -25,6 +25,9 @@ export SELFHOST_API_KEY="your-secret-api-key"
 # export SELFHOST_MCP_IMAGE_POSITIVE_PROMPT=""
 # export SELFHOST_MCP_IMAGE_NEGATIVE_PROMPT=""
 
+# searxng (homelab/searxng/compose.yaml)
+# export SELFHOST_SEARXNG_SECRET=""  # default: SELFHOST_API_KEY
+
 # a2a (homelab/a2a/compose.yaml); agents are served at /a2a/<agent>
 # export SELFHOST_A2A_PUBLIC_URL="http://a2a.localhost:18000"
 # export SELFHOST_A2A_LLM_API_KEY=""  # default: SELFHOST_API_KEY
