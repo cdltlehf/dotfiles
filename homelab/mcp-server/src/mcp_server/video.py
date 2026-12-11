@@ -278,10 +278,12 @@ async def _render_image_clip(
         image_path = await media.fetch_media_file(
             store,
             http_client,
-            image,
+            media.MediaRequest(
+                source=image,
+                expected_kind="images",
+                max_bytes=media.MAX_IMAGE_BYTES,
+            ),
             tmp,
-            expected_kind="images",
-            max_bytes=media.MAX_IMAGE_BYTES,
         )
         if options.width is not None and options.height is not None:
             size = (options.width, options.height)
@@ -368,10 +370,12 @@ async def _render_concat(
             await media.fetch_media_file(
                 store,
                 http_client,
-                source,
+                media.MediaRequest(
+                    source=source,
+                    expected_kind="videos",
+                    max_bytes=_MAX_VIDEO_BYTES,
+                ),
                 tmp,
-                expected_kind="videos",
-                max_bytes=_MAX_VIDEO_BYTES,
             )
             for source in options.videos
         ]
@@ -402,9 +406,11 @@ def _build_probe_tools(
             path = await media.fetch_media_file(
                 store,
                 http_client,
-                source,
+                media.MediaRequest(
+                    source=source,
+                    max_bytes=_MAX_VIDEO_BYTES,
+                ),
                 pathlib.Path(tmpdir),
-                max_bytes=_MAX_VIDEO_BYTES,
             )
             return await _probe_path(path)
 
@@ -470,18 +476,22 @@ async def _mux_video_audio(
         vid_path = await media.fetch_media_file(
             store,
             http_client,
-            video,
+            media.MediaRequest(
+                source=video,
+                expected_kind="videos",
+                max_bytes=_MAX_VIDEO_BYTES,
+            ),
             tmp,
-            expected_kind="videos",
-            max_bytes=_MAX_VIDEO_BYTES,
         )
         aud_path = await media.fetch_media_file(
             store,
             http_client,
-            audio,
+            media.MediaRequest(
+                source=audio,
+                expected_kind="audio",
+                max_bytes=media.MAX_AUDIO_BYTES,
+            ),
             tmp,
-            expected_kind="audio",
-            max_bytes=media.MAX_AUDIO_BYTES,
         )
         rendered = tmp / "output.mp4"
         await media.run_process(

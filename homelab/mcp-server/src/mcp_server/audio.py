@@ -60,9 +60,11 @@ async def _fetch_audio_upload(
     audio_bytes, filename, content_type = await media.fetch_media(
         store,
         http_client,
-        audio_url,
-        expected_kind="audio",
-        max_bytes=media.MAX_AUDIO_BYTES,
+        media.MediaRequest(
+            source=audio_url,
+            expected_kind="audio",
+            max_bytes=media.MAX_AUDIO_BYTES,
+        ),
     )
     return filename, audio_bytes, content_type or "application/octet-stream"
 
@@ -151,10 +153,12 @@ async def _concat_audio_files(
             await media.fetch_media_file(
                 store,
                 http_client,
-                source,
+                media.MediaRequest(
+                    source=source,
+                    expected_kind="audio",
+                    max_bytes=media.MAX_AUDIO_BYTES,
+                ),
                 tmp,
-                expected_kind="audio",
-                max_bytes=media.MAX_AUDIO_BYTES,
             )
             for source in audio_list
         ]

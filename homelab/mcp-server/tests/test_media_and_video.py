@@ -125,36 +125,44 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
             by_id, _, _ = await media.fetch_media(
                 media_store,
                 client,
-                image_id,
-                expected_kind="images",
-                max_bytes=1024 * 1024,
+                media.MediaRequest(
+                    source=image_id,
+                    expected_kind="images",
+                    max_bytes=1024 * 1024,
+                ),
             )
             assert by_id == png_bytes
 
             by_local_url, _, _ = await media.fetch_media(
                 media_store,
                 client,
-                f"http://localhost:18001/media/images/{image_id}.png",
-                expected_kind="images",
-                max_bytes=1024 * 1024,
+                media.MediaRequest(
+                    source=f"http://localhost:18001/media/images/{image_id}.png",
+                    expected_kind="images",
+                    max_bytes=1024 * 1024,
+                ),
             )
             assert by_local_url == png_bytes
 
             by_internal_url, _, _ = await media.fetch_media(
                 media_store,
                 client,
-                f"http://mcp-server:8000/media/audio/{audio_id}.wav",
-                expected_kind="audio",
-                max_bytes=1024 * 1024,
+                media.MediaRequest(
+                    source=f"http://mcp-server:8000/media/audio/{audio_id}.wav",
+                    expected_kind="audio",
+                    max_bytes=1024 * 1024,
+                ),
             )
             assert by_internal_url == wav_bytes
 
             by_relative_url, _, _ = await media.fetch_media(
                 media_store,
                 client,
-                f"/media/images/{image_id}.png",
-                expected_kind="images",
-                max_bytes=1024 * 1024,
+                media.MediaRequest(
+                    source=f"/media/images/{image_id}.png",
+                    expected_kind="images",
+                    max_bytes=1024 * 1024,
+                ),
             )
             assert by_relative_url == png_bytes
 
@@ -162,9 +170,11 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
                 await media.fetch_media(
                     media_store,
                     client,
-                    "http://127.0.0.1:9999/secret",
-                    expected_kind="images",
-                    max_bytes=1024 * 1024,
+                    media.MediaRequest(
+                        source="http://127.0.0.1:9999/secret",
+                        expected_kind="images",
+                        max_bytes=1024 * 1024,
+                    ),
                 )
         finally:
             await client.aclose()
