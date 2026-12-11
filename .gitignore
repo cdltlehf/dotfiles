@@ -10,6 +10,6 @@ xdg-config-home/zsh/.zprofile
 xdg-config-home/zsh/.zshrc
 # macOS Terminal saves zsh sessions in ${ZDOTDIR}, which links here.
 xdg-config-home/zsh/.zsh_sessions/
-xdg-templates-dir/c/include/{}.hpp.snippet.tmpl
+xdg-templates-dir/c/include/{}.hpp.snippet.template
 xdg-templates-dir/git
 xdg-templates-dir/madr

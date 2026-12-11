@@ -45,7 +45,7 @@ prek_update_projection() {
 if command -v prek >/dev/null; then
   prek update
   prek update -c "${BASE_DIR}/xdg-templates-dir/prek.toml"
-  prek_update_projection "${BASE_DIR}/xdg-templates-dir/python/prek.toml.tmpl"
+  prek_update_projection "${BASE_DIR}/xdg-templates-dir/python/prek.toml.template"
 fi
 
 if command -v vale >/dev/null; then

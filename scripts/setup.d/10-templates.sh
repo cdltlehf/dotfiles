@@ -28,7 +28,7 @@ for file in ${MADR_FILES}; do
   download "${MADR_TEMPLATE_URL}/${file}" "${BASE_DIR}/xdg-templates-dir/madr/docs/decisions/${file}"
 done
 symlink "adr-template.md" "${BASE_DIR}/xdg-templates-dir/madr/docs/decisions/{}.md"
-symlink "{}.h.snippet.tmpl" "${BASE_DIR}/xdg-templates-dir/c/include/{}.hpp.snippet.tmpl"
+symlink "{}.h.snippet.template" "${BASE_DIR}/xdg-templates-dir/c/include/{}.hpp.snippet.template"
 
 # The commit template comes from commitizen, so it shows the format that
 # the commit-msg hook checks.

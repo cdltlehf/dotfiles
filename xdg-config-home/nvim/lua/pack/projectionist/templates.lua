@@ -1,5 +1,28 @@
 local M = {}
 
+-- These suffixes are this repository's own naming, not a shared convention.
+-- Each one names a processing step, and the outermost one runs first:
+-- <name>.<snippet>.<template> goes through projectionist placeholders and
+-- then expands as an LSP snippet.
+M.TEMPLATE_SUFFIX = "template"
+M.SNIPPET_SUFFIX = "snippet"
+
+---@param name string
+---@param suffix string
+---@return string name without the suffix
+---@return boolean stripped whether the name had the suffix
+local function strip_suffix(name, suffix)
+  local stripped, count = name:gsub("%." .. vim.pesc(suffix) .. "$", "")
+  return stripped, count > 0
+end
+
+---@param path string template path
+---@return string name the name of the file that the template creates
+---@return boolean snippet whether the template expands as a snippet
+function M.parse_name(path)
+  return strip_suffix((strip_suffix(path, M.TEMPLATE_SUFFIX)), M.SNIPPET_SUFFIX)
+end
+
 local template_dir = os.getenv("XDG_TEMPLATES_DIR")
 if not template_dir or template_dir == "" then
   template_dir = vim.fs.joinpath(vim.env.HOME, "Templates")
@@ -13,7 +36,8 @@ local function read_template(file)
     return nil
   end
   local lines = vim.fn.readfile(file)
-  if not file:match("%.tmpl$") then
+  local _, is_template = strip_suffix(file, M.TEMPLATE_SUFFIX)
+  if not is_template then
     lines = vim.tbl_map(function(line)
       return (line:gsub("[{}]", { ["{"] = "{open}", ["}"] = "{close}" }))
     end, lines)
@@ -31,9 +55,8 @@ function M.load_projections(name, opts)
   local projections = {}
   for path, kind in vim.fs.dir(dir, { depth = depth < 0 and math.huge or depth }) do
     if kind ~= "directory" then
-      local name = path:gsub("%.tmpl$", "")
-      local snippet = name:match("%.snippet$") ~= nil
-      local pattern = (name:gsub("%.snippet$", ""):gsub("{}", "*"):gsub("^dot_", "."):gsub("/dot_", "/."))
+      local base, snippet = M.parse_name(path)
+      local pattern = (base:gsub("{}", "*"):gsub("^dot_", "."):gsub("/dot_", "/."))
       local parent = pattern:match("([^/]+)/[^/]*%*[^/]*$")
       projections[pattern] = {
         type = parent and parent:match("^(.+)s$"),
@@ -45,8 +68,8 @@ function M.load_projections(name, opts)
   return projections
 end
 
--- A <name>.snippet.tmpl template goes through projectionist first and then
--- expands as an LSP snippet, so its tabstops can be filled in order.
+-- A snippet template expands after projectionist applies it, so its tabstops
+-- can be filled in order.
 vim.api.nvim_create_autocmd("User", {
   pattern = "ProjectionistApplyTemplate",
   group = vim.api.nvim_create_augroup("projectionist_snippet", { clear = true }),
