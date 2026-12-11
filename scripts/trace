@@ -45,23 +45,29 @@ zsh | bash)
   ;;
 esac
 
+# The traced shell exits with the status of the last startup command, which
+# says nothing about the trace, so that status is ignored.
 case "${shell_name}" in
 zsh)
-  "${shell_bin}" --sourcetrace "$@" -c exit 2>&1 |
-    LC_ALL=C sed -E -n 's/^\++([^:]+):[0-9]+>.*$/\1/p'
+  trace="$("${shell_bin}" --sourcetrace "$@" -c exit 2>&1 || true)"
+  files="$(printf '%s\n' "${trace}" |
+    LC_ALL=C sed -E -n 's/^\++([^:]+):[0-9]+>.*$/\1/p')"
   ;;
 bash)
   if [ "${is_login}" -eq 1 ]; then
-    printf "%s\n" "${HOME}/.bash_profile"
+    startup="${HOME}/.bash_profile"
   else
-    printf "%s\n" "${HOME}/.bashrc"
+    startup="${HOME}/.bashrc"
   fi
-  "${shell_bin}" -x "$@" -c exit 2>&1 |
-    LC_ALL=C sed -n -E 's/^\++[[:space:]]*(source|\.)[[:space:]]+(\/[^[:space:]]+).*/\2/p'
+  trace="$("${shell_bin}" -x "$@" -c exit 2>&1 || true)"
+  files="${startup}
+$(printf '%s\n' "${trace}" |
+    LC_ALL=C sed -n -E 's/^\++[[:space:]]*(source|\.)[[:space:]]+(\/[^[:space:]]+).*/\2/p')"
   ;;
 *)
   exit 1
   ;;
-esac |
-  awk '!seen[$0]++ && /^\//' |
-  paste -sd: -
+esac
+
+files="$(printf '%s\n' "${files}" | awk '!seen[$0]++ && /^\//')"
+printf '%s\n' "${files}" | paste -sd: -

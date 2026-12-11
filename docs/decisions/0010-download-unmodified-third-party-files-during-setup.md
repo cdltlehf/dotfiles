@@ -30,7 +30,8 @@ Chosen option: "Download each file during setup," because the repository then ho
 * `download` in `scripts/lib.sh` fetches each file with `curl` or `wget`.
 * Setup records each downloaded file in `${XDG_STATE_HOME}/dotfiles/downloads`, and upgrade downloads the recorded files again.
 * A download writes to a temporary file first, so a failed download keeps the previous file.
-* Installers that setup runs once stream into a shell and stay unrecorded.
+* Installers that setup runs once go to stdout, stay unrecorded, and are read in full before a shell runs them.
+* A failed download keeps the previous file, but a failed download to stdout stops setup, because an installer must not run on nothing.
 * A download that lands inside the repository, such as `xdg-templates-dir/madr`, is listed in `.gitignore`.
 * A file adapted from an upstream is committed, and names its source in a `Reference:` comment or in `REFERENCES`.
 
