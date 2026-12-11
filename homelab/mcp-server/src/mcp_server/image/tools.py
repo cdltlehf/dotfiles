@@ -199,9 +199,11 @@ async def _edit_and_save(
     source_bytes, _, _ = await media.fetch_media(
         deps.store,
         deps.http_client,
-        source,
-        expected_kind="images",
-        max_bytes=media.MAX_IMAGE_BYTES,
+        media.MediaRequest(
+            source=source,
+            expected_kind="images",
+            max_bytes=media.MAX_IMAGE_BYTES,
+        ),
     )
     response = await deps.openai_client.images.edit(
         image=source_bytes,

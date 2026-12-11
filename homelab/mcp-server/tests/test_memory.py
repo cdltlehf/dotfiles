@@ -2,12 +2,15 @@
 """Tests for long-term memory MCP tools."""
 
 import asyncio
+import json
 import pathlib
-import types
+from typing import Any
 
+import httpx2
 from mcp import types as mcp_types
 from mcp.server import mcpserver
 from mcp.server.mcpserver import exceptions as mcp_exceptions
+import openai
 import pytest
 
 from mcp_server import app
@@ -18,14 +21,9 @@ class _FakeEmbeddings:
     def __init__(self) -> None:
         self.calls: list[str] = []
 
-    async def create(
-        self,
-        *,
-        model: str,
-        **kwargs: object,
-    ) -> types.SimpleNamespace:
-        del model
-        text = str(kwargs["input"])
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/embeddings"
+        text = str(json.loads(request.content)["input"])
         self.calls.append(text)
         lowered = text.lower()
         if "coffee" in lowered or "espresso" in lowered:
@@ -34,8 +32,9 @@ class _FakeEmbeddings:
             vector = [0.0, 1.0, 0.0, 0.0]
         else:
             vector = [0.0, 0.0, 1.0, 0.0]
-        return types.SimpleNamespace(
-            data=[types.SimpleNamespace(embedding=vector)],
+        return httpx2.Response(
+            200,
+            json={"data": [{"embedding": vector, "index": 0}]},
         )
 
 
@@ -43,10 +42,16 @@ def _make_server(
     tmp_path: pathlib.Path,
 ) -> tuple[mcpserver.MCPServer[object], _FakeEmbeddings]:
     embedder = _FakeEmbeddings()
-    fake_openai = types.SimpleNamespace(embeddings=embedder)
+    gateway = openai.AsyncOpenAI(
+        api_key="test",
+        base_url="http://gateway.invalid/v1",
+        http_client=httpx2.AsyncClient(
+            transport=httpx2.MockTransport(embedder.handle),
+        ),
+    )
     server = mcpserver.MCPServer("test-memory")
     for tool in memory.build_tools(
-        fake_openai,
+        gateway,
         database_path=tmp_path / "memory.db",
         embedding_model="embeddinggemma-2-UD-Q4_K_XL",
     ):
@@ -57,9 +62,10 @@ def _make_server(
 async def _call_tool(
     server: mcpserver.MCPServer[object],
     name: str,
-    arguments: dict[str, object],
-) -> dict[str, object]:
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
     result = await server.call_tool(name, arguments)
+    assert isinstance(result, mcp_types.CallToolResult)
     assert result.structured_content is not None
     return result.structured_content
 
@@ -67,9 +73,10 @@ async def _call_tool(
 async def _call_text(
     server: mcpserver.MCPServer[object],
     name: str,
-    arguments: dict[str, object],
+    arguments: dict[str, Any],
 ) -> str:
     result = await server.call_tool(name, arguments)
+    assert isinstance(result, mcp_types.CallToolResult)
     first = result.content[0]
     assert isinstance(first, mcp_types.TextContent)
     return first.text

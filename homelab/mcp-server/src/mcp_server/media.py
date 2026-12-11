@@ -211,6 +211,15 @@ class MediaStore:
             (self.media_dir / kind).mkdir(parents=True, exist_ok=True)
 
 
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class MediaRequest:
+    """Media source to fetch, with the size limit and kind it must match."""
+
+    source: str
+    max_bytes: int
+    expected_kind: MediaKind | None = None
+
+
 _PROCESS_TIMEOUT: Final[float] = 600.0
 _ARTIFACT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{32}$")
 
@@ -363,37 +372,34 @@ def _local_media_path(
 
 async def _checked_local_media(
     store: MediaStore,
-    source: str,
-    expected_kind: MediaKind | None,
-    max_bytes: int,
+    request: MediaRequest,
 ) -> tuple[MediaKind, pathlib.Path] | None:
+    expected_kind = request.expected_kind
     kinds: tuple[MediaKind, ...] = (
         (expected_kind,) if expected_kind is not None else tuple(MEDIA_TYPES)
     )
-    local = _local_media_path(store, source, kinds)
+    local = _local_media_path(store, request.source, kinds)
     if local is not None:
         _, local_path = local
         size = await asyncio.to_thread(lambda: local_path.stat().st_size)
-        if size > max_bytes:
+        if size > request.max_bytes:
             raise ValueError("Media file exceeds size limit.")
     return local
 
 
 async def _fetch_external_media(
     http_client: httpx.AsyncClient,
-    source: str,
-    expected_kind: MediaKind | None,
-    max_bytes: int,
+    request: MediaRequest,
 ) -> tuple[bytes, str, str]:
     data, final_url, content_type, _ = await net.fetch_limited(
         http_client,
-        source,
-        max_bytes=max_bytes,
+        request.source,
+        max_bytes=request.max_bytes,
     )
     url_path = urllib.parse.urlsplit(final_url).path
     default_name = (
-        f"media.{MEDIA_TYPES[expected_kind][0]}"
-        if expected_kind is not None
+        f"media.{MEDIA_TYPES[request.expected_kind][0]}"
+        if request.expected_kind is not None
         else "media.bin"
     )
     filename = pathlib.PurePosixPath(url_path).name or default_name
@@ -403,50 +409,34 @@ async def _fetch_external_media(
 async def fetch_media(
     store: MediaStore,
     http_client: httpx.AsyncClient,
-    source: str,
-    *,
-    expected_kind: MediaKind | None = None,
-    max_bytes: int,
+    request: MediaRequest,
 ) -> tuple[bytes, str, str]:
     """Read local server media directly, or fetch external public URLs."""
-    local = await _checked_local_media(store, source, expected_kind, max_bytes)
+    local = await _checked_local_media(store, request)
     if local is not None:
         kind, local_path = local
         _, default_mime = MEDIA_TYPES[kind]
         data = await asyncio.to_thread(local_path.read_bytes)
         return data, local_path.name, default_mime
-    return await _fetch_external_media(
-        http_client,
-        source,
-        expected_kind,
-        max_bytes,
-    )
+    return await _fetch_external_media(http_client, request)
 
 
 async def fetch_media_file(
     store: MediaStore,
     http_client: httpx.AsyncClient,
-    source: str,
+    request: MediaRequest,
     directory: pathlib.Path,
-    *,
-    expected_kind: MediaKind | None = None,
-    max_bytes: int,
 ) -> pathlib.Path:
     """Return a file holding the media, for tools that read files.
 
     Local server media is returned in place; external URLs are downloaded
     into ``directory``.
     """
-    local = await _checked_local_media(store, source, expected_kind, max_bytes)
+    local = await _checked_local_media(store, request)
     if local is not None:
         _, local_path = local
         return local_path
-    data, filename, _ = await _fetch_external_media(
-        http_client,
-        source,
-        expected_kind,
-        max_bytes,
-    )
+    data, filename, _ = await _fetch_external_media(http_client, request)
     path = (
         directory
         / f"{uuid.uuid4().hex}{pathlib.PurePosixPath(filename).suffix}"
@@ -465,7 +455,7 @@ async def run_process(*args: str) -> bytes:
     try:
         async with asyncio.timeout(_PROCESS_TIMEOUT):
             stdout, stderr = await proc.communicate()
-    except (TimeoutError, asyncio.CancelledError):
+    except TimeoutError, asyncio.CancelledError:
         proc.kill()
         await proc.wait()
         raise

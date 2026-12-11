@@ -11,15 +11,19 @@ dependencies = [
   "openai>=1.0.0",
   "pillow>=11.0.0",
   "pydantic>=2.0.0",
+  "starlette>=1.10.0",
 ]
 description = "Local AI Model Context Protocol server"
 license = "MIT"
 name = "mcp-server"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 version = "0.1.0"
 
 [project.scripts]
 mcp-server = "mcp_server.app:main"
+
+[dependency-groups]
+dev = ["httpx2>=2.16.2", "pytest>=9.2.0", "ty>=1.4.0"]
 
 [tool.ruff]
 line-length = 80
@@ -31,6 +35,8 @@ docstring-code-line-length = 80
 
 [tool.ruff.lint]
 ignore = [
+  # Conflict with the Ruff formatter:
+  # https://docs.astral.sh/ruff/formatter/#conflicting-lint-rules
   "avoidable-escaped-quote",
   "bad-quotes-docstring",
   "bad-quotes-inline-string",
@@ -46,28 +52,33 @@ ignore = [
   # Google 3.2 lets a line run past 80 columns when the formatter cannot
   # shorten it.
   "line-too-long",
+  # Python 3.14 evaluates annotations lazily (PEP 649).
   "future-required-type-annotation",
   "future-rewritable-type-annotation",
   "typing-only-first-party-import",
   "typing-only-standard-library-import",
   "typing-only-third-party-import",
+  # Google 3.8.3 allows one-line docstrings without Returns, Yields, or
+  # Raises. Revisit when Ruff skips one-line docstrings.
   "undocumented-raised-exception",
   "missing-docstring-returns-section",
   "missing-docstring-yields-section",
+  # Google 3.12 allows TODO comments with a link and avoids naming people.
+  # Revisit missing-todo-link when Ruff accepts a link in the parentheses.
   "line-contains-todo",
   "missing-todo-author",
   "missing-todo-link",
+  # Google raises exceptions with f-string messages in its examples.
   "f-string-in-exception",
   "raise-exception-with-message",
-  "raise-exception-or-base-exception",
   "string-literal-in-exception",
+  # Google uses print in its examples and does not forbid it.
   "print",
 ]
 select = ["ALL"]
 
-[tool.ruff.lint.pylint]
-max-args = 6
-
+# Google 3.8.2 requires license boilerplate in every file. The SPDX line
+# serves as the boilerplate, so no year or author has to be filled in.
 [tool.ruff.lint.flake8-copyright]
 notice-rgx = "SPDX-License-Identifier: "
 

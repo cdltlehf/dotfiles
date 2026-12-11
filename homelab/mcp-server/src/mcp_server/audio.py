@@ -14,6 +14,7 @@ import httpx
 from mcp import types as mcp_types
 from mcp.server import mcpserver
 import openai
+from openai.types.audio import Translation
 import pydantic
 
 from mcp_server import media
@@ -60,9 +61,11 @@ async def _fetch_audio_upload(
     audio_bytes, filename, content_type = await media.fetch_media(
         store,
         http_client,
-        audio_url,
-        expected_kind="audio",
-        max_bytes=media.MAX_AUDIO_BYTES,
+        media.MediaRequest(
+            source=audio_url,
+            expected_kind="audio",
+            max_bytes=media.MAX_AUDIO_BYTES,
+        ),
     )
     return filename, audio_bytes, content_type or "application/octet-stream"
 
@@ -151,10 +154,12 @@ async def _concat_audio_files(
             await media.fetch_media_file(
                 store,
                 http_client,
-                source,
+                media.MediaRequest(
+                    source=source,
+                    expected_kind="audio",
+                    max_bytes=media.MAX_AUDIO_BYTES,
+                ),
                 tmp,
-                expected_kind="audio",
-                max_bytes=media.MAX_AUDIO_BYTES,
             )
             for source in audio_list
         ]
@@ -193,10 +198,17 @@ async def _run_whisper(
         request.audio_url,
     )
     if request.translate:
-        result = await openai_client.audio.translations.create(
-            model=request.model,
-            file=file_tuple,
-            response_format=request.response_format,
+        # The SDK deprecates translations.create along with OpenAI's
+        # whisper-1, but the gateway serves this endpoint with whisper.cpp.
+        result = await openai_client.post(
+            "/audio/translations",
+            cast_to=str if request.response_format != "json" else Translation,
+            body={
+                "model": request.model,
+                "response_format": request.response_format,
+            },
+            files=[("file", file_tuple)],
+            options={"headers": {"Content-Type": "multipart/form-data"}},
         )
     else:
         result = await openai_client.audio.transcriptions.create(
