@@ -140,7 +140,7 @@ function! s:register_servers() abort
         \   {'name': 'rust-analyzer', 'cmd': ['rust-analyzer'], 'allowlist': ['rust']},
         \   {'name': 'stylua', 'cmd': ['stylua', '--lsp'], 'allowlist': ['lua']},
         \   {'name': 'taplo', 'cmd': ['taplo', 'lsp', 'stdio'], 'allowlist': ['toml']},
-        \   {'name': 'marksman', 'cmd': ['marksman', 'server'], 'allowlist': ['markdown']},
+        \   {'name': 'marksman', 'cmd': ['marksman', 'server'], 'allowlist': ['markdown', 'markdown.mdx']},
         \   {
         \     'name': 'markdownlint-lsp',
         \     'cmd': ['markdownlint-lsp-server', '--stdio'],
