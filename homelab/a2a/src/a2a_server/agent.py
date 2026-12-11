@@ -153,15 +153,6 @@ class _StreamSink:
             await self.on_text(part.content)
         elif isinstance(part, messages.ThinkingPart) and part.content:
             await self.on_thought(part.content)
-        elif isinstance(part, messages.ToolCallPart):
-            await self._send_adk_data(
-                "function_call",
-                {
-                    "id": part.tool_call_id,
-                    "name": part.tool_name,
-                    "args": part.args,
-                },
-            )
 
     async def _handle_delta(
         self,
@@ -174,15 +165,6 @@ class _StreamSink:
             and delta.content_delta
         ):
             await self.on_thought(delta.content_delta)
-        elif isinstance(delta, messages.ToolCallPartDelta):
-            await self._send_adk_data(
-                "function_call",
-                {
-                    "id": delta.tool_call_id,
-                    "name": delta.tool_name_delta,
-                    "args": delta.args_delta,
-                },
-            )
 
     async def _handle_event(self, event: messages.AgentStreamEvent) -> None:
         if isinstance(event, messages.PartStartEvent):

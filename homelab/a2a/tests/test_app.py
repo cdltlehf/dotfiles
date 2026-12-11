@@ -696,6 +696,28 @@ def test_streams_thinking_as_working_status(
     assert "".join(answers) == "Answer."
 
 
+def test_streams_each_tool_call_once_with_complete_arguments(
+    client: testclient.TestClient,
+    llm: FakeLlm,
+) -> None:
+    llm.replies += [
+        _tool_call("draw", '{"subject": "cat"}'),
+        {"content": "Here it is."},
+    ]
+
+    events = _stream_events(client, "tooled", "Draw a cat.")
+    calls = [
+        part["data"]
+        for event in events
+        if "statusUpdate" in event.get("result", {})
+        for part in event["result"]["statusUpdate"]["status"]
+        .get("message", {})
+        .get("parts", [])
+        if part.get("metadata", {}).get("adk_type") == "function_call"
+    ]
+    assert calls == [{"id": "call", "name": "draw", "args": {"subject": "cat"}}]
+
+
 def test_rejects_duplicate_tool_names(
     tmp_path: pathlib.Path,
     llm: FakeLlm,
