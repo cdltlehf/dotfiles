@@ -1,6 +1,6 @@
 # Reference: https://docs.astral.sh/uv/guides/integration/docker/
 
-FROM docker.io/library/python:alpine AS builder
+FROM docker.io/library/python:3.14-alpine AS builder
 
 RUN pip install --no-cache-dir uv
 
@@ -9,7 +9,7 @@ COPY pyproject.toml uv.lock ./
 COPY src/ ./src/
 RUN UV_PYTHON_DOWNLOADS=never uv sync --locked --no-dev --no-editable
 
-FROM docker.io/library/python:alpine
+FROM docker.io/library/python:3.14-alpine
 
 COPY --from=builder /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:${PATH}"

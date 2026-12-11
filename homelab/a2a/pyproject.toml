@@ -6,7 +6,6 @@ requires = ["uv_build>=0.13.0,<0.14.0"]
 authors = [{ name = "cdltlehf" }]
 dependencies = [
   "a2a-sdk[http-server]>=1.4.0",
-  "mcp>=2.3.0",
   "openai>=3.0.0",
   "pydantic>=2.0.0",
   "pydantic-ai-slim[mcp,openai]>=2.77.0",
@@ -22,7 +21,7 @@ version = "0.1.0"
 a2a-server = "a2a_server.app:main"
 
 [dependency-groups]
-dev = ["pytest>=8.0.0"]
+dev = ["mcp>=2.3.0", "pytest>=8.0.0", "ty>=1.4.0"]
 
 [tool.ruff]
 line-length = 80
