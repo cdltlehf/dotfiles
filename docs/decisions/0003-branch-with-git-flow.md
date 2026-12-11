@@ -1,5 +1,5 @@
 ---
-status: superseded by ADR-0013
+status: accepted
 date: 2026-10-21
 ---
 
@@ -34,5 +34,7 @@ The `no-commit-to-branch` hook blocks direct commits to both, in this repository
 * Bad, because every change needs a branch and a merge, which agents can handle but which adds steps.
 
 ## More Information
+
+[ADR 0013](0013-branch-with-github-flow.md) supersedes this decision for this repository, and the templates still follow it.
 
 Revisit the branching model if continuous deployment or automated release tagging makes maintaining a dual-branch structure (`main` and `develop`) an unnecessary operational overhead compared to a single-branch workflow.

@@ -45,6 +45,8 @@ A turn joins the history only when it succeeds, and a silent reply stays in the 
 
 This decision supersedes ADR 0015.
 
+Since 2026-12-03 the loop runs on [Pydantic AI](https://ai.pydantic.dev/): Pydantic AI drives the tool calls, and the server still keeps the history in its own database.
+
 ### Revisit Criteria
 
 * Reconsider ADK when the agents need multi-agent orchestration, evaluation, or persistent sessions that the loop would have to reimplement.
