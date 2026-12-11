@@ -2,13 +2,13 @@
 
 ## Long-running processes
 
-The bash tool waits until every process it started closes stdout and stderr,
-and it has no default timeout. You MUST NOT start a job with a bare `&`. Run
-servers, crawlers, and watchers in tmux instead:
+The bash tool waits until every child closes stdout and stderr, with no default
+timeout. You MUST NOT background a job with `&`. Run servers, crawlers, and
+watchers in tmux:
 
-1.  You MUST run `tmux ls` first. Reuse an existing `pi-` session that runs the
-    same command instead of starting another.
-2.  Start the session with a descriptive name, such as `pi-myapp-vite-5173`:
+1.  You MUST run `tmux ls` first and reuse an existing `pi-` session running
+    the same command.
+2.  Start a named session such as `pi-myapp-vite-5173`:
 
     ```sh
     log="${XDG_STATE_HOME:-$HOME/.local/state}/pi/logs/<name>.log"
@@ -16,8 +16,7 @@ servers, crawlers, and watchers in tmux instead:
     tmux new-session -d -s "pi-<name>" -c "$PWD" "<command> 2>&1 | tee -a '$log'"
     ```
 
-3.  Wait for readiness with a bounded loop, and set the bash tool's `timeout`
-    parameter so the command can't hang:
+3.  Wait for readiness with a bounded loop:
 
     ```sh
     for _ in $(seq 1 30); do
@@ -28,17 +27,14 @@ servers, crawlers, and watchers in tmux instead:
     grep -q '<ready text>' "$log"
     ```
 
-4.  Read the log with `tail`, `grep`, or the read tool.
-5.  Tell the user the session name, the log path, and
-    `tmux attach -t pi-<name>`.
-6.  When the task ends, run `tmux kill-session -t pi-<name>`, unless the user
-    wants the session kept.
+4.  Report the session name, log path, and `tmux attach -t pi-<name>`.
+5.  Stop the session with `tmux kill-session -t pi-<name>` when the task ends,
+    unless the user asks to keep it.
 
 ## Fresh agents
 
-When asked to delegate to a fresh-context agent, you MUST run `pi` through bash
-with the current `PI_PROVIDER` and `PI_MODEL`, rather than performing the
-subtask directly:
+When asked to delegate to a fresh-context agent, you MUST invoke `pi` via bash
+with the current `PI_PROVIDER` and `PI_MODEL`:
 
 ```sh
 pi --print --no-session --provider "$PI_PROVIDER" --model "$PI_MODEL" "<prompt>"

@@ -9,7 +9,7 @@ Trace the introducing commits before changing or deleting unfamiliar code.
 
 1.  **Trace:** find the commit that introduced the behavior and any later
     commit that changed it, using the commands below. If the history gives no
-    reason, report the intent as unknown. Don't guess.
+    reason, agents MUST report the intent as unknown.
 2.  **Inspect scope:** read each commit's message and full diff, and follow a
     linked pull request or issue. Note which code, UI, tests, and
     configuration changed together.
