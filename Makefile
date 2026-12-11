@@ -70,7 +70,7 @@ update: ## Update package indexes
 	@./scripts/update
 
 .PHONY: upgrade
-upgrade: ## Upgrade tools
+upgrade: update ## Update package indexes and upgrade tools
 	@./scripts/upgrade
 
 .PHONY: clean
