@@ -102,7 +102,7 @@ name = "AGENTS.md template sync"
 pass_filenames = false
 
 [[repos.hooks]]
-entry = '''bash -c 'missing=$(comm -23 <(rg -o --no-filename "SELFHOST_[A-Z0-9_]+" homelab/Makefile homelab/*/compose.yaml homelab/scripts/ | sort -u) <(rg -o --no-filename "SELFHOST_[A-Z0-9_]+" profile.local.example | sort -u)); if [ -n "$missing" ]; then echo "Missing in profile.local.example:"; echo "$missing"; exit 1; fi''''
+entry = "scripts/selfhost-env-sync"
 files = '^(homelab/|profile\.local\.example$)'
 id = "selfhost-env-sync"
 language = "system"
