@@ -5,16 +5,16 @@ M.SNIPPET_SUFFIX = "snippet"
 
 ---@param name string
 ---@param suffix string
----@return string name without the suffix
----@return boolean stripped whether the name had the suffix
+---@return string
+---@return boolean stripped
 local function strip_suffix(name, suffix)
   local stripped, count = name:gsub("%." .. vim.pesc(suffix) .. "$", "")
   return stripped, count > 0
 end
 
----@param path string template path
----@return string name the name of the file that the template creates
----@return boolean snippet whether the template expands as a snippet
+---@param path string
+---@return string name
+---@return boolean snippet
 function M.parse_name(path)
   return strip_suffix((strip_suffix(path, M.TEMPLATE_SUFFIX)), M.SNIPPET_SUFFIX)
 end
@@ -64,8 +64,6 @@ function M.load_projections(name, opts)
   return projections
 end
 
--- A snippet template expands after projectionist applies it, so its tabstops
--- can be filled in order.
 vim.api.nvim_create_autocmd("User", {
   pattern = "ProjectionistApplyTemplate",
   group = vim.api.nvim_create_augroup("projectionist_snippet", { clear = true }),
