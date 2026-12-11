@@ -12,7 +12,7 @@ The homelab inference containers already include binaries that support additiona
 * `llama-server` supports cross-encoder reranking (`/v1/rerank`) and realtime WebSocket audio (`/v1/realtime`).
 * `sd-server` supports video generation architectures such as Wan2.2 and LTX2.
 
-Other modalities, such as music composition and interactive world models, lack a common OpenAI-compatible API standard or practical GGUF runtimes for a 14.9 GiB container VM.
+Other modalities, such as music composition and interactive world models, lack a common OpenAI-compatible API standard or practical GGUF runtimes that fit in the container VM beside the existing models.
 Should the homelab expose `rerank`, `video`, and `realtime` routes and Compose profiles now, or defer them until a concrete workload requires them?
 
 ## Decision Drivers
@@ -33,7 +33,7 @@ Chosen option: "Defer these endpoints and add each one only when a concrete work
 ### Consequences
 
 * Good, because `homelab` tracks only verified, actively used model endpoints.
-* Good, because the 14.9 GiB VM avoids additional large model weights and experimental latency issues.
+* Good, because the container VM avoids additional large model weights and experimental latency issues.
 * Bad, because enabling one of these capabilities later requires adding its Compose profile, gateway route, and `homelab/Makefile` directory check.
 
 ## More Information
