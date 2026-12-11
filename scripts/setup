@@ -1,6 +1,5 @@
 #!/bin/sh
 #
-# Reference: https://github.com/git/git
 # Reference: https://mise.jdx.dev/
 
 set -o nounset
