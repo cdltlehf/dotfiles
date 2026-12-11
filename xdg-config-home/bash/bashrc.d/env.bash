@@ -10,7 +10,5 @@ case "$(__detect_os)" in
   *) ;;
 esac
 
-# shellcheck source=/dev/null
-[[ -n "${NVM_DIR:-}" ]] && source "${NVM_DIR}/bash_completion" 2>/dev/null
 __cached fzf --bash
 __cached zoxide init bash --cmd cd
