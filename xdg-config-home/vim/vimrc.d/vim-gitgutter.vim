@@ -11,5 +11,5 @@ if has('popupwin')
 endif
 
 nnoremap ghp <Plug>(GitGutterPreviewHunk)
+nnoremap ghr <Plug>(GitGutterUndoHunk)
 nnoremap ghs <Plug>(GitGutterStageHunk)
-nnoremap ghu <Plug>(GitGutterUndoHunk)
