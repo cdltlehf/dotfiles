@@ -54,9 +54,11 @@ image_dirs := $(SELFHOST_MODELS_DIR)/image/upscalers $(SELFHOST_MODELS_DIR)/imag
 
 compose_env := $(foreach v,SELFHOST_MODELS_DIR SELFHOST_MCP_DATA_DIR SELFHOST_MCP_CACHE_DIR SELFHOST_A2A_STATE_DIR,$(v)="$($(v))") $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
 required_dirs := $(SELFHOST_MCP_DATA_DIR) $(SELFHOST_MCP_CACHE_DIR) $(SELFHOST_A2A_STATE_DIR) $(foreach p,$(profiles),$($(p)_dirs))
+unset_model_vars := $(strip $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(if $($(v)),,$(v))))
 
 .PHONY: up
 up: ## Start services (COMPOSE_PROFILES=...)
+	$(if $(unset_model_vars),$(error Enabled profiles need $(unset_model_vars)))
 	@for d in $(sort $(required_dirs)); do mkdir -p "$$d"; done
 	@$(compose_env) $(COMPOSE) up -d --build
 
