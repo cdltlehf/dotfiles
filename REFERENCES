@@ -18,7 +18,7 @@ Reference:
  https://www.shellcheck.net/wiki/
  https://yamllint.readthedocs.io/en/stable/configuration.html
 
-Files: xdg-templates-dir/c/**
+Files: xdg-templates-dir/cpp/**
 Reference:
  https://clang.llvm.org/docs/ClangFormatStyleOptions.html
  https://github.com/kubernetes-sigs/kubebuilder/blob/master/Makefile
