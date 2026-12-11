@@ -8,6 +8,9 @@ set -o errexit
 BASE_DIR="$(CDPATH='' cd "$(dirname "$0")/.." && pwd)"
 readonly BASE_DIR
 
+# shellcheck source=scripts/lib.sh
+. "${BASE_DIR}/scripts/lib.sh"
+
 : "${SKILLSFILE:="${BASE_DIR}/platforms/Skillsfile"}"
 : "${LOCAL_SKILLS_DIR:="${BASE_DIR}/skills"}"
 : "${SKILLS_DIR:="${HOME}/.agents/skills"}"
@@ -28,15 +31,13 @@ record_and_check() {
 }
 
 if [ -f "${SKILLSFILE}" ]; then
-  while IFS= read -r line || [ -n "${line}" ]; do
-    case "${line}" in
-    "" | \#* | [[:space:]]*) continue ;;
-    *@*) ;;
-    *) continue ;;
-    esac
-
-    record_and_check "${line#*@}" "${line%@*}"
-  done <"${SKILLSFILE}"
+  entries="$(skillsfile_entries "${SKILLSFILE}")"
+  while read -r source skill; do
+    [ -n "${source}" ] || continue
+    record_and_check "${skill}" "${source}"
+  done <<EOF
+${entries}
+EOF
 fi
 
 if [ -d "${LOCAL_SKILLS_DIR}" ]; then
