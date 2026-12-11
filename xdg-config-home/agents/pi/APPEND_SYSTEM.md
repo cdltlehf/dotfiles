@@ -3,11 +3,11 @@
 ## Long-running processes
 
 The bash tool waits until every process it started closes stdout and stderr,
-and it has no default timeout. Never start a job with a bare `&`. Run servers,
-crawlers, and watchers in tmux instead:
+and it has no default timeout. You MUST NOT start a job with a bare `&`. Run
+servers, crawlers, and watchers in tmux instead:
 
-1.  Run `tmux ls`. Reuse a `pi-` session that runs the same command instead of
-    starting another.
+1.  You MUST run `tmux ls` first. Reuse an existing `pi-` session that runs the
+    same command instead of starting another.
 2.  Start the session with a descriptive name, such as `pi-myapp-vite-5173`:
 
     ```sh
@@ -16,10 +16,16 @@ crawlers, and watchers in tmux instead:
     tmux new-session -d -s "pi-<name>" -c "$PWD" "<command> 2>&1 | tee -a '$log'"
     ```
 
-3.  Wait for readiness, and set the bash tool's `timeout` parameter:
+3.  Wait for readiness with a bounded loop, and set the bash tool's `timeout`
+    parameter so the command can't hang:
 
     ```sh
-    until grep -q '<ready text>' "$log"; do sleep 1; done
+    for _ in $(seq 1 30); do
+      grep -q '<ready text>' "$log" && break
+      tmux has-session -t "pi-<name>" 2>/dev/null || exit 1
+      sleep 1
+    done
+    grep -q '<ready text>' "$log"
     ```
 
 4.  Read the log with `tail`, `grep`, or the read tool.
@@ -30,5 +36,10 @@ crawlers, and watchers in tmux instead:
 
 ## Fresh agents
 
-For a fresh-context agent, run `pi --print --no-session "<prompt>"` through
-bash.
+When asked to delegate to a fresh-context agent, you MUST run `pi` through bash
+with the current `PI_PROVIDER` and `PI_MODEL`, rather than performing the
+subtask directly:
+
+```sh
+pi --print --no-session --provider "$PI_PROVIDER" --model "$PI_MODEL" "<prompt>"
+```
