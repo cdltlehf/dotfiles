@@ -40,7 +40,8 @@ Chosen option: "Name variables by direction under their own prefix, and make onl
 * A service has one public address, not one per feature: its endpoints and files stay behind the same origin, and the service derives its own paths.
   A feature gets its own `PUBLIC_URL` variable only when it is served from another address, and that variable falls back to the service's.
 * Fallbacks run from a service-specific value, to the shared value it overrides, to a default in the compose file, and otherwise the service fails to start.
-  Compose files use `${VAR:-default}` so that an empty value also falls back, and code inside a container reads one name without a fallback.
+  Compose files use `${VAR:-default}` so that an empty value also falls back.
+* Each layer owns the defaults of what it knows and ignores the layers around it: code keeps defaults about itself, a compose file keeps defaults about the addresses and mounts of its services, and `homelab/Makefile` passes compose the values that it acts on, such as the directories that it creates.
 * `profile.local.example` leaves only `SELFHOST_API_KEY` uncommented and lists every other variable as a commented override with its default.
   Host tools read their variables directly, so their derived values and defaults are written in the example, such as `AGENT_MCP_URL`.
 
@@ -49,7 +50,7 @@ Chosen option: "Name variables by direction under their own prefix, and make onl
 * Good, because a machine needs only `SELFHOST_API_KEY` until it serves something publicly.
 * Good, because the names no longer share a namespace with Docker Compose settings.
 * Good, because agent cards advertise the address that `SELFHOST_A2A_PUBLIC_URL` sets.
-* Bad, because the default public address of mcp-server for host tools appears both in the example and in its gateway port, so a port change touches both.
+* Bad, because the default public address of mcp-server appears in the example, in its compose file, and in the gateway port, so a port change touches all three.
 
 ### Confirmation
 

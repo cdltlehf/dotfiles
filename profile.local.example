@@ -18,7 +18,7 @@ export SELFHOST_API_KEY="your-secret-api-key"
 # export SELFHOST_MODELS_FILE=""  # default: $XDG_CONFIG_HOME/homelab/models.toml
 
 # mcp-server (homelab/mcp-server/compose.yaml)
-# export SELFHOST_MCP_PUBLIC_URL=""  # default: each request's host
+# export SELFHOST_MCP_PUBLIC_URL="http://mcp.localhost:18000"
 # export SELFHOST_MCP_ALLOWED_HOSTS=""
 # export SELFHOST_MCP_DATA_DIR=""  # default: $XDG_DATA_HOME/mcp-server
 # export SELFHOST_MCP_CACHE_DIR=""  # default: $XDG_CACHE_HOME/mcp-server

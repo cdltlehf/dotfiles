@@ -52,7 +52,7 @@ stt_vars := SELFHOST_STT_MODEL
 image_vars := SELFHOST_IMAGE_MODEL
 image_dirs := $(SELFHOST_MODELS_DIR)/image/upscalers $(SELFHOST_MODELS_DIR)/image/loras
 
-compose_env := SELFHOST_MODELS_DIR="$(SELFHOST_MODELS_DIR)" $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
+compose_env := $(foreach v,SELFHOST_MODELS_DIR SELFHOST_MCP_DATA_DIR SELFHOST_MCP_CACHE_DIR SELFHOST_A2A_STATE_DIR,$(v)="$($(v))") $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
 required_dirs := $(SELFHOST_MCP_DATA_DIR) $(SELFHOST_MCP_CACHE_DIR) $(SELFHOST_A2A_STATE_DIR) $(foreach p,$(profiles),$($(p)_dirs))
 
 .PHONY: up
