@@ -102,13 +102,6 @@
 		reverse_proxy whisper-server:8080
 	}
 
-	handle /v1/audio/translations {
-		import allow-api-cors
-		import protect
-		rewrite /v1/audio/translations /inference
-		reverse_proxy whisper-translate-server:8080
-	}
-
 	@sd-server path /v1/images/generations /v1/images/edits /sdapi/v1/*
 	handle @sd-server {
 		import allow-api-cors

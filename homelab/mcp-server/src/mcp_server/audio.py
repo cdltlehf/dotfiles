@@ -14,7 +14,6 @@ import httpx
 from mcp import types as mcp_types
 from mcp.server import mcpserver
 import openai
-from openai.types.audio import Translation
 import pydantic
 
 from mcp_server import media
@@ -28,6 +27,7 @@ _AUDIO_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
     openai.OpenAIError,
     ValueError,
 )
+_WHISPER_CPP_TRANSLATE: Final[dict[str, str]] = {"translate": "true"}
 
 _AUDIO_URL_FIELD = pydantic.Field(
     description="Source audio: an HTTP/HTTPS URL or a generated audio ID.",
@@ -197,26 +197,13 @@ async def _run_whisper(
         http_client,
         request.audio_url,
     )
-    if request.translate:
-        # The SDK deprecates translations.create along with OpenAI's
-        # whisper-1, but the gateway serves this endpoint with whisper.cpp.
-        result = await openai_client.post(
-            "/audio/translations",
-            cast_to=str if request.response_format != "json" else Translation,
-            body={
-                "model": request.model,
-                "response_format": request.response_format,
-            },
-            files=[("file", file_tuple)],
-            options={"headers": {"Content-Type": "multipart/form-data"}},
-        )
-    else:
-        result = await openai_client.audio.transcriptions.create(
-            model=request.model,
-            file=file_tuple,
-            response_format=request.response_format,
-            language=request.language or openai.omit,
-        )
+    result = await openai_client.audio.transcriptions.create(
+        model=request.model,
+        file=file_tuple,
+        response_format=request.response_format,
+        language=request.language or openai.omit,
+        extra_body=_WHISPER_CPP_TRANSLATE if request.translate else None,
+    )
     return result if isinstance(result, str) else result.text
 
 
@@ -263,7 +250,10 @@ def build_tools(
             _TRANSLATION_FORMAT_FIELD,
         ] = "json",
     ) -> media.JobStatus:
-        """Translate audio to English; poll get_transcription_result."""
+        """Translate audio to English; poll get_transcription_result.
+
+        Whisper turbo models return the source language instead.
+        """
         work = _run_whisper(
             openai_client,
             store,

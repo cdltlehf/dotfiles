@@ -315,14 +315,12 @@ def test_audio_async_transcription_and_translation(
     sample_id = "0123456789abcdef0123456789abcdef"
     (audio_dir / f"{sample_id}.wav").write_bytes(b"RIFFfakewav")
 
-    texts = {
-        "/v1/audio/transcriptions": "hello world",
-        "/v1/audio/translations": "translated text",
-    }
-
     def transcribe(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/audio/transcriptions"
         assert b'name="model"\r\n\r\nwhisper\r\n' in request.content
-        return httpx2.Response(200, json={"text": texts[request.url.path]})
+        translate = b'name="translate"\r\n\r\ntrue\r\n' in request.content
+        text = "translated text" if translate else "hello world"
+        return httpx2.Response(200, json={"text": text})
 
     store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),

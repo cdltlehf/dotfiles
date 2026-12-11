@@ -1,26 +1,18 @@
-x-whisper-common: &whisper-common
-  image: local/whisper-server-krunkit:latest
-  restart: unless-stopped
-  profiles:
-    - stt
-  devices:
-    - /dev/dri:/dev/dri
-  volumes:
-    - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/stt:/models:ro
-    - ./entrypoint:/usr/local/bin/entrypoint:ro
-  entrypoint: ["/usr/local/bin/entrypoint"]
-  environment:
-    - MODEL=${SELFHOST_STT_MODEL:-}
-
 services:
   whisper-server:
-    <<: *whisper-common
     build:
       context: .
       dockerfile: Containerfile
+    image: local/whisper-server-krunkit:latest
     container_name: whisper-server
-
-  whisper-translate-server:
-    <<: *whisper-common
-    container_name: whisper-translate-server
-    command: ["--translate"]
+    restart: unless-stopped
+    profiles:
+      - stt
+    devices:
+      - /dev/dri:/dev/dri
+    volumes:
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/stt:/models:ro
+      - ./entrypoint:/usr/local/bin/entrypoint:ro
+    entrypoint: ["/usr/local/bin/entrypoint"]
+    environment:
+      - MODEL=${SELFHOST_STT_MODEL:-}
