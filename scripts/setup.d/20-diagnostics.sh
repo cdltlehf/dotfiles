@@ -14,7 +14,8 @@ readonly BASE_DIR
 # shellcheck source=scripts/lib.sh
 . "${BASE_DIR}/scripts/lib.sh"
 
-readonly BIN_DIR="${HOME}/.local/bin"
+: "${BIN_DIR:="${HOME}/.local/bin"}"
+readonly BIN_DIR
 readonly BOLD_ITALICS_URL="https://raw.githubusercontent.com/ThomasDickey/xterm-snapshots/master/vttests/bold-italics.pl"
 readonly COLOR_256_URL="https://raw.githubusercontent.com/ThomasDickey/xterm-snapshots/master/vttests/256colors2.pl"
 readonly COLOR_SPACES_URL="https://raw.githubusercontent.com/robertknight/konsole/master/tests/color-spaces.pl"

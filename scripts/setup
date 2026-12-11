@@ -14,7 +14,8 @@ readonly BASE_DIR
 
 export __DOTFILES_SETUP=1
 
-readonly BIN_DIR="${HOME}/.local/bin"
+: "${BIN_DIR:="${HOME}/.local/bin"}"
+readonly BIN_DIR
 __pathmunge "${BIN_DIR}"
 
 : "${XDG_CACHE_HOME:="${HOME}/.cache"}"
