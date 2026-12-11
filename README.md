@@ -4,18 +4,13 @@
 
 sh (POSIX-compliant), curl (or wget), git, GNU make
 
-## Layout
-
-* `xdg-config-home/`: configurations for the user, linked into `XDG_CONFIG_HOME`
-* `xdg-templates-dir/`: templates for projects, linked into `XDG_TEMPLATES_DIR`
-
 ## Installation
 
 ```bash
 git clone https://github.com/cdltlehf/dotfiles.git --depth 1 && cd dotfiles && make
 ```
 
-Run `make check` to verify.
+Run `make help` to list available targets, or `make check` to verify.
 
 Set machine-local variables in `~/.profile.local`, using `profile.local.example`
 as a reference.
