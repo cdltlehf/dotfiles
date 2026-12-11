@@ -82,7 +82,7 @@ fi
 mise install --yes
 
 if command -v vale >/dev/null; then
-  vale --config="${BASE_DIR}/vale.ini" sync || true
+  vale --config="${BASE_DIR}/vale.ini" sync
 fi
 
 for script in "${BASE_DIR}/scripts/setup.d"/*.sh; do

@@ -22,7 +22,7 @@ if command -v brew >/dev/null; then
 fi
 
 if command -v mise >/dev/null; then
-  mise self-update --yes 2>/dev/null || true
+  mise self-update --yes
   mise install --yes
   mise upgrade --bump
 fi
@@ -44,7 +44,7 @@ if command -v prek >/dev/null; then
 fi
 
 if command -v vale >/dev/null; then
-  vale --config="${BASE_DIR}/vale.ini" sync || true
+  vale --config="${BASE_DIR}/vale.ini" sync
 fi
 
 if command -v nvim >/dev/null; then
@@ -54,7 +54,7 @@ if command -v nvim >/dev/null; then
 fi
 
 if command -v skills >/dev/null; then
-  skills update -g -y 2>/dev/null || true
+  skills update -g -y
 fi
 
 readonly DOWNLOADS="${XDG_STATE_HOME:-${HOME}/.local/state}/dotfiles/downloads"
