@@ -8,6 +8,9 @@ set -o errexit
 BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 readonly BASE_DIR
 
+# shellcheck source=scripts/lib.sh
+. "${BASE_DIR}/scripts/lib.sh"
+
 : "${SKILLSFILE:="${BASE_DIR}/platforms/Skillsfile"}"
 
 [ -f "${SKILLSFILE}" ] || exit 0
@@ -25,16 +28,12 @@ install_skill() {
   fi
 }
 
-while IFS= read -r line <&3 || [ -n "${line}" ]; do
-  case "${line}" in
-  \#* | "") continue ;;
-  *) ;;
-  esac
-
-  source="${line%@*}"
-  skill="${line#*@}"
-
+entries="$(skillsfile_entries "${SKILLSFILE}")"
+while read -r source skill <&3; do
+  [ -n "${source}" ] || continue
   install_skill "${source}" "${skill}"
-done 3<"${SKILLSFILE}"
+done 3<<EOF
+${entries}
+EOF
 
 unset -f install_skill

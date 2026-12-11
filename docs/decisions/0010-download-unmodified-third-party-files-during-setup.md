@@ -7,7 +7,7 @@ date: 2026-11-17
 
 ## Context and Problem Statement
 
-Setup installs files that other projects publish, such as the MADR templates, the terminal diagnostics scripts, and `git-prompt.sh`.
+Setup installs files that other projects publish, such as the MADR templates and the terminal diagnostics scripts.
 The repository uses these files as published and never edits them.
 A copy committed to the repository falls behind its upstream and adds history that the repository does not own.
 How does the repository obtain files that it uses unmodified?

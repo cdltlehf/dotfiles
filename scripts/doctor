@@ -11,11 +11,6 @@ readonly BASE_DIR
 # shellcheck source=scripts/lib.sh
 . "${BASE_DIR}/scripts/lib.sh"
 
-OS="$(detect_os)"
-ARCH="$(detect_arch)"
-export OS ARCH
-readonly OS ARCH
-
 run_hook pre-doctor
 
 printf "OS: %s\n" "${OS}"

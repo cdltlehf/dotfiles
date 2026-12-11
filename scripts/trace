@@ -36,15 +36,6 @@ else
   done
 fi
 
-case "${shell_name}" in
-zsh | bash)
-  ;;
-*)
-  echo "Unsupported shell: ${shell_name}" >&2
-  exit 2
-  ;;
-esac
-
 # The traced shell exits with the status of the last startup command, which
 # says nothing about the trace, so that status is ignored.
 case "${shell_name}" in
@@ -65,7 +56,8 @@ $(printf '%s\n' "${trace}" |
     LC_ALL=C sed -n -E 's/^\++[[:space:]]*(source|\.)[[:space:]]+(\/[^[:space:]]+).*/\2/p')"
   ;;
 *)
-  exit 1
+  echo "Unsupported shell: ${shell_name}" >&2
+  exit 2
   ;;
 esac
 

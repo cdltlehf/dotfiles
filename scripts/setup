@@ -1,6 +1,5 @@
 #!/bin/sh
 #
-# Reference: https://github.com/git/git
 # Reference: https://mise.jdx.dev/
 
 set -o nounset
@@ -14,7 +13,8 @@ readonly BASE_DIR
 
 export __DOTFILES_SETUP=1
 
-readonly BIN_DIR="${HOME}/.local/bin"
+: "${BIN_DIR:="${HOME}/.local/bin"}"
+readonly BIN_DIR
 __pathmunge "${BIN_DIR}"
 
 : "${XDG_CACHE_HOME:="${HOME}/.cache"}"
@@ -30,26 +30,12 @@ export CARGO_HOME RUSTUP_HOME
 export CYGWIN=winsymlinks:nativestrict
 export MSYS="${CYGWIN}"
 
-readonly GIT_COMPLETION_DIR="${XDG_DATA_HOME}/git/completion"
-readonly GIT_PROMPT_URL="https://raw.githubusercontent.com/git/git/master/contrib/completion/git-prompt.sh"
-
-OS="$(detect_os)"
-ARCH="$(detect_arch)"
-export OS ARCH
-readonly OS ARCH
 mkdir -p \
   "${XDG_DATA_HOME}" \
   "${XDG_CONFIG_HOME}" \
   "${XDG_STATE_HOME}" \
   "${XDG_CACHE_HOME}" \
   "${BIN_DIR}" \
-  "${XDG_DATA_HOME}/models/chat/bundles" \
-  "${XDG_DATA_HOME}/models/embeddings/bundles" \
-  "${XDG_DATA_HOME}/models/tts/bundles" \
-  "${XDG_DATA_HOME}/models/stt/bundles" \
-  "${XDG_DATA_HOME}/models/image/bundles" \
-  "${XDG_DATA_HOME}/models/image/upscalers" \
-  "${XDG_DATA_HOME}/models/image/loras" \
   "${XDG_STATE_HOME}/dotfiles"
 
 export __DOTFILES_LINKS="${XDG_STATE_HOME}/dotfiles/links"
@@ -76,8 +62,6 @@ for script in "${BASE_DIR}/bin"/*; do
   symlink "${script}" "${BIN_DIR}/$(basename "${script}")"
 done
 
-download "${GIT_PROMPT_URL}" "${GIT_COMPLETION_DIR}/git-prompt.sh"
-
 readonly MISE_INSTALL_URL="https://mise.run"
 
 if ! command -v mise >/dev/null; then
@@ -90,7 +74,7 @@ fi
 mise install --yes
 
 if command -v vale >/dev/null; then
-  vale --config="${BASE_DIR}/vale.ini" sync || true
+  vale --config="${BASE_DIR}/vale.ini" sync
 fi
 
 for script in "${BASE_DIR}/scripts/setup.d"/*.sh; do

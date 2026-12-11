@@ -11,7 +11,6 @@
 _c_red=''
 _c_yellow=''
 _c_cyan=''
-_c_magenta=''
 _c_reset=''
 
 if [ -n "${FORCE_COLOR:-}" ] || { [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; }; then
@@ -21,7 +20,6 @@ if [ -n "${FORCE_COLOR:-}" ] || { [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" !=
       _c_red="$(tput setaf 1 2>/dev/null || true)"
       _c_yellow="$(tput setaf 3 2>/dev/null || true)"
       _c_cyan="$(tput setaf 6 2>/dev/null || true)"
-      _c_magenta="$(tput setaf 5 2>/dev/null || true)"
       _c_reset="$(tput sgr0 2>/dev/null || true)"
     fi
     unset _ncolors
@@ -52,31 +50,29 @@ info() {
   fi
 }
 
-debug() {
-  if [ "${DEBUG:-0}" = "1" ]; then
-    if [ -t 2 ]; then
-      printf '%s[DEBUG]%s %s\n' "${_c_magenta}" "${_c_reset}" "$*" >&2
-    else
-      printf '[DEBUG] %s\n' "$*" >&2
-    fi
-  fi
-}
-
 die() {
   error "$@"
   exit 1
 }
 
-detect_os() {
-  __detect_os
-}
+OS="$(__detect_os)"
+ARCH="$(__detect_arch)"
+export OS ARCH
+readonly OS ARCH
 
-detect_arch() {
-  __detect_arch
+skillsfile_entries() {
+  while IFS= read -r _line || [ -n "${_line}" ]; do
+    case "${_line}" in
+      "" | \#* | [[:space:]]*) ;;
+      *@*) printf '%s %s\n' "${_line%@*}" "${_line#*@}" ;;
+      *) ;;
+    esac
+  done <"$1"
+  unset _line
 }
 
 run_hook() {
-  _hook="${BASE_DIR}/platforms/${OS:-$(detect_os)}/$1.sh"
+  _hook="${BASE_DIR}/platforms/${OS}/$1.sh"
   if [ -f "${_hook}" ]; then
     # shellcheck source=/dev/null
     . "${_hook}"

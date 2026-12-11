@@ -2,8 +2,6 @@
 
 ##@ Skills
 
-SKILLSFILE ?= platforms/Skillsfile
-
 .PHONY: skills-diff
 skills-diff: ## Diff agent skills against Skillsfile
 	@./scripts/skills-diff

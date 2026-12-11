@@ -20,17 +20,15 @@ export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 # shellcheck source=/dev/null
 [ -f "${XDG_CONFIG_HOME}/user-dirs.dirs" ] && . "${XDG_CONFIG_HOME}/user-dirs.dirs"
 
+export LESSHISTFILE="${XDG_STATE_HOME}/lesshst"
 export INPUTRC="${XDG_CONFIG_HOME}/readline/inputrc"
 export NPM_CONFIG_USERCONFIG="${XDG_CONFIG_HOME}/npm/npmrc"
 export PI_CODING_AGENT_DIR="${XDG_CONFIG_HOME}/pi/agent"
 export PI_CODING_AGENT_SESSION_DIR="${XDG_STATE_HOME}/pi/sessions"
-export PYLINTRC="${XDG_CONFIG_HOME}/pylint/pylintrc"
 export TEXMFCONFIG="${XDG_CONFIG_HOME}/texlive/texmf-config"
 export XDG_TEMPLATES_DIR="${XDG_TEMPLATES_DIR:-${HOME}/Templates}"
 
 export CARGO_HOME="${XDG_DATA_HOME}/cargo"
-export LESSHIST="${XDG_DATA_HOME}/less/history"
-export MAMBA_ROOT_PREFIX="${XDG_DATA_HOME}/mamba"
 export NODE_REPL_HISTORY="${XDG_DATA_HOME}/node_repl_history"
 export RUSTUP_HOME="${XDG_DATA_HOME}/rustup"
 export TEXMFHOME="${XDG_DATA_HOME}/texmf"
@@ -39,6 +37,15 @@ export TEXMFSYSCONFIG="${XDG_DATA_HOME}/texlive/texmf-config"
 export TEXMFSYSVAR="${XDG_DATA_HOME}/texlive/texmf-var"
 export TEXMFVAR="${XDG_DATA_HOME}/texlive/texmf-var"
 
+for _brew_prefix in "${HOMEBREW_PREFIX:-}" /opt/homebrew /usr/local /home/linuxbrew/.linuxbrew; do
+  if [ -n "${_brew_prefix}" ] && [ -x "${_brew_prefix}/bin/brew" ]; then
+    __cached "${_brew_prefix}/bin/brew" shellenv
+    break
+  fi
+done
+unset _brew_prefix
+__pathmunge "${HOMEBREW_PREFIX:-}/opt/make/libexec/gnubin"
+__pathmunge "${MISE_DATA_DIR:-${XDG_DATA_HOME}/mise}/shims"
 __pathmunge "${HOME}/.local/bin"
 export PATH
 

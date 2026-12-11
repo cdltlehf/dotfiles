@@ -10,7 +10,7 @@ set -o errexit
 readonly HOMEBREW_INSTALL_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 
 if [ "${ARCH}" = "arm64" ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
-  sudo softwareupdate --install-rosetta || true
+  sudo softwareupdate --install-rosetta
 fi
 
 _brew_prefix="${HOMEBREW_PREFIX:-}"
@@ -34,7 +34,7 @@ if [ -x "${BREW_BIN}" ]; then
   __cached "${BREW_BIN}" shellenv
 fi
 
-xcode-select --install 2>/dev/null || true
+xcode-select --print-path >/dev/null 2>&1 || xcode-select --install
 
 if ! command -v brew >/dev/null; then
   installer="$(download "${HOMEBREW_INSTALL_URL}")"

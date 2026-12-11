@@ -108,7 +108,7 @@ map ][ /{<cr>b99[{
 map ]] j0[[%/{<cr>
 map [] k$][%?}<cr>
 
-if exists('&colorcolumn') | set colorcolumn=+2 | endif
+if exists('&colorcolumn') | set colorcolumn=+1 | endif
 
 set number
 set relativenumber
