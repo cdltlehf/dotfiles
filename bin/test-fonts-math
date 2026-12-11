@@ -6,12 +6,8 @@
 set -o nounset
 set -o errexit
 
-CACHE_DIR="${XDG_CACHE_HOME:-${HOME}/.cache}/mono-math"
 BASE_URL="https://raw.githubusercontent.com/sijow/mono-math/main/public/samples"
-mkdir -p "${CACHE_DIR}"
 
 for sample in 01 02 03 04 05 06 07 08 09 10 11 12; do
-  file="${CACHE_DIR}/${sample}.txt"
-  [ -s "${file}" ] || curl -fsSL "${BASE_URL}/${sample}.txt" -o "${file}"
-  cat "${file}"
+  fetch-with-cache "${BASE_URL}/${sample}.txt"
 done
