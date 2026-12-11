@@ -2,9 +2,7 @@
 
 include:
   - gateway/compose.yaml
-  - llama-server/compose.yaml
-  - whisper-server/compose.yaml
-  - sd-server/compose.yaml
+  - inference/compose.yaml
   - mcp-server/compose.yaml
   - searxng/compose.yaml
   - a2a/compose.yaml

@@ -1,0 +1,4 @@
+include:
+  - llama-server/compose.yaml
+  - whisper-server/compose.yaml
+  - sd-server/compose.yaml
