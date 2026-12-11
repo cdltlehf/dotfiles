@@ -113,7 +113,7 @@ names a rule. Everything before this section MUST stay identical to
 *   Links in `AGENTS.md` files SHOULD point to the public Markdown version of a
     document when one exists.
 *   Every `SELFHOST_*` environment variable read by `homelab/Makefile`,
-    `homelab/*/compose.yaml`, or `homelab/scripts/` MUST be listed in
+    `homelab/**/compose.yaml`, or `homelab/scripts/` MUST be listed in
     `profile.local.example` with its default value.
 *   `TODO.md` files MUST list only open work; agents MUST remove completed
     items and delete empty `TODO.md` files.

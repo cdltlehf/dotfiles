@@ -7,8 +7,10 @@ set -o pipefail
 top="$(git rev-parse --show-toplevel)"
 cd "${top}"
 
-read_vars="$(rg -o --no-filename 'SELFHOST_[A-Z0-9_]+' \
-  homelab/Makefile homelab/*/compose.yaml homelab/scripts/ | sort -u)"
+read_vars="$({
+  rg -o --no-filename 'SELFHOST_[A-Z0-9_]+' homelab/Makefile homelab/scripts/ &&
+    rg -o --no-filename --glob 'compose.yaml' 'SELFHOST_[A-Z0-9_]+' homelab/
+} | sort -u)"
 listed_vars="$(sed -n -E 's/^(# )?export (SELFHOST_[A-Z0-9_]+)=.*/\2/p' \
   profile.local.example | sort -u)"
 
