@@ -3,12 +3,12 @@
 
 import asyncio
 import base64
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Coroutine, Iterator
 import dataclasses
 import json
 import pathlib
 import threading
-from typing import Final
+from typing import Any, Final, NoReturn
 import uuid
 
 from a2a import types as a2a_types
@@ -19,6 +19,7 @@ import httpx2
 from mcp.server import mcpserver
 import mcp_types
 import openai
+import pydantic_ai
 from pydantic_ai import mcp as pydantic_ai_mcp
 import pytest
 from starlette import testclient
@@ -215,7 +216,8 @@ def _write_agent(agents_dir: pathlib.Path, name: str, config: str) -> None:
 
 
 def _openai_client(
-    handler: Callable[[httpx2.Request], object],
+    handler: Callable[[httpx2.Request], httpx2.Response]
+    | Callable[[httpx2.Request], Coroutine[None, None, httpx2.Response]],
 ) -> openai.AsyncOpenAI:
     return openai.AsyncOpenAI(
         api_key="test",
@@ -529,7 +531,7 @@ def _stream_events(
     agent_name: str,
     text: str,
     context_id: str = "stream-ctx",
-) -> list[dict[str, object]]:
+) -> list[dict[str, Any]]:
     with client.stream(
         "POST",
         f"/a2a/{agent_name}",
@@ -554,6 +556,26 @@ def _stream_events(
             for line in response.iter_lines()
             if line.startswith("data: ")
         ]
+
+
+def _artifact_texts(events: list[dict[str, Any]]) -> list[str]:
+    return [
+        event["result"]["artifactUpdate"]["artifact"]["parts"][0]["text"]
+        for event in events
+        if "artifactUpdate" in event.get("result", {})
+        and event["result"]["artifactUpdate"]["artifact"].get("parts")
+    ]
+
+
+def _status_parts(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        part
+        for event in events
+        if "statusUpdate" in event.get("result", {})
+        for part in event["result"]["statusUpdate"]["status"]
+        .get("message", {})
+        .get("parts", [])
+    ]
 
 
 def test_counts_system_prompt_in_token_budget(
@@ -644,12 +666,7 @@ def test_streams_text_chunks_and_suppresses_silent_prefix(
     ]
 
     events = _stream_events(client, "plain", "Hi")
-    chunks = [
-        event["result"]["artifactUpdate"]["artifact"]["parts"][0]["text"]
-        for event in events
-        if "artifactUpdate" in event.get("result", {})
-        and event["result"]["artifactUpdate"]["artifact"].get("parts")
-    ]
+    chunks = _artifact_texts(events)
     assert len(chunks) > 1
     assert "".join(chunks) == "Hello world!"
 
@@ -659,12 +676,7 @@ def test_streams_text_chunks_and_suppresses_silent_prefix(
     )
 
     diverged_events = _stream_events(client, "plain", "Any idea?")
-    diverged = [
-        event["result"]["artifactUpdate"]["artifact"]["parts"][0]["text"]
-        for event in diverged_events
-        if "artifactUpdate" in event.get("result", {})
-        and event["result"]["artifactUpdate"]["artifact"].get("parts")
-    ]
+    diverged = _artifact_texts(diverged_events)
     assert "".join(diverged) == "NO_IDEA"
 
 
@@ -679,19 +691,10 @@ def test_streams_thinking_as_working_status(
     events = _stream_events(client, "plain", "Think first")
     thoughts = [
         part["text"]
-        for event in events
-        if "statusUpdate" in event.get("result", {})
-        for part in event["result"]["statusUpdate"]["status"]
-        .get("message", {})
-        .get("parts", [])
+        for part in _status_parts(events)
         if part.get("metadata", {}).get("adk_thought") is True
     ]
-    answers = [
-        event["result"]["artifactUpdate"]["artifact"]["parts"][0]["text"]
-        for event in events
-        if "artifactUpdate" in event.get("result", {})
-        and event["result"]["artifactUpdate"]["artifact"].get("parts")
-    ]
+    answers = _artifact_texts(events)
     assert "".join(thoughts) == "Let me think."
     assert "".join(answers) == "Answer."
 
@@ -708,11 +711,7 @@ def test_streams_each_tool_call_once_with_complete_arguments(
     events = _stream_events(client, "tooled", "Draw a cat.")
     calls = [
         part["data"]
-        for event in events
-        if "statusUpdate" in event.get("result", {})
-        for part in event["result"]["statusUpdate"]["status"]
-        .get("message", {})
-        .get("parts", [])
+        for part in _status_parts(events)
         if part.get("metadata", {}).get("adk_type") == "function_call"
     ]
     assert calls == [{"id": "call", "name": "draw", "args": {"subject": "cat"}}]
@@ -752,11 +751,11 @@ def test_returns_tool_transport_error_to_model(
     llm: FakeLlm,
 ) -> None:
     async def broken_call(
-        ctx: object,
-        call_tool: object,
+        ctx: pydantic_ai.RunContext[Any],
+        call_tool: pydantic_ai_mcp.CallToolFunc,
         name: str,
-        tool_args: dict[str, object],
-    ) -> object:
+        tool_args: dict[str, Any],
+    ) -> NoReturn:
         del ctx, call_tool, name, tool_args
         await asyncio.sleep(0)
         raise OSError("connection reset")
