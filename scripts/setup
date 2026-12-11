@@ -83,13 +83,11 @@ readonly MISE_INSTALL_URL="https://mise.run"
 if ! command -v mise >/dev/null; then
   tmpdir="$(mktemp -d)"
   download "${MISE_INSTALL_URL}" >"${tmpdir}/install.sh"
-  sh "${tmpdir}/install.sh" 2>/dev/null || true
+  sh "${tmpdir}/install.sh"
   rm -rf "${tmpdir}"
 fi
 
-if command -v mise >/dev/null; then
-  mise install --yes || true
-fi
+mise install --yes
 
 if command -v vale >/dev/null; then
   vale --config="${BASE_DIR}/vale.ini" sync || true
