@@ -855,24 +855,6 @@ def test_cancel_task_stops_the_turn(tmp_path: pathlib.Path) -> None:
     assert task.status.state == a2a_types.TaskState.TASK_STATE_CANCELED
 
 
-def test_main_rejects_empty_model(
-    tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    for name, value in {
-        "A2A_LLM_API_KEY": "key",
-        "A2A_LLM_BASE_URL": "http://llm.example.test/v1",
-        "A2A_LLM_MODEL": "",
-        "A2A_HISTORY_TOKEN_LIMIT": "1024",
-        "A2A_HISTORY_DATABASE_PATH": str(tmp_path / "history.db"),
-        "A2A_PUBLIC_URL": _PUBLIC_URL,
-    }.items():
-        monkeypatch.setenv(name, value)
-
-    with pytest.raises(SystemExit, match="A2A_LLM_MODEL is required"):
-        app.main([str(tmp_path)])
-
-
 def test_bounded_task_store_evicts_oldest_terminal_tasks() -> None:
     store = app.BoundedTaskStore(max_tasks=2)
     ctx = server_context.ServerCallContext()

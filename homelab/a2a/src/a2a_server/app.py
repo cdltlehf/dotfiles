@@ -119,13 +119,6 @@ def create_app(
     return applications.Starlette(routes=app_routes)
 
 
-def _required_env(name: str) -> str:
-    """Return a non-empty environment variable, or exit naming it."""
-    if value := os.environ.get(name):
-        return value
-    raise SystemExit(f"{name} is required")
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the A2A server."""
     logging.basicConfig(
@@ -139,16 +132,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     settings = agent.Settings(
         llm=openai.AsyncOpenAI(
-            api_key=_required_env("A2A_LLM_API_KEY"),
-            base_url=_required_env("A2A_LLM_BASE_URL"),
+            api_key=os.environ["A2A_LLM_API_KEY"],
+            base_url=os.environ["A2A_LLM_BASE_URL"],
         ),
-        model=_required_env("A2A_LLM_MODEL"),
-        token_limit=int(_required_env("A2A_HISTORY_TOKEN_LIMIT")),
+        model=os.environ["A2A_LLM_MODEL"],
+        token_limit=int(os.environ["A2A_HISTORY_TOKEN_LIMIT"]),
         history_database_path=pathlib.Path(
-            _required_env("A2A_HISTORY_DATABASE_PATH"),
+            os.environ["A2A_HISTORY_DATABASE_PATH"],
         ),
     )
-    app = create_app(args.agents_dir, settings, _required_env("A2A_PUBLIC_URL"))
+    app = create_app(args.agents_dir, settings, os.environ["A2A_PUBLIC_URL"])
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
