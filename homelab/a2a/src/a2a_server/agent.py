@@ -453,31 +453,35 @@ class _GuardTools(capabilities.AbstractCapability[None]):
         return f"Error: {error}"
 
 
+def _part_size(
+    part: messages.ModelRequestPart | messages.ModelResponsePart,
+) -> tuple[int, int]:
+    """Return the characters and the media tokens of a message part."""
+    if isinstance(part, messages.UserPromptPart):
+        items = (
+            [part.content] if isinstance(part.content, str) else part.content
+        )
+        chars = sum(len(item) for item in items if isinstance(item, str))
+        images = sum(
+            isinstance(item, (messages.ImageUrl, messages.BinaryContent))
+            for item in items
+        )
+        return chars, _IMAGE_TOKENS * images
+    if isinstance(part, (messages.TextPart, messages.ThinkingPart)):
+        return len(part.content), 0
+    if isinstance(part, messages.ToolCallPart):
+        return len(part.tool_name) + len(part.args_as_json_str()), 0
+    if isinstance(part, messages.ToolReturnPart):
+        return len(part.model_response_str()), _IMAGE_TOKENS * len(part.files)
+    if isinstance(part, messages.RetryFeedbackPart):
+        return len(part.model_response()), 0
+    return 0, 0
+
+
 def _estimate_message_tokens(msg: messages.ModelMessage) -> int:
-    total_chars = 0
-    media_tokens = 0
-    for part in msg.parts:
-        if isinstance(part, messages.UserPromptPart):
-            if isinstance(part.content, str):
-                total_chars += len(part.content)
-            else:
-                for item in part.content:
-                    if isinstance(item, str):
-                        total_chars += len(item)
-                    elif isinstance(
-                        item,
-                        (messages.ImageUrl, messages.BinaryContent),
-                    ):
-                        media_tokens += _IMAGE_TOKENS
-        elif isinstance(part, (messages.TextPart, messages.ThinkingPart)):
-            total_chars += len(part.content)
-        elif isinstance(part, messages.ToolCallPart):
-            total_chars += len(part.tool_name) + len(part.args_as_json_str())
-        elif isinstance(
-            part,
-            (messages.ToolReturnPart, messages.RetryPromptPart),
-        ):
-            total_chars += len(str(part.content))
+    sizes = [_part_size(part) for part in msg.parts]
+    total_chars = sum(chars for chars, _ in sizes)
+    media_tokens = sum(media for _, media in sizes)
     return (total_chars // _CHARS_PER_TOKEN) + media_tokens + _MESSAGE_TOKENS
 
 
