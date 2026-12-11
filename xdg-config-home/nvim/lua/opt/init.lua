@@ -1,5 +1,3 @@
--- Reference: https://en.wikipedia.org/wiki/Non-printing_character_in_word_processors
-
 vim.g.mapleader = " "
 local opt = vim.opt
 
@@ -17,31 +15,5 @@ opt.spell = true
 opt.undofile = true
 opt.wildmode = { "longest:full", "full" }
 opt.wrap = false
-
-local glyphs = vim.env.LC_TERMINAL_GLYPHS or "ascii"
-opt.listchars:append({
-  tab = "  →",
-  trail = "·",
-  extends = "…",
-  precedes = "…",
-  nbsp = "°",
-})
-opt.fillchars:append({ diff = "─", foldopen = "▼", foldclose = "›", lastline = "…" })
-if glyphs == "ascii" then
-  opt.listchars:append({ tab = "> ", trail = "-", extends = ">", precedes = "<", nbsp = "+" })
-  opt.fillchars:remove({ "diff", "lastline" })
-  opt.fillchars:append({
-    vert = "|",
-    fold = "-",
-    foldsep = "|",
-    verthoriz = "+",
-    vertleft = "+",
-    vertright = "+",
-    foldopen = "-",
-    foldclose = "+",
-  })
-elseif glyphs == "nerdfont" then
-  opt.fillchars:append({ foldopen = "", foldclose = "" })
-end
 
 vim.cmd.packadd("statusline")

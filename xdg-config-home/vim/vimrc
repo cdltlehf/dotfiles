@@ -182,13 +182,6 @@ nnoremap <leader>vr :<c-u>Reload<cr>
 
 set completeopt+=menuone,noinsert
 
-" Reference: https://en.wikipedia.org/wiki/Non-printing_character_in_word_processors
-if getenv('LC_TERMINAL_GLYPHS') ==# 'ascii' || empty(getenv('LC_TERMINAL_GLYPHS'))
-  set listchars=tab:>\ ,trail:-,extends:>,precedes:<,nbsp:+
-else
-  set listchars=tab:\ \ →,trail:·,extends:…,precedes:…,nbsp:°
-endif
-
 let @/ = ""
 
 autocmd BufWinEnter *
