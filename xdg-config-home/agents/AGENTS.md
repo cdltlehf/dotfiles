@@ -41,6 +41,8 @@ where its condition does not hold.
     external side effects, or VCS-history changes.
 *   Agents MUST NOT commit ad-hoc workarounds or technical debt unless
     unavoidable and approved by the user with the reason documented.
+*   Agents MUST NOT add AI attribution trailers, pull request footers, or
+    session URLs unless the project explicitly requires them.
 *   After three failed attempts or recurring errors, agents SHOULD stop and
     consult the user.
 *   Agents SHOULD verify user premises against observed evidence and raise
