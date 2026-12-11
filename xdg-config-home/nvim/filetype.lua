@@ -3,7 +3,8 @@
 vim.filetype.add({
   extension = {
     tmpl = function(path)
-      return (vim.filetype.match({ filename = path:gsub("%.tmpl$", "") }) or "template") .. ".projectionist"
+      return (vim.filetype.match({ filename = path:gsub("%.tmpl$", ""):gsub("%.snippet$", "") }) or "template")
+        .. ".projectionist"
     end,
   },
 })

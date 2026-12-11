@@ -31,16 +31,38 @@ function M.load_projections(name, opts)
   local projections = {}
   for path, kind in vim.fs.dir(dir, { depth = depth < 0 and math.huge or depth }) do
     if kind ~= "directory" then
-      local pattern = (path:gsub("%.tmpl$", ""):gsub("{}", "*"):gsub("^dot_", "."):gsub("/dot_", "/."))
+      local name = path:gsub("%.tmpl$", "")
+      local snippet = name:match("%.snippet$") ~= nil
+      local pattern = (name:gsub("%.snippet$", ""):gsub("{}", "*"):gsub("^dot_", "."):gsub("/dot_", "/."))
       local parent = pattern:match("([^/]+)/[^/]*%*[^/]*$")
       projections[pattern] = {
         type = parent and parent:match("^(.+)s$"),
         template = read_template(vim.fs.joinpath(dir, path)),
+        snippet = snippet or nil,
       }
     end
   end
   return projections
 end
+
+-- A <name>.snippet.tmpl template goes through projectionist first and then
+-- expands as an LSP snippet, so its tabstops can be filled in order.
+vim.api.nvim_create_autocmd("User", {
+  pattern = "ProjectionistApplyTemplate",
+  group = vim.api.nvim_create_augroup("projectionist_snippet", { clear = true }),
+  callback = function()
+    if vim.tbl_isempty(vim.fn["projectionist#query"]("snippet")) then
+      return
+    end
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, {})
+    local ok, err = pcall(vim.snippet.expand, table.concat(lines, "\n"))
+    if not ok then
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+      vim.notify("Template is not a valid snippet: " .. err, vim.log.levels.ERROR)
+    end
+  end,
+})
 
 ---@param opts? { root?: string }
 function M.fallback(opts)
