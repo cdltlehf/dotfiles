@@ -34,9 +34,9 @@ ignore = [
   "indentation-with-invalid-multiple",
   "indentation-with-invalid-multiple-comment",
   "over-indented",
-  "prohibited-trailing-comma",
+  "unnecessary-trailing-comma",
   "tab-indentation",
-  "triple-single-quotes",
+  "unconventional-docstring-quotes",
   "unnecessary-escaped-quote",
   # Google 3.2 lets a line run past 80 columns when the formatter cannot
   # shorten it.
@@ -49,9 +49,9 @@ ignore = [
   "typing-only-third-party-import",
   # Google 3.8.3 allows one-line docstrings without Returns, Yields, or
   # Raises. Revisit when Ruff skips one-line docstrings.
-  "docstring-missing-exception",
-  "docstring-missing-returns",
-  "docstring-missing-yields",
+  "undocumented-raised-exception",
+  "missing-docstring-returns-section",
+  "missing-docstring-yields-section",
   # Google 3.12 allows TODO comments with a link and avoids naming people.
   # Revisit missing-todo-link when Ruff accepts a link in the parentheses.
   "line-contains-todo",
@@ -59,8 +59,8 @@ ignore = [
   "missing-todo-link",
   # Google raises exceptions with f-string messages in its examples.
   "f-string-in-exception",
-  "raise-vanilla-args",
-  "raw-string-in-exception",
+  "raise-exception-with-message",
+  "string-literal-in-exception",
   # Google uses print in its examples and does not forbid it.
   "print",
 ]
