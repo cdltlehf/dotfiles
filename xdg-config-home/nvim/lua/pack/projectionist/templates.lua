@@ -1,9 +1,5 @@
 local M = {}
 
--- These suffixes are this repository's own naming, not a shared convention.
--- Each one names a processing step, and the outermost one runs first:
--- <name>.<snippet>.<template> goes through projectionist placeholders and
--- then expands as an LSP snippet.
 M.TEMPLATE_SUFFIX = "template"
 M.SNIPPET_SUFFIX = "snippet"
 
