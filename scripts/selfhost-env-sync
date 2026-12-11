@@ -1,0 +1,24 @@
+#!/bin/bash
+
+set -o nounset
+set -o errexit
+set -o pipefail
+
+top="$(git rev-parse --show-toplevel)"
+cd "${top}"
+
+read_vars="$(rg -o --no-filename 'SELFHOST_[A-Z0-9_]+' \
+  homelab/Makefile homelab/*/compose.yaml homelab/scripts/ | sort -u)"
+listed_vars="$(sed -n -E 's/^(# )?export (SELFHOST_[A-Z0-9_]+)=.*/\2/p' \
+  profile.local.example | sort -u)"
+
+missing="$(comm -23 <(printf '%s\n' "${read_vars}") <(printf '%s\n' "${listed_vars}"))"
+unused="$(comm -13 <(printf '%s\n' "${read_vars}") <(printf '%s\n' "${listed_vars}"))"
+
+if [[ -n "${missing}" ]]; then
+  printf 'Not assigned with a default in profile.local.example:\n%s\n' "${missing}" >&2
+fi
+if [[ -n "${unused}" ]]; then
+  printf 'Assigned in profile.local.example but read nowhere:\n%s\n' "${unused}" >&2
+fi
+[[ -z "${missing}" && -z "${unused}" ]]

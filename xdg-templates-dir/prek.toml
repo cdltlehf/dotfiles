@@ -60,6 +60,24 @@ repo = "https://github.com/DavidAnson/markdownlint-cli2"
 rev = "v0.24.2"
 
 [[repos]]
+repo = "local"
+
+[[repos.hooks]]
+entry = "taplo check"
+id = "taplo-check"
+language = "system"
+name = "taplo check"
+pass_filenames = false
+types = ["toml"]
+
+[[repos.hooks]]
+entry = "taplo fmt"
+id = "taplo-format"
+language = "system"
+name = "taplo fmt"
+types = ["toml"]
+
+[[repos]]
 repo = "https://github.com/biomejs/pre-commit"
 rev = "v2.6.10"
 
