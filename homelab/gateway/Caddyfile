@@ -109,27 +109,11 @@
 		reverse_proxy whisper-translate-server:8080
 	}
 
-	# sd-server rejects non-local Host headers with 403.
-	handle /v1/images/edits {
+	@sd-server path /v1/images/generations /v1/images/edits /sdapi/v1/*
+	handle @sd-server {
 		import allow-api-cors
 		import protect
-		reverse_proxy sd-server:1234 {
-			header_up Host localhost:1234
-		}
-	}
-
-	handle /v1/images/generations {
-		import allow-api-cors
-		import protect
-		reverse_proxy sd-server:1234 {
-			header_up Host localhost:1234
-		}
-	}
-
-	# Non-OpenAI extension: stable-diffusion.cpp A1111-compatible API (e.g. hires upscaling).
-	handle /sdapi/v1/* {
-		import allow-api-cors
-		import protect
+		# sd-server rejects non-local Host headers with 403.
 		reverse_proxy sd-server:1234 {
 			header_up Host localhost:1234
 		}
