@@ -37,7 +37,13 @@ fi
 
 if command -v pi >/dev/null; then
   symlink "${HOME}/.agents/AGENTS.md" "${PI_CODING_AGENT_DIR}/AGENTS.md"
-  symlink "${XDG_CONFIG_HOME}/agents/pi/settings.json" "${PI_CODING_AGENT_DIR}/settings.json"
+  # pi writes its own state into settings.json, and compaction budgets depend on
+  # the local model, so each machine keeps a copy seeded from this repository.
+  pi_settings="${PI_CODING_AGENT_DIR}/settings.json"
+  if [ -L "${pi_settings}" ] || [ ! -e "${pi_settings}" ]; then
+    rm -f "${pi_settings}"
+    cp "${XDG_CONFIG_HOME}/agents/pi/settings.json" "${pi_settings}"
+  fi
   symlink "${XDG_CONFIG_HOME}/agents/pi/APPEND_SYSTEM.md" "${PI_CODING_AGENT_DIR}/APPEND_SYSTEM.md"
 fi
 
