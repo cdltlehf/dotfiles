@@ -4,7 +4,6 @@
 import asyncio
 from collections.abc import AsyncIterable, Callable, Sequence
 import dataclasses
-import functools
 import mimetypes
 import pathlib
 from typing import Any, Final, override
@@ -27,6 +26,7 @@ from pydantic_ai import usage
 from pydantic_ai.models import openai as openai_models
 from pydantic_ai.providers import openai as openai_providers
 
+from a2a_server import compaction
 from a2a_server import history
 
 SILENT_REPLY: Final[str] = "NO_REPLY"
@@ -42,8 +42,6 @@ _ADK_THOUGHT_KEY: Final[str] = "adk_thought"
 _ADK_TYPE_KEY: Final[str] = "adk_type"
 _MAX_STEPS: Final[int] = 64
 _JSON: Final = pydantic.TypeAdapter(object)
-_CHARS_PER_TOKEN: Final[int] = 3
-_IMAGE_TOKENS: Final[int] = 1024
 _MESSAGE_TOKENS: Final[int] = 4
 
 
@@ -239,7 +237,9 @@ class Agent(agent_execution.AgentExecutor):
         instructions = (
             f"{self._config.instruction}\n\n{_SILENT_REPLY_INSTRUCTION}"
         )
-        overhead = (len(instructions) // _CHARS_PER_TOKEN) + _MESSAGE_TOKENS
+        overhead = (
+            len(instructions) // compaction.CHARS_PER_TOKEN
+        ) + _MESSAGE_TOKENS
         budget = max(1, self._settings.token_limit - overhead)
 
         return pydantic_ai.Agent(
@@ -248,9 +248,7 @@ class Agent(agent_execution.AgentExecutor):
             model_settings=model_settings,
             toolsets=toolsets,
             capabilities=[
-                capabilities.ProcessHistory(
-                    functools.partial(_trim_history, token_limit=budget),
-                ),
+                compaction.CompactHistory(budget),
                 _GuardTools(budget),
             ],
         )
@@ -288,11 +286,7 @@ class Agent(agent_execution.AgentExecutor):
                 usage_limits=usage.UsageLimits(request_limit=_MAX_STEPS),
                 event_stream_handler=sink.handle_stream,
             )
-            # The history processor shrinks the run's messages, so the
-            # stored history is rebuilt from the loaded one.
-            run_msgs = result.all_messages()
-            turn = run_msgs[_current_turn_start(run_msgs) :]
-            stored = history_msgs + [_without_thinking(msg) for msg in turn]
+            stored = [_without_thinking(msg) for msg in result.all_messages()]
             await asyncio.to_thread(
                 self._history_store.save,
                 self._name,
@@ -399,7 +393,7 @@ class _GuardTools(capabilities.AbstractCapability[None]):
     """Catches tool transport errors and caps oversized outputs."""
 
     def __init__(self, token_limit: int) -> None:
-        self._max_chars = max(1, token_limit * _CHARS_PER_TOKEN // 2)
+        self._max_chars = max(1, token_limit * compaction.CHARS_PER_TOKEN // 2)
 
     @override
     async def after_tool_execute(
@@ -435,51 +429,6 @@ class _GuardTools(capabilities.AbstractCapability[None]):
         return f"Error: {error}"
 
 
-def _part_size(
-    part: messages.ModelRequestPart | messages.ModelResponsePart,
-) -> tuple[int, int]:
-    """Return the characters and the media tokens of a message part."""
-    if isinstance(part, messages.UserPromptPart):
-        items = (
-            [part.content] if isinstance(part.content, str) else part.content
-        )
-        chars = sum(len(item) for item in items if isinstance(item, str))
-        images = sum(
-            isinstance(item, (messages.ImageUrl, messages.BinaryContent))
-            for item in items
-        )
-        return chars, _IMAGE_TOKENS * images
-    if isinstance(part, (messages.TextPart, messages.ThinkingPart)):
-        return len(part.content), 0
-    if isinstance(part, messages.ToolCallPart):
-        return len(part.tool_name) + len(part.args_as_json_str()), 0
-    if isinstance(part, messages.ToolReturnPart):
-        return len(part.model_response_str()), _IMAGE_TOKENS * len(part.files)
-    if isinstance(part, messages.RetryFeedbackPart):
-        return len(part.model_response()), 0
-    return 0, 0
-
-
-def _estimate_message_tokens(msg: messages.ModelMessage) -> int:
-    sizes = [_part_size(part) for part in msg.parts]
-    total_chars = sum(chars for chars, _ in sizes)
-    media_tokens = sum(media for _, media in sizes)
-    return (total_chars // _CHARS_PER_TOKEN) + media_tokens + _MESSAGE_TOKENS
-
-
-def _is_user_turn_start(msg: messages.ModelMessage) -> bool:
-    return isinstance(msg, messages.ModelRequest) and any(
-        isinstance(part, messages.UserPromptPart) for part in msg.parts
-    )
-
-
-def _current_turn_start(msgs: Sequence[messages.ModelMessage]) -> int:
-    return max(
-        (i for i, msg in enumerate(msgs) if _is_user_turn_start(msg)),
-        default=0,
-    )
-
-
 def _without_thinking(msg: messages.ModelMessage) -> messages.ModelMessage:
     if not isinstance(msg, messages.ModelResponse):
         return msg
@@ -491,27 +440,3 @@ def _without_thinking(msg: messages.ModelMessage) -> messages.ModelMessage:
             if not isinstance(part, messages.ThinkingPart)
         ],
     )
-
-
-def _trim_history(
-    msgs: list[messages.ModelMessage],
-    token_limit: int,
-) -> list[messages.ModelMessage]:
-    if token_limit <= 0 or not msgs:
-        return []
-    turns: list[list[messages.ModelMessage]] = []
-    for msg in msgs:
-        if _is_user_turn_start(msg) or not turns:
-            turns.append([msg])
-        else:
-            turns[-1].append(msg)
-    kept_turns: list[list[messages.ModelMessage]] = []
-    used = 0
-    for turn in reversed(turns):
-        cost = sum(_estimate_message_tokens(m) for m in turn)
-        if kept_turns and used + cost > token_limit:
-            break
-        kept_turns.append(turn)
-        used += cost
-    kept_turns.reverse()
-    return [msg for turn in kept_turns for msg in turn]

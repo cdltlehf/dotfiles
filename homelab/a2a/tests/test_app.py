@@ -38,7 +38,9 @@ type JsonObject = dict[str, object]
 class FakeLlm:
     """An OpenAI-compatible endpoint that returns scripted messages."""
 
-    replies: list[JsonObject] = dataclasses.field(default_factory=list)
+    replies: list[JsonObject | httpx2.Response] = dataclasses.field(
+        default_factory=list,
+    )
     roles: list[list[str]] = dataclasses.field(default_factory=list)
     requests: list[list[JsonObject]] = dataclasses.field(default_factory=list)
 
@@ -51,6 +53,8 @@ class FakeLlm:
         if not self.replies:
             return httpx2.Response(500, json={"error": {"message": "down"}})
         reply = self.replies.pop(0)
+        if isinstance(reply, httpx2.Response):
+            return reply
         if payload.get("stream"):
             return _sse_response(reply)
         return httpx2.Response(
@@ -423,11 +427,12 @@ def test_failed_turn_leaves_no_history(
     assert llm.roles[1] == ["system", "user"]
 
 
-def test_keeps_turns_dropped_from_requests(tmp_path: pathlib.Path) -> None:
+def test_compacts_history_when_over_budget(tmp_path: pathlib.Path) -> None:
     _write_agent(tmp_path, "plain", 'instruction = "Be brief."\n')
     llm = FakeLlm()
     llm.replies += [
         {"content": "a" * 3000},
+        {"content": "Summary of turn 1."},
         {"content": "Short."},
         {"content": "Again."},
     ]
@@ -445,12 +450,85 @@ def test_keeps_turns_dropped_from_requests(tmp_path: pathlib.Path) -> None:
 
     with serve(1000) as small_client:
         _send(small_client, "plain", "Write a lot.")
-        _send(small_client, "plain", "Now briefly.")
+        turn2 = _send(small_client, "plain", "Now briefly.")
     with serve(10000) as large_client:
-        _send(large_client, "plain", "And again.")
+        turn3 = _send(large_client, "plain", "And again.")
 
-    assert llm.roles[1] == ["system", "user"]
-    assert llm.requests[2][2]["content"] == "a" * 3000
+    assert _text(turn2) == "Short."
+    assert _text(turn3) == "Again."
+    assert len(llm.requests) == 4
+    assert "Summary of turn 1." in str(llm.requests[2])
+    assert "a" * 3000 not in str(llm.requests[2])
+    assert "Summary of turn 1." in str(llm.requests[3])
+
+
+def test_compacts_history_on_llama_context_overflow(
+    tmp_path: pathlib.Path,
+) -> None:
+    _write_agent(tmp_path, "plain", 'instruction = "Be brief."\n')
+    llm = FakeLlm()
+    llm.replies += [
+        {"content": "Reply 1."},
+        httpx2.Response(
+            400,
+            json={
+                "error": {
+                    "type": "exceed_context_size_error",
+                    "message": "request exceeds the available context size",
+                },
+            },
+        ),
+        {"content": "Summary after overflow."},
+        {"content": "Recovered."},
+    ]
+    settings = agent.Settings(
+        llm=_openai_client(llm.handle),
+        model="fake",
+        token_limit=10000,
+        history_database_path=tmp_path / "history.db",
+    )
+
+    with testclient.TestClient(
+        app.create_app(tmp_path, settings, _PUBLIC_URL),
+    ) as client:
+        _send(client, "plain", "First.")
+        task = _send(client, "plain", "Second.")
+
+    assert _text(task) == "Recovered."
+    assert len(llm.requests) == 4
+    assert "Summary after overflow." in str(llm.requests[3])
+
+
+def test_compacts_history_iteratively(tmp_path: pathlib.Path) -> None:
+    _write_agent(tmp_path, "plain", 'instruction = "Be brief."\n')
+    llm = FakeLlm()
+    llm.replies += [
+        {"content": "a" * 3000},
+        {"content": "Summary 1."},
+        {"content": "b" * 3000},
+        {"content": "Summary 1+2."},
+        {"content": "Final."},
+    ]
+    settings = agent.Settings(
+        llm=_openai_client(llm.handle),
+        model="fake",
+        token_limit=1000,
+        history_database_path=tmp_path / "history.db",
+    )
+
+    with testclient.TestClient(
+        app.create_app(tmp_path, settings, _PUBLIC_URL),
+    ) as client:
+        _send(client, "plain", "Turn 1.")
+        _send(client, "plain", "Turn 2.")
+        turn3 = _send(client, "plain", "Turn 3.")
+
+    assert _text(turn3) == "Final."
+    assert len(llm.requests) == 5
+    # Second compaction prompt carries the previous summary forward.
+    assert "Previous summary:\nSummary 1." in str(llm.requests[3][1]["content"])
+    assert "Summary 1+2." in str(llm.requests[4])
+    assert "b" * 3000 not in str(llm.requests[4])
 
 
 def test_sends_thinking_of_the_current_turn_only(
@@ -596,7 +674,11 @@ def test_counts_system_prompt_in_token_budget(
         token_limit=1000,
         history_database_path=tmp_path / "history.db",
     )
-    llm.replies += [{"content": "a" * 800}, {"content": "Short."}]
+    llm.replies += [
+        {"content": "a" * 800},
+        {"content": "Turn 1 summary."},
+        {"content": "Short."},
+    ]
 
     with testclient.TestClient(
         app.create_app(agents_dir, settings, _PUBLIC_URL),
@@ -604,7 +686,9 @@ def test_counts_system_prompt_in_token_budget(
         _send(wordy_client, "wordy", "First")
         _send(wordy_client, "wordy", "Second")
 
-    assert llm.roles[1] == ["system", "user"]
+    assert len(llm.requests) == 3
+    assert "Turn 1 summary." in str(llm.requests[2])
+    assert "a" * 800 not in str(llm.requests[2])
 
 
 def test_counts_tool_image_as_one_image_in_token_budget(
