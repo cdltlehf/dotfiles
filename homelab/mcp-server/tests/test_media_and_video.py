@@ -22,6 +22,7 @@ from starlette import testclient
 from mcp_server import app
 from mcp_server import audio
 from mcp_server import media
+from mcp_server import settings
 from mcp_server import video
 
 
@@ -79,7 +80,6 @@ def media_store(tmp_path: pathlib.Path) -> media.MediaStore:
 
 def test_serves_media_kinds_and_rejects_invalid(
     tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image_dir = tmp_path / "images"
     audio_dir = tmp_path / "audio"
@@ -87,12 +87,6 @@ def test_serves_media_kinds_and_rejects_invalid(
     image_dir.mkdir()
     audio_dir.mkdir()
     video_dir.mkdir()
-    monkeypatch.setenv("MCP_GATEWAY_BASE_URL", "http://llm.invalid/v1")
-    monkeypatch.setenv("MCP_GATEWAY_API_KEY", "test")
-    monkeypatch.setenv("MCP_MEDIA_DIR", str(tmp_path))
-    monkeypatch.setenv("MCP_ENABLE_SPEECH", "0")
-    monkeypatch.setenv("MCP_ENABLE_MEMORY", "0")
-
     image_id = uuid.uuid4().hex
     audio_id = uuid.uuid4().hex
     video_id = uuid.uuid4().hex
@@ -100,7 +94,7 @@ def test_serves_media_kinds_and_rejects_invalid(
     (audio_dir / f"{audio_id}.wav").write_bytes(_make_wav())
     (video_dir / f"{video_id}.mp4").write_bytes(b"mp4bytes")
 
-    mcp = app.create_mcp()
+    mcp = app.create_mcp(settings.Settings(media_dir=tmp_path))
     with testclient.TestClient(mcp.streamable_http_app()) as client:
         img = client.get(f"/media/images/{image_id}.png")
         aud = client.get(f"/media/audio/{audio_id}.wav")

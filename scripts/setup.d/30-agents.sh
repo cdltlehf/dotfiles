@@ -45,9 +45,7 @@ if command -v uvx >/dev/null; then
   mcp_src="${BASE_DIR}/homelab/mcp-server"
   add_local_tools() {
     "$@" -- \
-      env MCP_ENABLE_IMAGE=0 MCP_ENABLE_AUDIO=0 \
-      MCP_ENABLE_SPEECH=0 MCP_ENABLE_MEMORY=0 \
-      MCP_ENABLE_VIDEO=0 MCP_ENABLE_MEDIA=0 \
+      env MCP_ENABLE_VIDEO=0 MCP_ENABLE_MEDIA=0 \
       uvx --from "${mcp_src}" mcp-server --transport stdio
   }
 

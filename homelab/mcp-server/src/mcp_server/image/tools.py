@@ -135,35 +135,36 @@ def _decode_image_response(response: openai.types.ImagesResponse) -> bytes:
     return base64.b64decode(response.data[0].b64_json)
 
 
+@dataclasses.dataclass(frozen=True)
+class _ImageDeps:
+    openai_client: openai.AsyncClient
+    http_client: httpx.AsyncClient
+    store: media.MediaStore
+    model: str
+    default_prompts: tuple[str, str]
+
+
 async def _generate_and_save(
+    deps: _ImageDeps,
     output_path: pathlib.Path,
-    image_client: openai.AsyncClient,
-    http_client: httpx.AsyncClient,
     spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> None:
     if isinstance(spec, sd_cpp.HiresRequest):
         image_bytes = await sd_cpp.generate_hires(
-            image_client,
-            http_client,
+            deps.openai_client,
+            deps.http_client,
             spec,
         )
     else:
         formatted, size = spec
-        response = await image_client.images.generate(
+        response = await deps.openai_client.images.generate(
+            model=deps.model,
             prompt=formatted,
             size=size,
             response_format="b64_json",
         )
         image_bytes = _decode_image_response(response)
     await asyncio.to_thread(output_path.write_bytes, image_bytes)
-
-
-@dataclasses.dataclass(frozen=True)
-class _ImageDeps:
-    openai_client: openai.AsyncClient
-    http_client: httpx.AsyncClient
-    store: media.MediaStore
-    default_prompts: tuple[str, str]
 
 
 def _build_generation_spec(
@@ -206,6 +207,7 @@ async def _edit_and_save(
         ),
     )
     response = await deps.openai_client.images.edit(
+        model=deps.model,
         image=source_bytes,
         prompt=prompt,
         size=size,
@@ -230,12 +232,7 @@ def _build_generation_tools(
         opts = options or ImageOptions()
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         spec = _build_generation_spec(prompt, opts, hires, deps.default_prompts)
-        work = _generate_and_save(
-            output_path,
-            deps.openai_client,
-            deps.http_client,
-            spec,
-        )
+        work = _generate_and_save(deps, output_path, spec)
         return deps.store.jobs.submit(
             job_id,
             "images",
@@ -338,6 +335,7 @@ def build_tools(
     http_client: httpx.AsyncClient,
     store: media.MediaStore,
     *,
+    model: str,
     default_prompts: tuple[str, str] = ("", ""),
 ) -> tuple[tool.Tool, ...]:
     """Build image generation, editing, and retrieval tools."""
@@ -345,6 +343,7 @@ def build_tools(
         openai_client=openai_client,
         http_client=http_client,
         store=store,
+        model=model,
         default_prompts=default_prompts,
     )
     return (

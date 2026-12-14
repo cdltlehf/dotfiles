@@ -264,7 +264,9 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
 
     def generate(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/v1/images/generations"
-        assert "cat" in json.loads(request.content)["prompt"]
+        payload = json.loads(request.content)
+        assert payload["model"] == "sd"
+        assert "cat" in payload["prompt"]
         return httpx2.Response(200, json={"data": [{"b64_json": png_b64}]})
 
     store = media.MediaStore(
@@ -277,6 +279,7 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
             _gateway_client(generate),
             httpx.AsyncClient(),
             store,
+            model="sd",
             default_prompts=("masterpiece", "blurry"),
         ),
         *media.build_tools(store),
