@@ -55,25 +55,10 @@ def _create_gateway_client(
     )
 
 
-def _create_image_client(
-    config: settings.Settings,
-    gateway_client: openai.AsyncClient | None,
-) -> openai.AsyncClient | None:
-    if not config.image_base_url:
-        return gateway_client
-    api_key = config.image_api_key or config.gateway_api_key
-    return openai.AsyncClient(
-        base_url=config.image_base_url,
-        api_key=api_key.get_secret_value() if api_key else None,
-        timeout=_CLIENT_TIMEOUT,
-    )
-
-
 def _build_model_tools(
     config: settings.Settings,
     *,
     gateway_client: openai.AsyncClient,
-    image_client: openai.AsyncClient,
     http_client: httpx.AsyncClient,
     media_store: media.MediaStore,
 ) -> list[tool.Tool]:
@@ -81,7 +66,7 @@ def _build_model_tools(
     if config.image_model:
         collected.extend(
             image_tools.build_tools(
-                image_client,
+                gateway_client,
                 http_client,
                 media_store,
                 model=config.image_model,
@@ -123,7 +108,6 @@ def _build_tools(
     config: settings.Settings,
     *,
     gateway_client: openai.AsyncClient | None,
-    image_client: openai.AsyncClient | None,
     http_client: httpx.AsyncClient,
     media_store: media.MediaStore,
 ) -> list[tool.Tool]:
@@ -139,12 +123,11 @@ def _build_tools(
         *video.build_tools(media_store, http_client),
         *media.build_tools(media_store),
     ]
-    if gateway_client is not None and image_client is not None:
+    if gateway_client is not None:
         tools.extend(
             _build_model_tools(
                 config,
                 gateway_client=gateway_client,
-                image_client=image_client,
                 http_client=http_client,
                 media_store=media_store,
             ),
@@ -155,7 +138,6 @@ def _build_tools(
 def create_mcp(config: settings.Settings) -> mcpserver.MCPServer[object]:
     """Create and configure the MCP server with all enabled tools."""
     gateway_client = _create_gateway_client(config)
-    image_client = _create_image_client(config, gateway_client)
     http_client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT)
     media_store = _build_media_store(config)
 
@@ -170,8 +152,6 @@ def create_mcp(config: settings.Settings) -> mcpserver.MCPServer[object]:
                 yield
         finally:
             await http_client.aclose()
-            if image_client is not None and image_client is not gateway_client:
-                await image_client.close()
             if gateway_client is not None:
                 await gateway_client.close()
 
@@ -185,7 +165,6 @@ def create_mcp(config: settings.Settings) -> mcpserver.MCPServer[object]:
     for tool_fn in _build_tools(
         config,
         gateway_client=gateway_client,
-        image_client=image_client,
         http_client=http_client,
         media_store=media_store,
     ):

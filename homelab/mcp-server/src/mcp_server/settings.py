@@ -87,14 +87,6 @@ class Settings(pydantic_settings.BaseSettings):
         default=None,
         description="API key of the model gateway.",
     )
-    image_base_url: str = pydantic.Field(
-        default="",
-        description="OpenAI-compatible base URL for images; empty uses the gateway.",
-    )
-    image_api_key: pydantic.SecretStr | None = pydantic.Field(
-        default=None,
-        description="API key for the image base URL; empty uses the gateway's.",
-    )
 
     image_model: str = pydantic.Field(
         default="",
