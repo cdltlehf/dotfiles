@@ -3,83 +3,102 @@
 The key words in this document are to be interpreted as described in [BCP
 14][bcp-14] (RFC 2119 and RFC 8174).
 
+Existing project conventions, configured tools, and more specific instruction
+files take precedence over this document.
+
 ## Documentation conventions
 
-*   Documentation decisions that no tool enforces SHOULD adhere to the [Google
-    Developer Documentation Style Guide][google-doc-style].
+*   Documentation decisions that no tool configured in the project enforces
+    SHOULD adhere to the [Google Developer Documentation Style
+    Guide][google-doc-style].
 *   Markdown documents MAY use [GitHub Flavored Markdown][gfm] extensions.
 
 ## Coding conventions
 
-*   Code SHOULD use the newest features available in the language version that
-    the project declares, and MUST use current, supported syntax. If the project
-    declares no language version, agents SHOULD ask the user to declare one.
-*   Coding decisions that no tool enforces SHOULD adhere to the relevant [Google
-    Style Guides][google-style-guides].
+*   New code SHOULD use idioms available in the language version that the
+    project declares, and MUST NOT use deprecated syntax. If the project
+    declares no language version, agents SHOULD ask the user once and record
+    the answer in the project's manifest.
+*   Coding decisions that no tool configured in the project enforces SHOULD
+    adhere to the relevant [Google Style Guides][google-style-guides].
     *   In particular, Python code SHOULD import only packages and modules, not
         individual classes, functions, or other names, except from `typing`,
         `collections.abc`, and `typing_extensions`, as section 2.2 of the
         [Google Python Style Guide][google-python-style] requires.
 *   Services SHOULD adhere to [The Twelve-Factor App][twelve-factor].
-*   HTTP Model Context Protocol (MCP) servers SHOULD default to stateless
-    transport mode unless per-session state or server-to-client requests are
-    required.
+*   HTTP Model Context Protocol (MCP) servers SHOULD use stateless transport
+    unless per-session state or server-to-client requests are required.
 *   Makefiles:
     *   When a [GNU standard target][gnu-targets] clearly matches a target's
         purpose, the target SHOULD use that name.
     *   A target that uses a GNU standard target name MUST serve that standard
         purpose.
-    *   Makefiles SHOULD use the predefined variables of [GNU make][gnu-make].
-    *   Makefiles SHOULD set `SHELL := /bin/bash` for recipe execution.
-*   Shell scripts SHOULD target Bash, unless they may run where Bash is missing.
-*   User interfaces:
-    *   Visual design and structure SHOULD adhere to [Ten Principles for Good
-        Design][good-design].
-    *   Interactive behavior and usability SHOULD adhere to [10 Usability
-        Heuristics for User Interface Design][usability-heuristics].
+    *   Recipes SHOULD invoke programs through the [predefined variables of
+        GNU make][gnu-make], such as `$(RM)` and `$(CC)`, instead of literal
+        commands.
+    *   Makefiles SHOULD set `SHELL := /bin/bash` for recipe execution, unless
+        the target environment lacks Bash.
+*   Shell scripts SHOULD target Bash, unless the target environment lacks
+    Bash, such as minimal containers or initramfs.
+*   Graphical and web user interfaces:
+    *   Agents MAY consult [Ten Principles for Good Design][good-design] for
+        visual design and structure.
+    *   Agents MAY consult [10 Usability Heuristics for User Interface
+        Design][usability-heuristics] for interactive behavior and usability.
     *   Markup SHOULD use semantic elements and avoid generic containers, such
         as `<div>` and `<span>`, when a semantic element exists.
     *   Accessible markup and dynamic states SHOULD adhere to [W3C Web
         Accessibility Initiative Accessible Rich Internet Applications
         (WAI-ARIA)][wai-aria] when native semantic elements are insufficient.
     *   Interfaces MUST conform to [W3C Web Content Accessibility Guidelines
-        (WCAG) 2.2][wcag-2.2] Level AA and SHOULD conform to Level AAA.
-    *   Colors SHOULD be represented and manipulated in a perceptually uniform
-        color space, such as Oklab or Oklch.
-*   Version numbers and dependency constraints SHOULD adhere to [Semantic
-    Versioning][semver].
+        (WCAG) 2.2][wcag-2.2] Level AA and MAY meet Level AAA criteria where
+        feasible.
+    *   When agents derive or adjust colors, they SHOULD compute in a
+        perceptually uniform color space, such as Oklab or Oklch. Existing
+        color formats MAY remain.
 
 ## File conventions
 
-*   Projects SHOULD place configuration, data, state, and cache files according
-    to the [X Desktop Group (XDG) Base Directory Specification][xdg-basedir].
-    macOS GUI applications SHOULD instead follow [macOS Library Directory
-    Details][macos-library].
+*   Programs SHOULD read and write user configuration, data, state, and cache
+    files at the locations of the [X Desktop Group (XDG) Base Directory
+    Specification][xdg-basedir], and environment variables SHOULD override
+    file-based configuration. macOS GUI applications SHOULD instead follow
+    [macOS Library Directory Details][macos-library].
 
 ## Workflow
 
 *   Newly created files SHOULD start from the templates in `XDG_TEMPLATES_DIR`
-    ([xdg-user-dirs][xdg-user-dirs]) when a matching template exists.
-*   Branches SHOULD follow a branching model such as [Git Flow][git-flow] or
-    [GitHub Flow][github-flow].
+    ([xdg-user-dirs][xdg-user-dirs]) when it is set and contains a template
+    with the same file name or extension.
+*   Agents SHOULD make changes on a short-lived topic branch off the default
+    branch, named after the project's existing pattern, as in [Git
+    Flow][git-flow] or [GitHub Flow][github-flow].
 *   Commit messages SHOULD adhere to [Conventional
     Commits][conventional-commits].
 *   Commit message subjects SHOULD be at most 50 characters, as
     [`git commit`][git-commit] advises, and bodies SHOULD wrap at 72
     characters.
+*   The project's own version SHOULD follow [Semantic Versioning][semver], and
+    dependency constraints SHOULD allow only updates that Semantic Versioning
+    defines as compatible.
+*   Agents SHOULD store reusable tools, open work, and decisions in the
+    repository, following its existing locations, rather than in harness-only
+    directories.
+*   `TODO.md` files MUST list only open work; agents MUST remove completed
+    items and delete `TODO.md` files with no remaining list items.
 *   Projects MAY record architecturally significant decisions in
     `docs/decisions/` with [Markdown Architectural Decision Records
     (MADR)][madr], keeping only the sections the decision needs.
-*   Decision records depending on external tools SHOULD specify revisit
-    criteria.
+*   Decision records whose rationale depends on a third-party tool's current
+    behavior or availability SHOULD specify revisit criteria.
 
 ## Guardrails
 
-*   The user MUST approve deviations from a SHOULD, a SHOULD NOT, or a lint rule
-    in committed work.
-*   Each deviated rule MUST state its reason in a decision record or in a comment
-    at the deviation. One decision record MAY state the reasons for several
-    deviations.
+*   Agents MUST ask the user before committing work that deviates from a
+    SHOULD or SHOULD NOT in this document or from a configured lint rule. This
+    applies only to lines the agent changes.
+*   Each approved deviation MUST record its reason in a comment at the
+    deviation, or in a decision record when the file can't hold comments.
 
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [conventional-commits]: https://www.conventionalcommits.org/en/v1.0.0/
