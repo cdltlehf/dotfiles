@@ -3,7 +3,7 @@
 """Download models listed in a TOML manifest via models-download."""
 
 import os
-from pathlib import Path
+import pathlib
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - invokes fixed sibling script without shell
 import sys
 import tomllib
@@ -11,14 +11,14 @@ import tomllib
 MIN_ARGC = 2
 
 
-def resolve_manifest(argv: list[str]) -> Path:
+def resolve_manifest(argv: list[str]) -> pathlib.Path:
     """Return the manifest path from CLI arg, env var, or XDG default."""
     if len(argv) >= MIN_ARGC and argv[1]:
-        return Path(argv[1])
+        return pathlib.Path(argv[1])
     if env_path := os.environ.get("SELFHOST_MODELS_FILE"):
-        return Path(env_path)
-    config_home = Path(
-        os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config",
+        return pathlib.Path(env_path)
+    config_home = pathlib.Path(
+        os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config",
     )
     return config_home / "homelab" / "models.toml"
 
@@ -33,7 +33,9 @@ def main() -> int:
     with manifest.open("rb") as fh:
         data = tomllib.load(fh)
 
-    download_script = Path(__file__).resolve().parent / "models-download"
+    download_script = (
+        pathlib.Path(__file__).resolve().parent / "models-download"
+    )
     for modal, value in data.items():
         entries = value if isinstance(value, list) else [value]
         for entry in entries:
