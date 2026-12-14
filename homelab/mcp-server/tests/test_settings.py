@@ -13,13 +13,11 @@ def test_empty_variables_fall_back_to_defaults(
     tmp_path: pathlib.Path,
 ) -> None:
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    monkeypatch.setenv("MCP_ENABLE_VIDEO", "")
     monkeypatch.setenv("MCP_SPEECH_MODEL", "")
     monkeypatch.setenv("MCP_MEDIA_DIR", "")
 
     config = settings.Settings()
 
-    assert config.enable_video
     assert not config.needs_gateway
     assert config.media_dir == tmp_path / "mcp-server"
 

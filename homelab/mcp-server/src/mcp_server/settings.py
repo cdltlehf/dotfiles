@@ -120,14 +120,6 @@ class Settings(pydantic_settings.BaseSettings):
         default="",
         description="Embedding model; enables memory and web page ranking.",
     )
-    enable_video: bool = pydantic.Field(
-        default=True,
-        description="Whether to register the video tools.",
-    )
-    enable_media: bool = pydantic.Field(
-        default=True,
-        description="Whether to register the media tools.",
-    )
 
     @property
     def needs_gateway(self) -> bool:

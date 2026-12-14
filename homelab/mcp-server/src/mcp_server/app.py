@@ -136,9 +136,9 @@ def _build_tools(
             openai_client=gateway_client if config.embedding_model else None,
             embedding_model=config.embedding_model,
         ),
+        *video.build_tools(media_store, http_client),
+        *media.build_tools(media_store),
     ]
-    if config.enable_video:
-        tools.extend(video.build_tools(media_store, http_client))
     if gateway_client is not None and image_client is not None:
         tools.extend(
             _build_model_tools(
@@ -149,8 +149,6 @@ def _build_tools(
                 media_store=media_store,
             ),
         )
-    if config.enable_media:
-        tools.extend(media.build_tools(media_store))
     return tools
 
 
@@ -196,14 +194,9 @@ def create_mcp(config: settings.Settings) -> mcpserver.MCPServer[object]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the MCP server over streamable HTTP or stdio."""
+    """Run the MCP server over streamable HTTP."""
     parser = argparse.ArgumentParser(description="mcp-server")
     parser.add_argument("--host", type=str, default="127.0.0.1")
-    parser.add_argument(
-        "--transport",
-        choices=("streamable-http", "stdio"),
-        default="streamable-http",
-    )
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.INFO,
@@ -211,15 +204,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         stream=sys.stderr,
     )
     mcp = create_mcp(settings.Settings())
-    if args.transport == "stdio":
-        mcp.run(transport="stdio")
-    else:
-        mcp.run(
-            transport="streamable-http",
-            host=args.host,
-            json_response=True,
-            stateless_http=True,
-        )
+    mcp.run(
+        transport="streamable-http",
+        host=args.host,
+        json_response=True,
+        stateless_http=True,
+    )
     return 0
 
 
