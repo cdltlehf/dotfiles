@@ -15,6 +15,7 @@ import pytest
 
 from mcp_server import app
 from mcp_server import memory
+from mcp_server import settings
 
 
 class _FakeEmbeddings:
@@ -250,14 +251,14 @@ def test_validation_rejects_invalid_headings_and_content(
     asyncio.run(scenario())
 
 
-def test_disabled_memory_registers_no_tools(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("MCP_GATEWAY_BASE_URL", "http://llm.invalid/v1")
-    monkeypatch.setenv("MCP_GATEWAY_API_KEY", "test")
-    monkeypatch.setenv("MCP_ENABLE_SPEECH", "0")
-    monkeypatch.setenv("MCP_ENABLE_MEMORY", "0")
-    server = app.create_mcp()
+def test_memory_without_embedding_model_registers_no_tools() -> None:
+    server = app.create_mcp(
+        settings.Settings(
+            gateway_base_url="http://llm.invalid/v1",
+            gateway_api_key="test",
+            embedding_model="",
+        ),
+    )
 
     async def scenario() -> None:
         tools = await server.list_tools()

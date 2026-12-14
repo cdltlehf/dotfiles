@@ -5,7 +5,6 @@ import argparse
 import collections
 from collections.abc import Sequence
 import logging
-import os
 import pathlib
 import tomllib
 from typing import override
@@ -18,6 +17,8 @@ from a2a.server import tasks
 from a2a.utils import constants
 from google.protobuf import json_format
 import openai
+import pydantic
+import pydantic_settings
 from starlette import applications
 import uvicorn
 
@@ -70,6 +71,34 @@ class BoundedTaskStore(tasks.InMemoryTaskStore):
     ) -> None:
         self._states.pop(task_id, None)
         await super().delete(task_id, context)
+
+
+class ServerSettings(pydantic_settings.BaseSettings):
+    """Reads ``A2A_*`` variables; empty values count as unset."""
+
+    model_config = pydantic_settings.SettingsConfigDict(
+        env_prefix="A2A_",
+        env_ignore_empty=True,
+        frozen=True,
+    )
+
+    public_url: str = pydantic.Field(
+        description="Origin that agent cards advertise.",
+    )
+    llm_base_url: str = pydantic.Field(
+        description="OpenAI-compatible base URL of the LLM.",
+    )
+    llm_api_key: pydantic.SecretStr = pydantic.Field(
+        description="API key of the LLM.",
+    )
+    llm_model: str = pydantic.Field(description="Model that agents call.")
+    history_token_limit: int = pydantic.Field(
+        gt=0,
+        description="Tokens of conversation history sent to the LLM.",
+    )
+    history_database_path: pathlib.Path = pydantic.Field(
+        description="SQLite database of conversation history.",
+    )
 
 
 def create_app(
@@ -130,18 +159,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
+    server_settings = ServerSettings()
     settings = agent.Settings(
         llm=openai.AsyncOpenAI(
-            api_key=os.environ["A2A_LLM_API_KEY"],
-            base_url=os.environ["A2A_LLM_BASE_URL"],
+            api_key=server_settings.llm_api_key.get_secret_value(),
+            base_url=server_settings.llm_base_url,
         ),
-        model=os.environ["A2A_LLM_MODEL"],
-        token_limit=int(os.environ["A2A_HISTORY_TOKEN_LIMIT"]),
-        history_database_path=pathlib.Path(
-            os.environ["A2A_HISTORY_DATABASE_PATH"],
-        ),
+        model=server_settings.llm_model,
+        token_limit=server_settings.history_token_limit,
+        history_database_path=server_settings.history_database_path,
     )
-    app = create_app(args.agents_dir, settings, os.environ["A2A_PUBLIC_URL"])
+    app = create_app(args.agents_dir, settings, server_settings.public_url)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 

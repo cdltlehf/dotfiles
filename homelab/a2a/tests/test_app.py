@@ -19,6 +19,7 @@ import httpx2
 from mcp.server import mcpserver
 import mcp_types
 import openai
+import pydantic
 import pydantic_ai
 from pydantic_ai import mcp as pydantic_ai_mcp
 import pytest
@@ -932,3 +933,21 @@ def test_converts_unsupported_media_parts_to_text_fallback(
             "text": "[unsupported video/mp4 attachment omitted]",
         },
     ]
+
+
+def test_server_settings_reject_an_empty_model(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+) -> None:
+    for name, value in {
+        "A2A_PUBLIC_URL": _PUBLIC_URL,
+        "A2A_LLM_BASE_URL": "http://llm.invalid/v1",
+        "A2A_LLM_API_KEY": "test",
+        "A2A_LLM_MODEL": "",
+        "A2A_HISTORY_TOKEN_LIMIT": "16384",
+        "A2A_HISTORY_DATABASE_PATH": str(tmp_path / "history.db"),
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(pydantic.ValidationError, match="llm_model"):
+        app.ServerSettings()
