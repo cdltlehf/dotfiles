@@ -16,6 +16,10 @@ The key words in this document are to be interpreted as described in [BCP
     declares no language version, agents SHOULD ask the user to declare one.
 *   Coding decisions that no tool enforces SHOULD adhere to the relevant [Google
     Style Guides][google-style-guides].
+    *   In particular, Python code SHOULD import only packages and modules, not
+        individual classes, functions, or other names, except from `typing`,
+        `collections.abc`, and `typing_extensions`, as section 2.2 of the
+        [Google Python Style Guide][google-python-style] requires.
 *   Services SHOULD adhere to [The Twelve-Factor App][twelve-factor].
 *   HTTP Model Context Protocol (MCP) servers SHOULD default to stateless
     transport mode unless per-session state or server-to-client requests are
@@ -87,6 +91,7 @@ The key words in this document are to be interpreted as described in [BCP
 [gnu-targets]: https://www.gnu.org/prep/standards/html_node/Standard-Targets.html
 [good-design]: https://www.vitsoe.com/us/about/good-design
 [google-doc-style]: https://developers.google.com/style
+[google-python-style]: https://google.github.io/styleguide/pyguide.md
 [google-style-guides]: https://google.github.io/styleguide/README.md
 [madr]: https://adr.github.io/madr/
 [macos-library]: https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/MacOSXDirectories/MacOSXDirectories.html

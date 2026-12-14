@@ -14,8 +14,8 @@ import openai
 import pytest
 
 from mcp_server import app
-from mcp_server import memory
 from mcp_server import settings
+from mcp_server.memory import tools as memory_tools
 
 
 class _FakeEmbeddings:
@@ -51,7 +51,7 @@ def _make_server(
         ),
     )
     server = mcpserver.MCPServer("test-memory")
-    for tool in memory.build_tools(
+    for tool in memory_tools.build_tools(
         gateway,
         database_path=tmp_path / "memory.db",
         embedding_model="embeddinggemma-2-UD-Q4_K_XL",

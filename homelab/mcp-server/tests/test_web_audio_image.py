@@ -19,10 +19,10 @@ import pytest
 
 from mcp_server import audio
 from mcp_server import clock
-from mcp_server import image
 from mcp_server import media
 from mcp_server import speech
 from mcp_server import web
+from mcp_server.image import tools as image_tools
 
 
 def _resolved[T](value: T) -> asyncio.Future[T]:
@@ -275,7 +275,7 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
         media_dir=tmp_path,
     )
     for tool in (
-        *image.build_tools(
+        *image_tools.build_tools(
             _gateway_client(generate),
             httpx.AsyncClient(),
             store,
