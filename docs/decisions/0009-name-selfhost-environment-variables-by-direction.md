@@ -35,7 +35,8 @@ Chosen option: "Name variables by direction under their own prefix, and make onl
 * `SELFHOST_<NAME>` holds a shared value, such as `SELFHOST_API_KEY`.
 * `SELFHOST_<SERVICE>_PUBLIC_URL` holds the origin at which a service is reachable, without a trailing slash.
 * `SELFHOST_<CONSUMER>_<TARGET>_URL` holds an endpoint that the consumer calls as is, and `SELFHOST_<CONSUMER>_<TARGET>_BASE_URL` holds a base to which the consumer appends paths.
-* Inside a container the service is implied: `PUBLIC_URL`, `<TARGET>_BASE_URL`, and `<TARGET>_URL`.
+* Each app reads names under its own prefix, such as `MCP_PUBLIC_URL`, `A2A_LLM_BASE_URL`, and `GATEWAY_API_KEY`, and compose maps `SELFHOST_*` names to them.
+  mcp-server also runs on the host, where generic names such as `PUBLIC_URL` or `API_KEY` could collide, and third-party images follow the same form, such as searxng's `SEARXNG_SECRET`.
   Names that an SDK or tool reads keep their own form, such as `OPENAI_BASE_URL` or pi's `LLAMA_BASE_URL`.
 * A service has one public address, not one per feature: its endpoints and files stay behind the same origin, and the service derives its own paths.
   A feature gets its own `PUBLIC_URL` variable only when it is served from another address, and that variable falls back to the service's.
