@@ -3,7 +3,7 @@
 
 import asyncio
 import io
-from itertools import starmap
+import itertools
 import math
 import pathlib
 import struct
@@ -53,7 +53,7 @@ def _peak(path: pathlib.Path, start: float, end: float) -> int:
         rate = wav.getframerate()
         wav.setpos(int(start * rate))
         frames = wav.readframes(int((end - start) * rate))
-    return max(starmap(abs, struct.iter_unpack("<h", frames)))
+    return max(itertools.starmap(abs, struct.iter_unpack("<h", frames)))
 
 
 async def _call_structured(

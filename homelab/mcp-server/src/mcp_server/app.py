@@ -16,14 +16,14 @@ import openai
 
 from mcp_server import audio
 from mcp_server import clock
-from mcp_server import image
 from mcp_server import media
-from mcp_server import memory
 from mcp_server import settings
 from mcp_server import speech
 from mcp_server import tool
 from mcp_server import video
 from mcp_server import web
+from mcp_server.image import tools as image_tools
+from mcp_server.memory import tools as memory_tools
 
 _CLIENT_TIMEOUT: Final[float] = 1800.0
 
@@ -80,7 +80,7 @@ def _build_model_tools(
     collected: list[tool.Tool] = []
     if config.image_model:
         collected.extend(
-            image.build_tools(
+            image_tools.build_tools(
                 image_client,
                 http_client,
                 media_store,
@@ -110,7 +110,7 @@ def _build_model_tools(
         )
     if config.embedding_model:
         collected.extend(
-            memory.build_tools(
+            memory_tools.build_tools(
                 gateway_client,
                 database_path=config.memory_database_path,
                 embedding_model=config.embedding_model,

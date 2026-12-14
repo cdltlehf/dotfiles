@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Runs the package as a script."""
 
-from a2a_server.app import main
+from a2a_server import app
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(app.main())
