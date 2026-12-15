@@ -1,0 +1,31 @@
+#!/bin/sh
+#
+# Downloads an HTML element test page that loads the web template stylesheet.
+
+set -o nounset
+set -o errexit
+
+BASE_DIR="$(CDPATH='' cd "$(dirname "$0")/.." && pwd)"
+readonly BASE_DIR
+
+url="https://raw.githubusercontent.com/cbracco/html5-test-page/master/index.html"
+output="${1:-${BASE_DIR}/xdg-templates-dir/web/test.html}"
+
+curl -fsSL -o "${output}.download" "${url}"
+# The page embeds itself as index.html, and has no stylesheet.
+if ! awk -v name="$(basename "${output}")" '
+  { gsub(/src="index\.html"/, "src=\"" name "\""); print }
+  /<meta name="viewport"/ {
+    match($0, /^ */)
+    print substr($0, 1, RLENGTH) "<link rel=\"stylesheet\" href=\"style.css\">"
+    linked = 1
+  }
+  END { exit !linked }
+' "${output}.download" >"${output}.tmp"; then
+  rm -f "${output}.download" "${output}.tmp"
+  echo "web-test-page: no viewport meta to link style.css after" >&2
+  exit 1
+fi
+rm -f "${output}.download"
+mv -f "${output}.tmp" "${output}"
+echo "${output}"
