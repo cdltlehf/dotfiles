@@ -767,6 +767,12 @@
     font-weight: 600;
   }
 
+  button[data-destructive] {
+    border-color: var(--red);
+    background: var(--bg);
+    color: var(--red);
+  }
+
   :where(
     button,
     input:is([type="button"], [type="submit"], [type="reset"])
@@ -774,7 +780,11 @@
     box-shadow: inset 0 0 0 1px var(--fg);
   }
 
-  :is(button[type="submit"], input[type="submit"]):hover:not(
+  button[data-destructive]:hover:not(:disabled, [aria-busy="true"]) {
+    box-shadow: inset 0 0 0 1px var(--red);
+  }
+
+  :is(button[type="submit"]:not([data-destructive]), input[type="submit"]):hover:not(
     :disabled,
     [aria-busy="true"]
   ) {
