@@ -1035,8 +1035,8 @@
   }
 
   :where(
-    input:is([type="checkbox"], [type="radio"]):not(:disabled):hover,
-    label:hover > input:is([type="checkbox"], [type="radio"]):not(:disabled)
+    input:is([type="checkbox"], [type="radio"], [type="color"]):not(:disabled):hover,
+    label:hover > input:is([type="checkbox"], [type="radio"], [type="color"]):not(:disabled)
   ) {
     box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
   }
@@ -1144,6 +1144,7 @@
     font: inherit;
     vertical-align: middle;
     cursor: pointer;
+    transition: box-shadow 0.15s ease;
   }
 
   input[type="color"]::before {

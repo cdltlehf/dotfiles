@@ -174,8 +174,8 @@
     opacity: 1;
   }
 
-  input:is([type="checkbox"], [type="radio"])[aria-disabled="true"]:hover,
-  label:hover > input:is([type="checkbox"], [type="radio"])[aria-disabled="true"] {
+  input:is([type="checkbox"], [type="radio"], [type="color"])[aria-disabled="true"]:hover,
+  label:hover > input:is([type="checkbox"], [type="radio"], [type="color"])[aria-disabled="true"] {
     box-shadow: none;
   }
 
