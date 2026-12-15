@@ -24,12 +24,13 @@
     pointer-events: none;
   }
 
-  @keyframes skeleton-shimmer {
-    from {
-      background-position: 100% 0;
+  @keyframes skeleton-pulse {
+    0%,
+    100% {
+      opacity: 1;
     }
-    to {
-      background-position: 0% 0;
+    50% {
+      opacity: 0.4;
     }
   }
 
@@ -37,17 +38,8 @@
     min-height: 4rem;
     margin-block: 1em;
     border: none;
-    background-color: var(--bg-subtle);
-    background-image: linear-gradient(
-      90deg,
-      var(--bg-subtle) 0%,
-      var(--bg-subtle) 35%,
-      var(--base02) 50%,
-      var(--bg-subtle) 65%,
-      var(--bg-subtle) 100%
-    );
-    background-size: 300% 100%;
-    animation: skeleton-shimmer 1.6s ease-in-out infinite;
+    background: var(--base02);
+    animation: skeleton-pulse 1.8s ease-in-out infinite;
   }
 
   [aria-busy="true"]:not(button, summary, a[href]) {
