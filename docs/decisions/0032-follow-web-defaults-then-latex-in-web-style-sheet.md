@@ -3,34 +3,30 @@ status: accepted
 date: 2026-12-15
 ---
 
-# Follow web defaults, then LaTeX, in the web style sheet
+# Follow LaTeX typography and WCAG monochrome controls in the web style sheet
 
 ## Context and Problem Statement
 
-`xdg-templates-dir/web/style.css` is the default style sheet for HTML pages and for Markdown converted to HTML.
-Its sizes and spacing were chosen rule by rule, and its tables already follow booktabs.
-Which typographic conventions does it follow, and which wins when they disagree?
+`xdg-templates-dir/web/style.css` is the base style sheet for HTML pages and Markdown converted to HTML.
+Following the HTML Standard's heading defaults forced `h5` (`0.83em`) and `h6` (`0.67em`) below body size and overly constrained visual refinements for custom form controls, rules, and spacing.
+Which conventions should anchor the base style sheet without over-constraining craft?
 
 ## Considered Options
 
-* Choose values rule by rule.
-* Follow the LaTeX `article` class throughout.
-* Follow the rendering section of the HTML Standard, and LaTeX conventions where it is silent.
+* Follow the rendering section of the HTML Standard strictly for headings and controls.
+* Anchor typography and tables in LaTeX (`latex.css` and `booktabs`), colors in Modus / WCAG 2.2 AA/AAA, and keep form controls as 0px monochrome custom elements.
 
 ## Decision Outcome
 
-Chosen option: "Follow the rendering section of the HTML Standard, and LaTeX conventions where it is silent," because authors and other style sheets expect the browser defaults, while LaTeX has settled conventions for what browsers leave unstyled.
+Chosen option: "Anchor typography and tables in LaTeX (`latex.css` and `booktabs`), colors in Modus / WCAG 2.2 AA/AAA, and keep form controls as 0px monochrome custom elements."
 
-* Headings keep the sizes and margins of the HTML Standard.
-* Paragraphs are separated by space and not indented, as in the HTML Standard and the LaTeX `parskip` package.
-* Tables use booktabs rules: a heavy top and bottom rule, a light rule under the head, and no vertical rules.
-* Rules under the page header and over the footer span the text width, as the page-head rule does in LaTeX.
-* Sections have no rule between them; their headings separate them.
-* The text width stays within WCAG 2.2 success criterion 1.4.8.
+* Headings (`h1`–`h6`) follow `latex.css` (`2.5rem`, `1.7rem`, `1.4rem`, `1.2rem`, `1rem`, `1rem` italic normal weight) so no heading shrinks below body text.
+* Paragraphs are separated by space and not indented, as in HTML defaults and the LaTeX `parskip` package; text width stays within WCAG 2.2 SC 1.4.8 (`65ch`).
+* Tables use `booktabs` rules (`thead`/`tbody`/`tfoot`), and ordered lists use hierarchical `1.` / `1.1.` numbering.
+* Palette tokens trace to Modus Themes (`--subtle` >= 7:1 AAA, `--border` >= 3:1 AA 1.4.11) with pure `#ffffff` / `#000000` surfaces and custom 0px monochrome controls (`forced-colors: active` and `prefers-reduced-motion: reduce` respected).
 
 ### Consequences
 
-* Good, because each value traces to a source instead of a preference.
-* Good, because pages without this style sheet keep the same heading hierarchy.
-* Bad, because a width set in `ch` holds about 45 Hangul characters, more than the 40 that 1.4.8 allows for CJK text.
-* Revisit when the rendering section of the HTML Standard changes its heading or paragraph defaults.
+* Good, because headings remain readable down to `h6` and match the LaTeX document aesthetic.
+* Good, because visual craft decisions (spacing, control borders, indicators) can evolve without fighting browser UA defaults.
+* Revisit if `latex.css` or WCAG 2.2 contrast requirements change.
