@@ -43,3 +43,9 @@ Reference:
  https://peps.python.org/pep-0484/
  https://peps.python.org/pep-0649/
  https://prek.j178.dev/
+
+Files: xdg-templates-dir/web/**
+Reference:
+ https://ctan.org/pkg/booktabs
+ https://github.com/tinted-theming/home/blob/main/styling.md
+ https://protesilaos.com/emacs/modus-themes
