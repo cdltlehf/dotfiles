@@ -1032,8 +1032,8 @@
   }
 
   :where(
-    input:is([type="checkbox"], [type="radio"], [type="color"]):not(:disabled):hover,
-    label:hover > input:is([type="checkbox"], [type="radio"], [type="color"]):not(:disabled)
+    input:is([type="checkbox"], [type="radio"]):not(:disabled):hover,
+    label:hover > input:is([type="checkbox"], [type="radio"]):not(:disabled)
   ) {
     box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 25%, transparent);
   }
@@ -1129,25 +1129,26 @@
   input[type="color"] {
     -webkit-appearance: none;
     appearance: none;
-    position: relative;
     flex-shrink: 0;
-    width: 1em;
-    height: 1em;
+    width: 1.5rem;
+    height: 1.5rem;
     margin: 0;
-    padding: 1px;
-    border: var(--rule);
+    padding: 2px;
+    border: 0.25em solid transparent;
     border-radius: 0;
-    background: var(--bg);
+    background:
+      linear-gradient(var(--bg), var(--bg)) padding-box,
+      transparent border-box;
+    box-shadow: inset 0 0 0 1px var(--border);
     font: inherit;
     vertical-align: middle;
     cursor: pointer;
-    transition: box-shadow 0.15s ease;
+    transition: background-color 0.15s ease;
   }
 
-  input[type="color"]::before {
-    content: "";
-    position: absolute;
-    inset: -0.25em;
+  input[type="color"]:not(:disabled):hover,
+  label:hover > input[type="color"]:not(:disabled) {
+    background-color: color-mix(in oklch, var(--fg) 25%, transparent);
   }
 
   input[type="color"]::-webkit-color-swatch-wrapper {
