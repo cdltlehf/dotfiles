@@ -212,6 +212,22 @@
     border-color: var(--green);
   }
 
+  :where(
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="file"],
+      [type="color"],
+      [type="image"]
+    ),
+    select,
+    textarea
+  )[aria-invalid="false"]:focus-visible {
+    border-color: var(--green);
+    outline-color: var(--green);
+  }
+
   [aria-invalid="false"] ~ small {
     color: var(--green);
   }
@@ -229,6 +245,22 @@
     textarea
   )[aria-invalid="true"] {
     border-color: var(--red);
+  }
+
+  :where(
+    input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="file"],
+      [type="color"],
+      [type="image"]
+    ),
+    select,
+    textarea
+  )[aria-invalid="true"]:focus-visible {
+    border-color: var(--red);
+    outline-color: var(--red);
   }
 
   [aria-invalid="true"] ~ small {
