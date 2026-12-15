@@ -212,10 +212,20 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
     server = mcpserver.MCPServer("test-audio")
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
+    voices_dir = tmp_path / "voices"
+    voices_dir.mkdir()
+    (voices_dir / "alice.wav").write_bytes(b"RIFFalice")
+    (voices_dir / "alice.txt").write_text(
+        "Hello from Alice.\n",
+        encoding="utf-8",
+    )
+    (voices_dir / "bob.mp3").write_bytes(b"ID3bob")
+
+    captured: list[dict[str, Any]] = []
 
     def synthesize(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/v1/audio/speech"
-        assert json.loads(request.content)["input"] == "hello"
+        captured.append(json.loads(request.content))
         return httpx2.Response(200, content=b"RIFFfakewav")
 
     store = media.MediaStore(
@@ -223,10 +233,12 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         public_url="http://localhost:18001",
         media_dir=tmp_path,
     )
+    http_client = httpx.AsyncClient()
     for tool in (
         *speech.build_tools(
             _gateway_client(synthesize),
             store,
+            http_client,
             speech_model="qwen-tts",
         ),
         *media.build_tools(store),
@@ -234,10 +246,18 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         server.add_tool(tool)
 
     async def run() -> None:
+        listed = await _call_structured(server, "list_speech_voices", {})
+        assert listed == {
+            "voices": [
+                {"name": "alice", "has_transcript": True},
+                {"name": "bob", "has_transcript": False},
+            ],
+        }
+
         started = await _call_structured(
             server,
             "start_speech_generation",
-            {"text": "hello"},
+            {"text": "hello", "voice": "alice", "lang": "ko"},
         )
         job_id = started["job_id"]
         res = await _call_structured(
@@ -245,13 +265,42 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
             "get_media_url",
             {"job_id": job_id},
         )
-        audio_url = res["url"]
-        assert audio_url == f"http://localhost:18001/media/audio/{job_id}.wav"
+        assert res["url"] == f"http://localhost:18001/media/audio/{job_id}.wav"
         assert (audio_dir / f"{job_id}.wav").read_bytes() == b"RIFFfakewav"
+        assert captured[0]["input"] == "hello"
+        assert captured[0]["lang"] == "ko"
+        assert base64.b64decode(captured[0]["speaker_ref_b64"]) == b"RIFFalice"
+        assert captured[0]["speaker_ref_text"] == "Hello from Alice."
+
+        cloned = await _call_structured(
+            server,
+            "start_voice_cloning",
+            {
+                "text": "cloned hello",
+                "reference_audio_url": job_id,
+                "reference_text": "Reference line.",
+                "lang": "en",
+            },
+        )
+        clone_res = await _call_structured(
+            server,
+            "get_media_url",
+            {"job_id": cloned["job_id"]},
+        )
+        assert clone_res["url"].endswith(f"/{cloned['job_id']}.wav")
+        assert captured[1]["input"] == "cloned hello"
+        assert captured[1]["lang"] == "en"
+        assert (
+            base64.b64decode(captured[1]["speaker_ref_b64"]) == b"RIFFfakewav"
+        )
+        assert captured[1]["speaker_ref_text"] == "Reference line."
 
     async def run_with_jobs() -> None:
-        async with store.jobs.running():
-            await run()
+        try:
+            async with store.jobs.running():
+                await run()
+        finally:
+            await http_client.aclose()
 
     asyncio.run(run_with_jobs())
 

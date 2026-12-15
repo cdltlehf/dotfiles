@@ -90,6 +90,7 @@ def _build_model_tools(
             speech.build_tools(
                 gateway_client,
                 media_store,
+                http_client,
                 speech_model=config.speech_model,
             ),
         )
