@@ -1,0 +1,181 @@
+#!/bin/sh
+#
+# Downloads HTML5 and GFM test pages into cache, links web/style.css, and opens them.
+
+set -o nounset
+set -o errexit
+
+BASE_DIR="$(CDPATH='' cd "$(dirname "$0")/.." && pwd)"
+readonly BASE_DIR
+
+open_pages=1
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+  --no-open)
+    open_pages=0
+    shift
+    ;;
+  --)
+    shift
+    break
+    ;;
+  -*)
+    printf 'web-test-page: unknown option: %s\n' "$1" >&2
+    exit 2
+    ;;
+  *)
+    break
+    ;;
+  esac
+done
+
+CACHE_DIR="${1:-${XDG_CACHE_HOME:-${HOME}/.cache}/dotfiles/web-test}"
+readonly CACHE_DIR
+
+mkdir -p -- "${CACHE_DIR}"
+ln -sf -- "${BASE_DIR}/xdg-templates-dir/web/style.css" "${CACHE_DIR}/style.css"
+
+tmp_dl=""
+tmp_out=""
+cleanup() {
+  if [ -n "${tmp_dl}" ]; then
+    rm -f -- "${tmp_dl}"
+  fi
+  if [ -n "${tmp_out}" ]; then
+    rm -f -- "${tmp_out}"
+  fi
+}
+trap cleanup EXIT
+trap 'cleanup; trap - INT; kill -INT $$' INT
+trap 'cleanup; trap - TERM; kill -TERM $$' TERM
+
+download_html5() {
+  out="$1"
+  tmp_dl="${out}.download"
+  tmp_out="${out}.tmp"
+  curl -fsSL -o "${tmp_dl}" \
+    "https://raw.githubusercontent.com/cbracco/html5-test-page/master/index.html"
+  if ! awk '
+    { gsub(/src="index\.html"/, "src=\"html5.html\""); print }
+    /<meta name="viewport"/ {
+      match($0, /^[[:space:]]*/)
+      print substr($0, 1, RLENGTH) "<link rel=\"stylesheet\" href=\"style.css\">"
+      linked = 1
+    }
+    END { exit !linked }
+  ' <"${tmp_dl}" >"${tmp_out}"; then
+    printf 'web-test-page: no viewport meta in html5 test page\n' >&2
+    exit 1
+  fi
+  mv -f -- "${tmp_out}" "${out}"
+  rm -f -- "${tmp_dl}"
+}
+
+download_gfm() {
+  out="$1"
+  tmp_dl="${out}.download"
+  tmp_out="${out}.tmp"
+  curl -fsSL -o "${tmp_dl}" \
+    "https://raw.githubusercontent.com/sindresorhus/github-markdown-css/main/index.html"
+  if ! awk '
+    {
+      stripped = 0
+      if (in_style) {
+        stripped = 1
+        if (match($0, /<\/style>/)) {
+          $0 = substr($0, RSTART + RLENGTH)
+          in_style = 0
+        } else {
+          next
+        }
+      }
+      if (in_ribbon) {
+        stripped = 1
+        if (match($0, /<\/a>/)) {
+          $0 = substr($0, RSTART + RLENGTH)
+          in_ribbon = 0
+        } else {
+          next
+        }
+      }
+      while (match($0, /<style([[:space:]>]|$)/)) {
+        stripped = 1
+        prefix = substr($0, 1, RSTART - 1)
+        rest = substr($0, RSTART)
+        if (match(rest, /<\/style>/)) {
+          $0 = prefix substr(rest, RSTART + RLENGTH)
+        } else {
+          $0 = prefix
+          in_style = 1
+          break
+        }
+      }
+      if (!in_style && match($0, /<a href="https:\/\/github\.com\/sindresorhus\/github-markdown-css" class="github-corner"/)) {
+        stripped = 1
+        prefix = substr($0, 1, RSTART - 1)
+        rest = substr($0, RSTART)
+        if (match(rest, /<\/a>/)) {
+          $0 = prefix substr(rest, RSTART + RLENGTH)
+        } else {
+          $0 = prefix
+          in_ribbon = 1
+        }
+      }
+      if (stripped && $0 ~ /^[[:space:]]*$/) { next }
+      if (in_style || in_ribbon) {
+        if ($0 !~ /^[[:space:]]*$/) { print }
+        next
+      }
+    }
+    /<link rel="stylesheet"/ { next }
+    /<meta name="viewport"/ {
+      print
+      match($0, /^[[:space:]]*/)
+      print substr($0, 1, RLENGTH) "<link rel=\"stylesheet\" href=\"style.css\">"
+      linked = 1
+      next
+    }
+    { print }
+    END { exit !linked }
+  ' <"${tmp_dl}" >"${tmp_out}"; then
+    printf 'web-test-page: no viewport meta in gfm test page\n' >&2
+    exit 1
+  fi
+  mv -f -- "${tmp_out}" "${out}"
+  rm -f -- "${tmp_dl}"
+}
+
+html5_page="${CACHE_DIR}/html5.html"
+gfm_page="${CACHE_DIR}/gfm.html"
+download_html5 "${html5_page}"
+download_gfm "${gfm_page}"
+printf '%s\n%s\n' "${html5_page}" "${gfm_page}"
+
+open_browser() {
+  os_name="$(uname -s)"
+  if [ "${os_name}" = "Darwin" ] && command -v open >/dev/null 2>&1; then
+    open -- "$@"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    for page in "$@"; do
+      case "${page}" in
+      -*) page="./${page}" ;;
+      *) ;;
+      esac
+      xdg-open "${page}" >/dev/null 2>&1 &
+    done
+  elif command -v cygstart >/dev/null 2>&1; then
+    for page in "$@"; do
+      cygstart -- "${page}"
+    done
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c '
+import pathlib, sys, webbrowser
+for path in sys.argv[1:]:
+    webbrowser.open_new_tab(pathlib.Path(path).resolve().as_uri())
+' "$@"
+  fi
+}
+
+if [ "${open_pages}" -eq 1 ]; then
+  open_browser "${html5_page}" "${gfm_page}"
+fi
