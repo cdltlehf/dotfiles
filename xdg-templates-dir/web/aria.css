@@ -273,7 +273,7 @@
 
   input[type="checkbox"][role="switch"]:checked:not(:disabled, [aria-disabled="true"]):hover,
   label:hover > input[type="checkbox"][role="switch"]:checked:not(:disabled, [aria-disabled="true"]) {
-    box-shadow: 0 0 0 1px var(--fg);
+    box-shadow: none;
   }
 
   input[type="checkbox"][role="switch"]:is(:disabled, [aria-disabled="true"]),
