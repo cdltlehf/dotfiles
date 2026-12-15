@@ -898,7 +898,7 @@
   }
 
   :is(button[type="submit"], input[type="submit"]):hover:not(:disabled) {
-    opacity: 0.85;
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
   }
 
   select:not([multiple], [size]) {
@@ -1109,6 +1109,7 @@
     border: none;
     border-radius: 0;
     background: var(--fg);
+    transition: box-shadow 0.15s ease;
   }
 
   input[type="range"]::-moz-range-thumb {
@@ -1117,6 +1118,15 @@
     border: none;
     border-radius: 0;
     background: var(--fg);
+    transition: box-shadow 0.15s ease;
+  }
+
+  input[type="range"]:not(:disabled):hover::-webkit-slider-thumb {
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
+  }
+
+  input[type="range"]:not(:disabled):hover::-moz-range-thumb {
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
   }
 
   input[type="color"] {

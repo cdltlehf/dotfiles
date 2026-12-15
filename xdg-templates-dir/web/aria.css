@@ -179,6 +179,14 @@
     box-shadow: none;
   }
 
+  input[type="range"][aria-disabled="true"]:hover::-webkit-slider-thumb {
+    box-shadow: none;
+  }
+
+  input[type="range"][aria-disabled="true"]:hover::-moz-range-thumb {
+    box-shadow: none;
+  }
+
   button[rel="prev"]:empty[aria-disabled="true"],
   button[rel="prev"]:empty[aria-disabled="true"]:hover {
     border-color: transparent;
