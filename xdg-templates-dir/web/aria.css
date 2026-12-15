@@ -113,7 +113,7 @@
   }
 
   [role="button"]:not(button, input):hover:not([aria-disabled="true"], [aria-busy="true"]) {
-    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 25%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
   }
 
   [aria-disabled="true"],
