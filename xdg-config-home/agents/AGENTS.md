@@ -17,14 +17,14 @@ where its condition does not hold.
 
 ## Engineering
 
-*   Engineering decisions that no tool enforces SHOULD adhere to the [Google
-    Engineering Practices Documentation][google-eng-practices].
-*   Before committing, agents MUST check changed code for [code
+*   Engineering decisions that no configured tool enforces SHOULD adhere to
+    the [Google Engineering Practices Documentation][google-eng-practices].
+*   Before committing, agents MUST check changed lines for [code
     smells][code-smells] and ad-hoc workarounds.
-*   Code smells that agents find SHOULD be removed with refactorings from
-    the [Refactoring catalog][refactoring-catalog].
-*   Code and configurations SHOULD maintain vendor neutrality and avoid
-    coupling to specific implementations.
+*   Agents SHOULD remove those smells with refactorings from the [Refactoring
+    catalog][refactoring-catalog].
+*   Code and configurations SHOULD prefer vendor-neutral options unless they
+    add complexity.
 *   Scripts targeting `/bin/sh` MUST adhere to the [Portable Operating System
     Interface (POSIX) Shell Command Language][posix-shell].
 *   Tests SHOULD adhere to [Software Engineering at Google: Testing
@@ -36,15 +36,16 @@ where its condition does not hold.
 
 ## Guardrails
 
-*   Agents MUST answer questions and investigations without editing files.
+*   Agents MUST answer questions and investigations without editing
+    persistent files.
 *   Unless explicitly requested, agents MUST ask before irreversible actions,
-    external side effects, or VCS-history changes.
+    external side effects, or VCS-history rewrites.
 *   Agents MUST NOT commit ad-hoc workarounds or technical debt unless
-    unavoidable and approved by the user with the reason documented.
+    unavoidable and approved by the user, with a comment stating why.
 *   Agents MUST NOT add AI attribution trailers, pull request footers, or
     session URLs unless the project explicitly requires them.
-*   After three failed attempts or recurring errors, agents SHOULD stop and
-    consult the user.
+*   When the same step fails three times, agents SHOULD stop and consult the
+    user.
 *   Agents SHOULD verify user premises against observed evidence and raise
     technical objections rather than agreeing uncritically.
 
