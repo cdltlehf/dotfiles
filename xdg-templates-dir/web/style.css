@@ -1016,7 +1016,8 @@
     cursor: pointer;
     transition:
       border-color 0.15s ease,
-      background-color 0.15s ease;
+      background-color 0.15s ease,
+      box-shadow 0.15s ease;
   }
 
   input:is([type="checkbox"], [type="radio"])::before {
@@ -1033,9 +1034,11 @@
     border-color: var(--fg);
   }
 
-  input:is([type="checkbox"], [type="radio"]):not(:checked, :disabled):hover,
-  label:hover > input:is([type="checkbox"], [type="radio"]):not(:checked, :disabled) {
-    background: var(--bg-subtle);
+  :where(
+    input:is([type="checkbox"], [type="radio"]):not(:disabled):hover,
+    label:hover > input:is([type="checkbox"], [type="radio"]):not(:disabled)
+  ) {
+    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
   }
 
   input:is([type="checkbox"], [type="radio"]):checked::after {
@@ -1085,31 +1088,32 @@
   }
 
   input[type="range"]::-webkit-slider-runnable-track {
-    height: 0.75rem;
-    border: var(--rule-strong);
+    height: 0.25rem;
+    border: var(--rule);
     border-radius: 0;
     background: var(--bg);
   }
 
   input[type="range"]::-moz-range-track {
-    height: 0.75rem;
-    border: var(--rule-strong);
+    height: 0.25rem;
+    border: var(--rule);
     border-radius: 0;
     background: var(--bg);
   }
 
   input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none;
-    width: 0.75rem;
-    height: calc(0.75rem - 2px);
+    width: 0.625rem;
+    height: 1rem;
+    margin-block-start: calc((0.25rem - 2px - 1rem) / 2);
     border: none;
     border-radius: 0;
     background: var(--fg);
   }
 
   input[type="range"]::-moz-range-thumb {
-    width: 0.75rem;
-    height: calc(0.75rem - 2px);
+    width: 0.625rem;
+    height: 1rem;
     border: none;
     border-radius: 0;
     background: var(--fg);
@@ -1119,12 +1123,15 @@
     -webkit-appearance: none;
     appearance: none;
     position: relative;
+    flex-shrink: 0;
     width: 1em;
     height: 1em;
-    padding: 2px;
+    margin: 0;
+    padding: 1px;
     border: var(--rule);
     border-radius: 0;
     background: var(--bg);
+    font: inherit;
     vertical-align: middle;
     cursor: pointer;
   }
