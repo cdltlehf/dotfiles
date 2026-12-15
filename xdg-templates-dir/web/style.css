@@ -1033,6 +1033,16 @@
     border-color: var(--fg);
   }
 
+  input:is([type="checkbox"], [type="radio"]):not(:disabled):hover,
+  label:hover > input:is([type="checkbox"], [type="radio"]):not(:disabled) {
+    border-color: var(--fg);
+  }
+
+  input:is([type="checkbox"], [type="radio"]):checked:not(:disabled):hover,
+  label:hover > input:is([type="checkbox"], [type="radio"]):checked:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--fg);
+  }
+
   input:is([type="checkbox"], [type="radio"]):checked::after {
     content: "";
     position: absolute;
