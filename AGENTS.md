@@ -25,6 +25,10 @@ files take precedence over this document.
         individual classes, functions, or other names, except from `typing`,
         `collections.abc`, and `typing_extensions`, as section 2.2 of the
         [Google Python Style Guide][google-python-style] requires.
+*   Types SHOULD make invalid states unrepresentable. When the values one
+    field may take depend on another field, such as a reason that belongs to
+    one result, the type SHOULD be a tagged union with a discriminator rather
+    than one record of independent fields.
 *   Services SHOULD adhere to [The Twelve-Factor App][twelve-factor].
 *   HTTP Model Context Protocol (MCP) servers SHOULD use stateless transport
     unless per-session state or server-to-client requests are required.
