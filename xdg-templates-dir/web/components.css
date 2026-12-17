@@ -18,7 +18,7 @@
   }
 
   button[data-destructive]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
-    box-shadow: 0 0 0 4px color-mix(in oklch, var(--red) 15%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 8%, transparent);
   }
 
   button[data-destructive]:is(:disabled, [aria-disabled="true"]) {

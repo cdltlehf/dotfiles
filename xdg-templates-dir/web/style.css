@@ -895,7 +895,7 @@
     button,
     input:is([type="button"], [type="submit"], [type="reset"])
   ):hover:not(:disabled) {
-    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--fg) 8%, transparent);
   }
 
   select:not([multiple], [size]) {
@@ -1035,7 +1035,7 @@
     input:is([type="checkbox"], [type="radio"]):not(:disabled):hover,
     label:hover > input:is([type="checkbox"], [type="radio"]):not(:disabled)
   ) {
-    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--fg) 8%, transparent);
   }
 
   input:is([type="checkbox"], [type="radio"]):checked::after {
@@ -1119,11 +1119,11 @@
   }
 
   input[type="range"]:not(:disabled):hover::-webkit-slider-thumb {
-    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--fg) 8%, transparent);
   }
 
   input[type="range"]:not(:disabled):hover::-moz-range-thumb {
-    box-shadow: 0 0 0 4px color-mix(in oklch, var(--fg) 15%, transparent);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--fg) 8%, transparent);
   }
 
   input[type="color"] {
@@ -1148,7 +1148,7 @@
 
   input[type="color"]:not(:disabled):hover,
   label:hover > input[type="color"]:not(:disabled) {
-    background-color: color-mix(in oklch, var(--fg) 15%, transparent);
+    background-color: color-mix(in srgb, var(--fg) 8%, transparent);
   }
 
   input[type="color"]::-webkit-color-swatch-wrapper {
