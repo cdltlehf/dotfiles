@@ -58,6 +58,7 @@ order-by-type = false
 single-line-exclusions = ["collections.abc", "typing", "typing_extensions"]
 
 [lint.per-file-ignores]
+"skills/*/references/**/*" = ["missing-copyright-notice"]
 "tests/**/*" = [
   "assert",
   "implicit-namespace-package",

@@ -1,7 +1,10 @@
 # Agent instructions
 
-The key words in this document are to be interpreted as described in
-[BCP 14][bcp-14] (RFC 2119 and RFC 8174).
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+"SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+"OPTIONAL" in this document are to be interpreted as described in
+[BCP 14][bcp-14] [RFC2119] [RFC8174] when, and only when, they appear in
+all capitals, as shown here.
 
 Project instructions take precedence over this document. A rule does not apply
 where its condition does not hold.
@@ -11,6 +14,8 @@ where its condition does not hold.
 *   Prompts and specifications SHOULD adhere to [BCP 14][bcp-14].
 *   Prompts SHOULD adhere to the
     [OpenAI Prompt Engineering Guide][openai-prompt-guide].
+*   Questions for the OpenAI Decisions API SHOULD adhere to the
+    [OpenAI Decisions guide][openai-decisions-guide].
 *   Agent instructions SHOULD adhere to [AGENTS.md][agents-md].
 *   Agent skills SHOULD adhere to the
     [Agent Skills specification][agent-skills].
@@ -34,6 +39,20 @@ where its condition does not hold.
     workarounds, and strengthen existing tests or checks rather than adding
     redundant ones.
 
+## Review criteria
+
+*   Before finalizing non-trivial work, agents SHOULD evaluate the applicable
+    criteria below, using parallel independent subagents when available:
+    *   Correctness: accurate, valid, and conforming to stated intent.
+    *   Completeness: covers all required cases.
+    *   Clarity: unambiguous and easy to understand.
+    *   Conciseness: brief and free of unnecessary content.
+    *   Robustness: handles edge cases, unexpected inputs, and failures.
+    *   Consistency: free of internal contradictions and aligned with existing
+        conventions.
+*   Agents SHOULD fix findings and re-evaluate affected criteria until a review
+    pass finds no material issues.
+
 ## Guardrails
 
 *   Agents MUST answer questions and investigations without editing
@@ -54,6 +73,7 @@ where its condition does not hold.
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [code-smells]: https://refactoring.guru/refactoring/smells
 [google-eng-practices]: https://google.github.io/eng-practices/README.md
+[openai-decisions-guide]: https://developers.openai.com/api/docs/guides/decisions.md
 [openai-prompt-guide]: https://developers.openai.com/api/docs/guides/prompt-engineering.md
 [posix-shell]: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html
 [refactoring-catalog]: https://refactoring.com/catalog/

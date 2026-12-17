@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+# Service image. Pass secrets at run time; the image holds none.
+# Build with -f Containerfile so Docker finds this file too.
+
+FROM ghcr.io/astral-sh/uv:0.13 AS uv
+
+FROM docker.io/library/python:3.15-slim
+
+COPY --from=uv /uv /usr/local/bin/uv
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_NO_DEV=1 \
+    UV_PYTHON_DOWNLOADS=never \
+    PATH=/app/.venv/bin:$PATH
+
+WORKDIR /app
+
+# Dependencies first, so source edits reuse this layer.
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --locked --no-install-project
+
+COPY src ./src
+RUN uv sync --locked
+
+USER nobody
+ENV HOST=0.0.0.0 \
+    PORT=8000
+EXPOSE 8000
+# Replace with the project's console script.
+CMD ["app"]

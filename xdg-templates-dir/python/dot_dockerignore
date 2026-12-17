@@ -1,0 +1,9 @@
+# Allowlist: exclude everything, then re-include what the build copies.
+# Podman and Docker both read .dockerignore; Docker ignores .containerignore.
+# https://docs.docker.com/build/concepts/context/
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+**/__pycache__

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0036
 date: 2026-11-27
 ---
 
@@ -23,7 +23,7 @@ Chosen option: "GitHub Flow," because the repository ships no releases, so `deve
 * Work happens on `feature/*` branches from `main` and reaches `main` by merge.
 * The `no-commit-to-branch` hook blocks direct commits to `main`.
 * `.gitflow` shares the git-flow-next `github` preset, so `git flow feature start` and `finish` keep working.
-* The templates keep Git Flow, as ADR 0003 decided for them.
+* The templates keep Git Flow, as ADR 0003 decided for them, until [ADR 0035](0035-offer-three-branching-models.md) offers three models.
 
 ### Consequences
 

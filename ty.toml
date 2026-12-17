@@ -1,0 +1,5 @@
+[[overrides]]
+include = ["skills/*/references/**"]
+
+[overrides.rules]
+import-not-found = "ignore"

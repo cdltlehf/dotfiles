@@ -1,7 +1,10 @@
 # Agent instructions
 
-The key words in this document are to be interpreted as described in [BCP
-14][bcp-14] (RFC 2119 and RFC 8174).
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
+"SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
+"OPTIONAL" in this document are to be interpreted as described in
+[BCP 14][bcp-14] [RFC2119] [RFC8174] when, and only when, they appear in
+all capitals, as shown here.
 
 Existing project conventions, configured tools, and more specific instruction
 files take precedence over this document.
@@ -68,10 +71,11 @@ files take precedence over this document.
 
 *   Newly created files SHOULD start from the templates in `XDG_TEMPLATES_DIR`
     ([xdg-user-dirs][xdg-user-dirs]) when it is set and contains a template
-    with the same file name or extension.
-*   Agents SHOULD make changes on a short-lived topic branch off the default
-    branch, named after the project's existing pattern, as in [Git
-    Flow][git-flow] or [GitHub Flow][github-flow].
+    with the same filename or extension.
+*   Agents SHOULD branch, commit, and merge by the project's branching model,
+    such as [trunk-based development][trunk], [GitHub Flow][github-flow], or
+    [Git Flow][git-flow], and name branches after the project's existing
+    pattern.
 *   Commit messages SHOULD adhere to [Conventional
     Commits][conventional-commits].
 *   Commit message subjects SHOULD be at most 50 characters, as
@@ -114,6 +118,7 @@ files take precedence over this document.
 [madr]: https://adr.github.io/madr/
 [macos-library]: https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/MacOSXDirectories/MacOSXDirectories.html
 [semver]: https://semver.org/spec/v2.0.0.md
+[trunk]: https://trunkbaseddevelopment.com/
 [twelve-factor]: https://12factor.net/
 [usability-heuristics]: https://www.nngroup.com/articles/ten-usability-heuristics/
 [wai-aria]: https://www.w3.org/TR/wai-aria/

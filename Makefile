@@ -75,13 +75,18 @@ upgrade: update ## Update package indexes and upgrade tools
 
 .PHONY: clean
 clean: TARGET_DIRS := $(XDG_CONFIG_HOME) $(XDG_TEMPLATES_DIR) $(BIN_DIR) $(CURDIR)
+# Skill directories also hold installed skills, so only their top level is cleaned.
+clean: SHALLOW_DIRS := $(HOME) $(HOME)/.agents/skills $(HOME)/.claude/skills
 clean: ## Clean dangling symlinks, setup backups, and cache
 	@for d in $(TARGET_DIRS); do \
 		[[ -d "$$d" ]] || continue; \
 		symlinks -dr "$$d" | grep -v '^absolute:' || true; \
 		find "$$d" -name "*.dotfiles-*.bak" -prune -exec rm -rf {} +; \
 	done
-	@symlinks -d "$(HOME)" | grep -v '^absolute:' || true
+	@for d in $(SHALLOW_DIRS); do \
+		[[ -d "$$d" ]] || continue; \
+		symlinks -d "$$d" | grep -v '^absolute:' || true; \
+	done
 	@find "$(HOME)" -maxdepth 1 -name ".*.dotfiles-*.bak" -exec rm -rf {} +
 	@rm -rf "$(XDG_CACHE_HOME)/evalcache"
 

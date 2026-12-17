@@ -1,0 +1,39 @@
+# /// script
+# requires-python = ">=3.13"
+# dependencies = ['fastapi', 'httpx']
+# ///
+"""Route and OpenAPI schema testing with ASGITransport and MockTransport."""
+
+import http
+
+import fastapi
+import httpx
+
+
+async def test_create_item(app: fastapi.FastAPI) -> None:
+    """Exercise routes via ASGITransport and fake clients via MockTransport."""
+    async with (
+        httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _request: httpx.Response(http.HTTPStatus.OK, json={}),
+            ),
+        ) as fake_client,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as client,
+    ):
+        app.state.client = fake_client
+        response = await client.post("/v1/items", json={"name": "widget"})
+        if response.status_code != http.HTTPStatus.OK:
+            raise AssertionError(response.text)
+        # Verify oneOf and discriminator in /openapi.json.
+        schema = await client.get("/openapi.json")
+        if schema.status_code != http.HTTPStatus.OK:
+            raise AssertionError(schema.text)
+        response_schema = schema.json()["components"]["schemas"]["ItemResponse"]
+        if (
+            "oneOf" not in response_schema
+            or "discriminator" not in response_schema
+        ):
+            raise AssertionError(response_schema)

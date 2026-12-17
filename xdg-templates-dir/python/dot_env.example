@@ -1,0 +1,7 @@
+# Settings the service reads from the environment (https://12factor.net/config).
+# Copy this file to .env and fill it in; make reads .env, and a container takes
+# each with -e. Required settings are blank; optional ones show their default.
+
+# LOG_LEVEL=INFO
+# HOST=127.0.0.1
+# PORT=8000

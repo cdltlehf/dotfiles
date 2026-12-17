@@ -1,0 +1,18 @@
+# Settings and secrets come from .env when it exists.
+# https://docs.astral.sh/uv/reference/cli/#uv-run (--env-file)
+ENV_FILE ?= .env
+RUN := uv run $(if $(wildcard $(ENV_FILE)),--env-file $(ENV_FILE))
+
+# Any OCI image builder with a docker-compatible CLI.
+CONTAINER ?= $(firstword $(shell command -v podman docker))
+IMAGE ?= $(notdir $(CURDIR))
+
+##@ Run
+
+.PHONY: serve
+serve: ## Serve the app at http://127.0.0.1:8000
+	$(RUN) app
+
+.PHONY: image
+image: ## Build the container image
+	$(CONTAINER) build -f Containerfile -t $(IMAGE) .
