@@ -53,10 +53,11 @@ files take precedence over this document.
     *   Interfaces MUST conform to [W3C Web Content Accessibility Guidelines
         (WCAG) 2.2][wcag-2.2] Level AA and MAY meet Level AAA criteria where
         feasible.
-    *   When agents derive or adjust palette colors, they SHOULD compute in a
-        perceptually uniform color space, such as Oklab or Oklch; translucent
-        state overlays MAY mix in `srgb` or `srgb-linear`. Existing color
-        formats MAY remain.
+    *   When agents derive or mix colors, they SHOULD choose a color space
+        matching the operation: a perceptually uniform space (such as Oklab
+        or Oklch) for palette derivation and interpolation, and `srgb` or
+        `srgb-linear` for optical alpha blending. Existing color formats MAY
+        remain.
 
 ## File conventions
 
