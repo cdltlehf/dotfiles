@@ -43,6 +43,19 @@ Then read only the reference for that model:
 *   This skill does not pick version numbers or tag formats. Follow the
     repository's release tooling, or ask the user.
 
+## Clean up branches
+
+1.  Prune stale remote-tracking refs with `git fetch --prune`.
+2.  Identify cleanup candidates without deleting configured base branches
+    (`main`, `develop`, or `HEAD`):
+    *   Merged local branches: `git branch --merged <base>`
+    *   Local branches whose upstream is gone: `git branch -vv` (`: gone]`,
+        which also catches squash-merged branches deleted on the remote)
+3.  Agents MUST list the candidate branches and ask the user before deleting
+    any local or remote branch (use `git branch -d` for merged branches, and
+    only use `git branch -D` or `git push <remote> --delete` when explicitly
+    confirmed).
+
 ## Set up git flow
 
 If the user chooses GitHub Flow or git flow and `git flow version` reports
