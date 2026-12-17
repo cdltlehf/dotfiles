@@ -55,7 +55,6 @@ files take precedence over this document.
         feasible.
     *   When agents derive or mix colors, they SHOULD use `oklch` for palette
         derivation and interpolation, and `srgb` for optical alpha blending.
-        Existing color formats MAY remain.
 
 ## File conventions
 
