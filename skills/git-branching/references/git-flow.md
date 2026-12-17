@@ -46,4 +46,4 @@ git flow hotfix finish <version>  # merge into both base branches, tag it
 ```
 
 `finish` may push depending on `gitflow.*.finish.push`. Check that setting
-first, and pass `--nopush` or ask the user before running `finish` if it pushes.
+first, and pass `--no-push` or ask the user before running `finish` if it pushes.

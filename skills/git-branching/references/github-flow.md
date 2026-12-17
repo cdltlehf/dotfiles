@@ -14,7 +14,7 @@ See [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flo
     git flow feature finish <name>    # local merge into main, delete branch
     ```
 
-    Check `gitflow.*.finish.push` before running `finish`, and pass `--nopush`
+    Check `gitflow.*.finish.push` before running `finish`, and pass `--no-push`
     or ask the user if it pushes. For a pull request, push the branch and open
     the PR instead of running `finish`. Without git flow, follow the branch
     prefix that the repository already uses.
