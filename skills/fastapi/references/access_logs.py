@@ -22,13 +22,19 @@ def register_access_log(app: fastapi.FastAPI) -> None:
         request: fastapi.Request,
         call_next: Callable[[fastapi.Request], Awaitable[fastapi.Response]],
     ) -> fastapi.Response:
-        response = await call_next(request)
-        level = logging.DEBUG if request.url.path in _QUIET else logging.INFO
-        _access.log(
-            level,
-            '"%s %s" %d',
-            request.method,
-            request.url.path,
-            response.status_code,
-        )
+        status_code = 500
+        try:
+            response = await call_next(request)
+            status_code = response.status_code
+        finally:
+            level = (
+                logging.DEBUG if request.url.path in _QUIET else logging.INFO
+            )
+            _access.log(
+                level,
+                '"%s %s" %d',
+                request.method,
+                request.url.path,
+                status_code,
+            )
         return response

@@ -41,17 +41,9 @@ where its condition does not hold.
 
 ## Review criteria
 
-*   Before finalizing non-trivial work, agents SHOULD evaluate the applicable
-    criteria below, using parallel independent subagents when available:
-    *   Correctness: accurate, valid, and conforming to stated intent.
-    *   Completeness: covers all required cases.
-    *   Clarity: unambiguous and easy to understand.
-    *   Conciseness: brief and free of unnecessary content.
-    *   Robustness: handles edge cases, unexpected inputs, and failures.
-    *   Consistency: free of internal contradictions and aligned with existing
-        conventions.
-*   Agents SHOULD fix findings and re-evaluate affected criteria until a review
-    pass finds no material issues.
+*   Before finalizing non-trivial work, agents SHOULD evaluate it with the
+    `general-review` skill, fixing material findings and re-evaluating until
+    no material issues remain.
 
 ## Guardrails
 

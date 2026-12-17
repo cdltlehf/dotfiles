@@ -12,24 +12,27 @@ the `pydantic` skill.
 
 ### API boundary
 
-* Request and response bodies MUST NOT subclass domain models.
-* Routes SHOULD convert between transport and domain models at the boundary.
-* Responses SHOULD omit internal fields and log them instead.
-* Required fields SHOULD omit defaults.
-* Breaking schema changes MUST include `BREAKING CHANGE:` in the commit.
+*   Request and response bodies MUST NOT subclass domain models.
+*   Routes SHOULD convert between transport and domain models at the boundary.
+*   Responses SHOULD omit internal fields and log them instead.
+*   Required fields SHOULD omit defaults (except `Literal` union
+    discriminators).
+*   Breaking schema changes MUST include `BREAKING CHANGE:` in the commit.
 
 ### Routes and runtime
 
-*   Routes SHOULD follow `AIP-133`, `AIP-233` `:batchCreate`, and `AIP-136`
-    `:verb`.
+*   Routes SHOULD follow `AIP-133` (`POST /v1/<resources>`), `AIP-233`
+    (`POST /v1/<resources>:batchCreate`), and `AIP-136`
+    (`POST /v1/<resources>[/<id>]:<verb>`).
 *   Request bodies SHOULD define named OpenAPI examples per call pattern.
 *   Routes SHOULD map shared domain errors to `http.HTTPStatus` codes via
     `app.exception_handler` and declare `responses=`.
 *   Batch endpoints SHOULD return one result or error per item in order.
 *   Configuration SHOULD load once through a `pydantic_settings.BaseSettings`
     model passed into `create_app`.
-*   Shared clients and data SHOULD load once in `lifespan`, and routes SHOULD
-    read them via `fastapi.Depends`.
+*   Shared clients and data SHOULD load once in `lifespan` (or be injected
+    into `create_app` for testing), and routes SHOULD read them via
+    `fastapi.Depends`.
 *   Tests SHOULD verify schema changes against `/openapi.json` for `oneOf` and
     `discriminator`.
 *   Services SHOULD log one line per event to stdout via `LOG_LEVEL`, and log

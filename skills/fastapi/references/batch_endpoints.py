@@ -5,10 +5,19 @@
 """Batch endpoints returning one result or error per item in order."""
 
 import asyncio
+import enum
 import http
+from typing import Annotated, Literal
 
 import fastapi
 import pydantic
+
+
+class BatchStatus(enum.StrEnum):
+    """Per-item batch outcome status."""
+
+    OK = enum.auto()
+    ERROR = enum.auto()
 
 
 class CreateItemRequest(pydantic.BaseModel):
@@ -24,6 +33,7 @@ class ItemResult(pydantic.BaseModel):
 
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
 
+    status: Literal[BatchStatus.OK] = BatchStatus.OK
     id: str
 
 
@@ -41,7 +51,14 @@ class Failure(pydantic.BaseModel):
 
     model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
 
+    status: Literal[BatchStatus.ERROR] = BatchStatus.ERROR
     error: Error
+
+
+type BatchItemOutcome = Annotated[
+    ItemResult | Failure,
+    pydantic.Field(discriminator="status"),
+]
 
 
 class BatchCreateItemsRequest(pydantic.BaseModel):
@@ -63,13 +80,14 @@ router = fastapi.APIRouter()
 @router.post("/v1/items:batchCreate")
 async def batch_create_items(
     batch: BatchCreateItemsRequest,
-) -> list[ItemResult | Failure]:
-    """Catch expected domain errors per item and re-raise unexpected ones."""
+) -> list[BatchItemOutcome]:
+    """Catch expected domain errors per item and raise unexpected ones."""
     outcomes = await asyncio.gather(
         *map(_create_item, batch.requests),
         return_exceptions=True,
     )
-    results: list[ItemResult | Failure] = []
+    results: list[BatchItemOutcome] = []
+    unexpected: list[Exception] = []
     for outcome in outcomes:
         match outcome:
             case ItemResult():
@@ -80,6 +98,10 @@ async def batch_create_items(
                     message=str(outcome),
                 )
                 results.append(Failure(error=error))
-            case _:
+            case Exception():
+                unexpected.append(outcome)
+            case BaseException():
                 raise outcome
+    if unexpected:
+        raise ExceptionGroup("Unexpected batch item failures", unexpected)
     return results

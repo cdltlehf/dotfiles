@@ -43,21 +43,6 @@ files take precedence over this document.
         the target environment lacks Bash.
 *   Shell scripts SHOULD target Bash, unless the target environment lacks
     Bash, such as minimal containers or initramfs.
-*   Graphical and web user interfaces:
-    *   Agents MAY consult [Ten Principles for Good Design][good-design] for
-        visual design and structure.
-    *   Agents MAY consult [10 Usability Heuristics for User Interface
-        Design][usability-heuristics] for interactive behavior and usability.
-    *   Markup SHOULD use semantic elements and avoid generic containers, such
-        as `<div>` and `<span>`, when a semantic element exists.
-    *   Accessible markup and dynamic states SHOULD adhere to [W3C Web
-        Accessibility Initiative Accessible Rich Internet Applications
-        (WAI-ARIA)][wai-aria] when native semantic elements are insufficient.
-    *   Interfaces MUST conform to [W3C Web Content Accessibility Guidelines
-        (WCAG) 2.2][wcag-2.2] Level AA and MAY meet Level AAA criteria where
-        feasible.
-    *   When agents derive or mix colors, they SHOULD use `oklch` for palette
-        derivation and interpolation, and `srgb` for optical alpha blending.
 
 ## File conventions
 
@@ -111,7 +96,6 @@ files take precedence over this document.
 [github-flow]: https://docs.github.com/en/get-started/using-github/github-flow.md
 [gnu-make]: https://www.gnu.org/software/make/manual/html_node/Implicit-Variables.html
 [gnu-targets]: https://www.gnu.org/prep/standards/html_node/Standard-Targets.html
-[good-design]: https://www.vitsoe.com/us/about/good-design
 [google-doc-style]: https://developers.google.com/style
 [google-python-style]: https://google.github.io/styleguide/pyguide.md
 [google-style-guides]: https://google.github.io/styleguide/README.md
@@ -120,9 +104,6 @@ files take precedence over this document.
 [semver]: https://semver.org/spec/v2.0.0.md
 [trunk]: https://trunkbaseddevelopment.com/
 [twelve-factor]: https://12factor.net/
-[usability-heuristics]: https://www.nngroup.com/articles/ten-usability-heuristics/
-[wai-aria]: https://www.w3.org/TR/wai-aria/
-[wcag-2.2]: https://www.w3.org/TR/WCAG22/
 [xdg-basedir]: https://specifications.freedesktop.org/basedir-spec/latest/
 [xdg-user-dirs]: https://gitlab.freedesktop.org/xdg/xdg-user-dirs
 

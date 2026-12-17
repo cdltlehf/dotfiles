@@ -18,12 +18,16 @@ async def test_create_item(app: fastapi.FastAPI) -> None:
                 lambda _request: httpx.Response(http.HTTPStatus.OK, json={}),
             ),
         ) as fake_client,
+        app.router.lifespan_context(app),
         httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
         ) as client,
     ):
         app.state.client = fake_client
+        health = await client.get("/healthz")
+        if health.status_code != http.HTTPStatus.OK:
+            raise AssertionError(health.text)
         response = await client.post("/v1/items", json={"name": "widget"})
         if response.status_code != http.HTTPStatus.OK:
             raise AssertionError(response.text)

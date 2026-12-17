@@ -7,18 +7,22 @@ description: Trace introducing commits with git log and git blame before fixing 
 
 Trace the introducing commits before changing or deleting unfamiliar code.
 
-1.  **Trace:** find the commit that introduced the behavior and any later
-    commit that changed it, using the commands below. If the history gives no
-    reason, agents MUST report the intent as unknown.
-2.  **Inspect scope:** read each commit's message and full diff, and follow a
-    linked pull request or issue. Note which code, UI, tests, and
-    configuration changed together.
+1.  **Trace:** check for shallow history (`git rev-parse --is-shallow-repository`)
+    first, then find the commit that introduced the behavior and any later
+    commit that changed it, using the commands below. If history is truncated
+    or gives no reason, agents MUST report the intent as unknown rather than
+    attributing a graft commit as the origin.
+2.  **Inspect scope:** read each commit's message and relevant diff paths
+    (summarizing oversized commits), and follow a linked pull request or issue
+    when available. Note which code, UI, tests, and configuration changed
+    together.
 3.  **Act cleanly:**
     *   **For defects or regressions:** agents SHOULD fix the root cause shown
         by the introducing commit and strengthen existing tests rather than
         patching symptoms.
-    *   **For removals:** agents SHOULD remove all related code, UI, tests, and
-        configuration from the traced scope cleanly.
+    *   **For removals:** verify no remaining callers, dependents, or active
+        features rely on the traced scope, then remove all related code, UI,
+        tests, and configuration cleanly.
 4.  **Report:** list each commit that you relied on with its hash and subject.
 
 ```shell
@@ -26,8 +30,8 @@ Trace the introducing commits before changing or deleting unfamiliar code.
 git blame -w -C -C -M -L 10,20 -- <file>
 # Every commit that changed the lines.
 git log -L 10,20:<file>
-# When a string appeared or vanished, including deleted code.
-git log -S'<string>' --all -- <file>
+# When a string appeared or vanished (add --all to search unmerged/deleted refs).
+git log -S'<string>' --follow -- <file>
 # History across renames.
 git log --follow -- <file>
 # A file before its deletion commit.

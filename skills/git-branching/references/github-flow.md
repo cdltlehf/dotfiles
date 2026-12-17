@@ -6,15 +6,18 @@ See [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flo
     from `main`: "Make a separate branch for each set of unrelated changes."
     Branch protection or a hook such as `no-commit-to-branch` often enforces
     this.
-*   With git flow initialized, start and finish branches through it, so the
-    repository's flow hooks run:
+*   With git flow initialized, start branches through it and finish local
+    merges through it, so the repository's flow hooks run:
 
     ```sh
     git flow feature start <name>     # from main
-    git flow feature finish <name>    # merge into main, delete the branch
+    git flow feature finish <name>    # local merge into main, delete branch
     ```
 
-    Without it, follow the branch prefix that the repository already uses.
+    Check `gitflow.*.finish.push` before running `finish`, and pass `--nopush`
+    or ask the user if it pushes. For a pull request, push the branch and open
+    the PR instead of running `finish`. Without git flow, follow the branch
+    prefix that the repository already uses.
 *   Before a branch lands, agents MUST ask the user whether it lands through a
     pull request or a local merge. The source lands changes through pull
     requests, and GitHub's "default merge method creates a merge commit"

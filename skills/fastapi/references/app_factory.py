@@ -42,16 +42,21 @@ async def healthz(client: ClientDep) -> dict[str, bool]:
 
 def create_app(
     settings: Settings,
-    client: httpx.AsyncClient,
+    client: httpx.AsyncClient | None = None,
 ) -> fastapi.FastAPI:
-    """Inject settings and clients, and load shared data in lifespan."""
+    """Inject settings and optional test clients; manage runtime in lifespan."""
 
     @contextlib.asynccontextmanager
     async def lifespan(app: fastapi.FastAPI) -> AsyncGenerator[None]:
         app.state.data = await fastapi.concurrency.run_in_threadpool(_load_data)
-        yield
+        if client is not None:
+            app.state.client = client
+            yield
+        else:
+            async with httpx.AsyncClient() as managed_client:
+                app.state.client = managed_client
+                yield
 
     app = fastapi.FastAPI(title=settings.title, lifespan=lifespan)
-    app.state.client = client
     app.include_router(router)
     return app

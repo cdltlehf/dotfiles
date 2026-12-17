@@ -25,8 +25,8 @@ Check once per repository, in this order, and stop at the first answer:
 3.  **Evidence.** Infer the model from evidence such as a `develop` branch, a
     `no-commit-to-branch` hook, or merge commits on `main`. Agents MUST show
     the inference and its evidence to the user and wait for confirmation
-    before acting on it. With no model confirmed, agents MUST NOT commit on
-    `main` or merge into it.
+    before acting on it. If no evidence exists, or with no model confirmed,
+    agents MUST ask the user and MUST NOT commit on `main` or merge into it.
 
 Then read only the reference for that model:
 [trunk-based development](references/trunk.md),
@@ -35,8 +35,8 @@ Then read only the reference for that model:
 
 ## Rules for every model
 
-*   Agents MUST ask the user before merging a branch into `main` or `develop`,
-    and SHOULD show the commits to land:
+*   Agents MUST ask the user before merging a branch into a configured base
+    branch (such as `main` or `develop`), and SHOULD show the commits to land:
     `git log --oneline <base>..<branch>`.
 *   Agents MUST ask the user before pushing.
 *   Agents MUST NOT rewrite pushed history.

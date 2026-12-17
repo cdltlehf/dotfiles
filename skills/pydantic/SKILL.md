@@ -11,7 +11,8 @@ Project instructions take precedence over these conventions.
 
 *   Data-only models SHOULD set `frozen=True`.
 *   Strict boundary models SHOULD set `extra="forbid"`.
-*   Field descriptions SHOULD use attribute docstrings.
+*   Field descriptions SHOULD use attribute docstrings with
+    `use_attribute_docstrings=True`.
 *   Reusable field constraints SHOULD use `Annotated` type aliases.
 *   Mutually exclusive states SHOULD be separate classes in a tagged union.
 *   Union discriminators SHOULD use `Literal[Enum.MEMBER]`.
