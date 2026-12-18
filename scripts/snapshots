@@ -1,7 +1,10 @@
 #!/bin/sh
 #
-# Pins each `# snapshot:<protocol>:<input>` comment in scripts/downloads to
-# the latest value of its input.
+# Pins each `# snapshot:<protocol>:<input>` comment in the tracked files under
+# the given paths, or in the whole repository, to the latest value of its
+# input.
+#
+# Reference: https://github.com/opencontainers/distribution-spec/blob/main/spec.md
 
 set -o nounset
 set -o errexit
@@ -11,6 +14,29 @@ readonly BASE_DIR
 
 # shellcheck source=scripts/lib.sh
 . "${BASE_DIR}/scripts/lib.sh"
+
+readonly MANIFEST_TYPES="application/vnd.oci.image.index.v1+json, \
+application/vnd.docker.distribution.manifest.list.v2+json, \
+application/vnd.oci.image.manifest.v1+json, \
+application/vnd.docker.distribution.manifest.v2+json"
+
+# Prints the digest of an image manifest, using an anonymous token when the
+# registry asks for one.
+manifest_digest() {
+  _url="https://$1/v2/$2/manifests/$3"
+  _challenge="$(curl -sSI -H "Accept: ${MANIFEST_TYPES}" "${_url}" |
+    tr -d '\r' | sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: Bearer //p')"
+  if [ -n "${_challenge}" ]; then
+    _realm="$(printf '%s' "${_challenge}" | sed -n 's/.*realm="\([^"]*\)".*/\1/p')"
+    _service="$(printf '%s' "${_challenge}" | sed -n 's/.*service="\([^"]*\)".*/\1/p')"
+    _token="$(curl -fsS "${_realm}?service=${_service}&scope=repository:$2:pull" |
+      sed -n 's/.*"\(access_\)\{0,1\}token" *: *"\([^"]*\)".*/\2/p')"
+    curl -fsSI -H "Accept: ${MANIFEST_TYPES}" -H "Authorization: Bearer ${_token}" "${_url}"
+  else
+    curl -fsSI -H "Accept: ${MANIFEST_TYPES}" "${_url}"
+  fi | tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: //p'
+  unset _url _challenge _realm _service _token
+}
 
 # Prints the value that a `# snapshot:<protocol>:<input>` comment pins.
 resolve_snapshot() {
@@ -29,9 +55,18 @@ resolve_snapshot() {
         END { print head ? head : peeled ? peeled : any }
       '
     ;;
+  container)
+    _registry="${_input%%/*}"
+    _repository="${_input#*/}"
+    _tag="${_repository##*:}"
+    _repository="${_repository%:*}"
+    [ "${_registry}" != docker.io ] || _registry=registry-1.docker.io
+    _digest="$(manifest_digest "${_registry}" "${_repository}" "${_tag}")"
+    [ -z "${_digest}" ] || printf '%s@%s\n' "${_input}" "${_digest}"
+    ;;
   *) die "Unknown snapshot protocol: ${_protocol}" ;;
   esac
-  unset _protocol _input _repo _ref
+  unset _protocol _input _repo _ref _registry _repository _tag _digest
 }
 
 # Replaces the quoted value below each snapshot comment in a file.
@@ -42,11 +77,11 @@ upgrade_snapshots() {
     if [ -n "${_snapshot}" ]; then
       _value="$(resolve_snapshot "${_snapshot}")"
       [ -n "${_value}" ] || die "Cannot resolve snapshot:${_snapshot}"
-      _line="$(printf '%s\n' "${_line}" | sed "s/\"[^\"]*\"/\"${_value}\"/")"
+      _line="$(printf '%s\n' "${_line}" | sed "s|\"[^\"]*\"|\"${_value}\"|")"
       _snapshot=""
     fi
-    case "${_line}" in
-    "# snapshot:"*) _snapshot="${_line#"# snapshot:"}" ;;
+    case "${_line#"${_line%%[! ]*}"}" in
+    "# snapshot:"*) _snapshot="${_line#*"# snapshot:"}" ;;
     *) ;;
     esac
     printf '%s\n' "${_line}"
@@ -57,4 +92,10 @@ upgrade_snapshots() {
   unset _snapshot _upgraded _line _value
 }
 
-upgrade_snapshots "${BASE_DIR}/scripts/downloads"
+if [ "$#" -eq 0 ]; then
+  cd "${BASE_DIR}"
+  set -- .
+fi
+git grep -l -E '^ *# snapshot:' -- "$@" ':(top,exclude)docs' | while IFS= read -r file; do
+  upgrade_snapshots "${file}"
+done

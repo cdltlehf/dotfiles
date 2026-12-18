@@ -2,7 +2,12 @@
 # Reference: https://github.com/containers/krunkit
 # Reference: https://quay.io/repository/slopezpa/fedora-vgpu
 
-FROM quay.io/slopezpa/fedora-vgpu:latest AS base
+# snapshot:container:quay.io/slopezpa/fedora-vgpu:latest
+ARG FEDORA_VGPU="quay.io/slopezpa/fedora-vgpu:latest@sha256:d1fd35583d1c72bc7380bb977d5d51e70d70c77a2279a0412c2e6ac462f61f16"
+# snapshot:container:docker.io/library/node:alpine
+ARG NODE="docker.io/library/node:alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
+
+FROM ${FEDORA_VGPU} AS base
 
 FROM base AS builder
 RUN dnf -y install gcc-c++ cmake ninja-build git vulkan-loader-devel vulkan-headers glslc spirv-headers-devel spirv-tools-devel glslang-devel
@@ -11,7 +16,7 @@ WORKDIR /src
 RUN cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON \
     && cmake --build build -j 2 --config Release --target sd-server
 
-FROM docker.io/library/node:alpine AS webui
+FROM ${NODE} AS webui
 RUN apk add --no-cache git \
     && npm install -g pnpm \
     && git clone --depth 1 https://github.com/leejet/sdcpp-webui.git /webui \
