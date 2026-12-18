@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Atomic FFmpeg video tools: probe, image-to-video, concat, and audio merge."""
 
 import asyncio

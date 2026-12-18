@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Runs the package as a script."""
 
 from mcp_server import app

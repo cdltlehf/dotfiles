@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Shared type for MCP tool functions."""
 
 from collections.abc import Callable

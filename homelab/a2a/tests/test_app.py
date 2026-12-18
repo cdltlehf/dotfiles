@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Tests for the A2A server through its HTTP API."""
 
 import asyncio

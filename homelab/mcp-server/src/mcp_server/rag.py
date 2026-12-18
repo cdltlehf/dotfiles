@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Shared Markdown-section parser and SQLite embedding RAG index."""
 
 import array

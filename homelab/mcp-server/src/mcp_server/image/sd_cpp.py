@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Non-OpenAI adapter helpers for stable-diffusion.cpp backends."""
 
 import base64

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Runs an agent's conversation loop via Pydantic AI over A2A."""
 
 import asyncio

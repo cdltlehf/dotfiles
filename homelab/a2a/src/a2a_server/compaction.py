@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Conversation compaction for A2A agents."""
 
 from collections.abc import AsyncGenerator, Sequence

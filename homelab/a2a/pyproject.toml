@@ -13,7 +13,7 @@ dependencies = [
   "uvicorn>=0.30.0",
 ]
 description = "A2A server for the homelab agents"
-license = "MIT"
+license = "Beerware"
 name = "a2a-server"
 requires-python = ">=3.14"
 version = "0.1.0"

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Unit tests for web, audio, and image MCP tools."""
 
 import asyncio

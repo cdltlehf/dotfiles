@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Shared HTTP fetching, SSRF validation, and request URL helpers."""
 
 import asyncio

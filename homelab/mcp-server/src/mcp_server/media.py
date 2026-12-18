@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Shared media artifact storage, HTTP serving, and async job runner."""
 
 import asyncio

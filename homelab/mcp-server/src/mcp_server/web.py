@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Public web fetch, search, and cached page RAG tools for mcp-server."""
 
 import asyncio

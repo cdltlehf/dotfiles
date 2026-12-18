@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Image generation, editing, and serving tools for mcp-server."""
 
 import asyncio
