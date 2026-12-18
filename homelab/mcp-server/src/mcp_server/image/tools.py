@@ -142,6 +142,7 @@ class _ImageDeps:
     store: media.MediaStore
     model: str
     default_prompts: tuple[str, str]
+    lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 
 
 async def _generate_and_save(
@@ -149,21 +150,22 @@ async def _generate_and_save(
     output_path: pathlib.Path,
     spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> None:
-    if isinstance(spec, sd_cpp.HiresRequest):
-        image_bytes = await sd_cpp.generate_hires(
-            deps.openai_client,
-            deps.http_client,
-            spec,
-        )
-    else:
-        formatted, size = spec
-        response = await deps.openai_client.images.generate(
-            model=deps.model,
-            prompt=formatted,
-            size=size,
-            response_format="b64_json",
-        )
-        image_bytes = _decode_image_response(response)
+    async with deps.lock:
+        if isinstance(spec, sd_cpp.HiresRequest):
+            image_bytes = await sd_cpp.generate_hires(
+                deps.openai_client,
+                deps.http_client,
+                spec,
+            )
+        else:
+            formatted, size = spec
+            response = await deps.openai_client.images.generate(
+                model=deps.model,
+                prompt=formatted,
+                size=size,
+                response_format="b64_json",
+            )
+            image_bytes = _decode_image_response(response)
     await asyncio.to_thread(output_path.write_bytes, image_bytes)
 
 
@@ -206,13 +208,14 @@ async def _edit_and_save(
             max_bytes=media.MAX_IMAGE_BYTES,
         ),
     )
-    response = await deps.openai_client.images.edit(
-        model=deps.model,
-        image=source_bytes,
-        prompt=prompt,
-        size=size,
-        response_format="b64_json",
-    )
+    async with deps.lock:
+        response = await deps.openai_client.images.edit(
+            model=deps.model,
+            image=source_bytes,
+            prompt=prompt,
+            size=size,
+            response_format="b64_json",
+        )
     await asyncio.to_thread(
         output_path.write_bytes,
         _decode_image_response(response),
@@ -308,8 +311,8 @@ def _build_retrieval_tools(
 ) -> tuple[tool.Tool, ...]:
     async def get_image_result(
         job_id: media.JobId,
-    ) -> mcpserver.Image | media.JobStatus:
-        """Return a compressed preview image, or the job status."""
+    ) -> list[mcpserver.Image | str] | media.JobStatus:
+        """Return a compressed preview image with status text, or job status."""
         if job := store.jobs.get(job_id):
             await job.settle(media.POLL_WAIT_SECONDS)
             if job.status != media.JobState.COMPLETED:
@@ -325,7 +328,8 @@ def _build_retrieval_tools(
                 status=media.JobState.FAILED,
                 error=f"Job {job_id} not found.",
             )
-        return await asyncio.to_thread(_encode_inline_image, image_path)
+        image = await asyncio.to_thread(_encode_inline_image, image_path)
+        return [image, f"Completed image job {job_id}."]
 
     return (get_image_result,)
 
