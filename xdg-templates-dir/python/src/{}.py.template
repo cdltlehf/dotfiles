@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-NOASSERTION
 """Provides the command-line entry point."""
 
 import argparse

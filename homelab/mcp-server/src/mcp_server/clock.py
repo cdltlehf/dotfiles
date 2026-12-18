@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Time zone and clock tool for mcp-server."""
 
 import datetime as dt

@@ -36,7 +36,7 @@ rev = "v3.15.0-1"
 
 [[repos]]
 repo = "https://github.com/shellcheck-py/shellcheck-py"
-rev = "v0.11.0.1-1"
+rev = "v0.12.0.1"
 
 [[repos.hooks]]
 exclude = '\.zsh$'
@@ -51,7 +51,7 @@ rev = "v1.38.0"
 [[repos]]
 hooks = [{ id = "markdownlint-cli2", args = ["--fix"] }]
 repo = "https://github.com/DavidAnson/markdownlint-cli2"
-rev = "v0.24.2"
+rev = "v0.25.0"
 
 [[repos]]
 repo = "local"
@@ -73,7 +73,7 @@ types = ["toml"]
 
 [[repos]]
 repo = "https://github.com/biomejs/pre-commit"
-rev = "v2.6.10"
+rev = "v2.6.11"
 
 [[repos.hooks]]
 additional_dependencies = ["@biomejs/biome@2.6.10"]
@@ -97,7 +97,7 @@ rev = "v4.20.1"
 
 [[repos]]
 repo = "https://github.com/vale-cli/vale"
-rev = "v3.30.0"
+rev = "v3.32.0"
 
 [[repos.hooks]]
 args = ["--output=line"]

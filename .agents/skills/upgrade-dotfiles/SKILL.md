@@ -7,8 +7,8 @@ description: Upgrade packages, tools, lockfiles, and host links in this dotfiles
 
 Run a full system and repository upgrade, then verify drift before staging.
 
-1.  Run `make upgrade install` to update package indexes, upgrade managed
-    tools, hooks, plugins, and skills, and refresh links.
+1.  Run `make upgrade install` to upgrade managed tools, hooks, plugins,
+    skills, and snapshots, install the recorded versions, and refresh links.
 2.  Run `make diff`, `make installcheck`, and `biome check biome.json`.
     *   Sync both the root config and `xdg-templates-dir/` when a tool upgrade
         introduces a schema or template mismatch.

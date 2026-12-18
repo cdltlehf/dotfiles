@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Declares the environment variables that configure the MCP server."""
 
 import pathlib

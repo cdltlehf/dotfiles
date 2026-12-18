@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Tests for unified media serving, local URL reuse, and video generation."""
 
 import asyncio

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-NOASSERTION
 # Service image. Pass secrets at run time; the image holds none.
 # Build with -f Containerfile so Docker finds this file too.
 

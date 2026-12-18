@@ -1,0 +1,38 @@
+#!/bin/sh
+#
+# Prints <registry>/<repository>:<tag>@<digest> for an image reference.
+#
+# Reference: https://github.com/opencontainers/distribution-spec/blob/main/spec.md
+
+set -o nounset
+set -o errexit
+
+readonly MANIFEST_TYPES="application/vnd.oci.image.index.v1+json, \
+application/vnd.docker.distribution.manifest.list.v2+json, \
+application/vnd.oci.image.manifest.v1+json, \
+application/vnd.docker.distribution.manifest.v2+json"
+
+readonly IMAGE="$1"
+registry="${IMAGE%%/*}"
+repository="${IMAGE#*/}"
+tag="${repository##*:}"
+repository="${repository%:*}"
+[ "${registry}" != docker.io ] || registry="registry-1.docker.io"
+url="https://${registry}/v2/${repository}/manifests/${tag}"
+
+# Registries that require a token name where to get an anonymous one.
+challenge="$(curl -sSI -H "Accept: ${MANIFEST_TYPES}" "${url}" |
+  tr -d '\r' | sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: Bearer //p')"
+if [ -n "${challenge}" ]; then
+  realm="$(printf '%s' "${challenge}" | sed -n 's/.*realm="\([^"]*\)".*/\1/p')"
+  service="$(printf '%s' "${challenge}" | sed -n 's/.*service="\([^"]*\)".*/\1/p')"
+  token="$(curl -fsS "${realm}?service=${service}&scope=repository:${repository}:pull" |
+    sed -n 's/.*"\(access_\)\{0,1\}token" *: *"\([^"]*\)".*/\2/p')"
+  set -- -H "Authorization: Bearer ${token}"
+else
+  set --
+fi
+digest="$(curl -fsSI -H "Accept: ${MANIFEST_TYPES}" "$@" "${url}" |
+  tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: //p')"
+[ -n "${digest}" ] || exit 1
+printf '%s@%s\n' "${IMAGE}" "${digest}"

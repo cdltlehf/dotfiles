@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Provides the unified JSON-response MCP server entry point."""
 
 import argparse

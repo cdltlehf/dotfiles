@@ -1,15 +1,22 @@
 # Reference: https://docs.astral.sh/uv/guides/integration/docker/
 
-FROM docker.io/library/python:3.14-slim AS builder
+# snapshot:container:docker.io/library/python:3.14-slim
+ARG PYTHON="docker.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e"
+# snapshot:container:ghcr.io/astral-sh/uv:0.13
+ARG UV="ghcr.io/astral-sh/uv:0.13@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9"
 
-RUN pip install --no-cache-dir uv
+FROM ${UV} AS uv
+
+FROM ${PYTHON} AS builder
+
+COPY --from=uv /uv /usr/local/bin/uv
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY src/ ./src/
 RUN UV_PYTHON_DOWNLOADS=never uv sync --locked --no-dev --no-editable
 
-FROM docker.io/library/python:3.14-slim
+FROM ${PYTHON}
 
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/.venv /app/.venv

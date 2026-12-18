@@ -15,9 +15,14 @@ help: ## Display help
 		/^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) } \
 	' $(MAKEFILE_LIST)
 
+.PHONY: update
+update: up ## Build and restart services from the pinned images and locks
+
 .PHONY: upgrade
-upgrade: ## Upgrade locked dependencies of every container
+upgrade: ## Upgrade locks and image snapshots, then update
 	@for d in $(dir $(wildcard */Makefile)); do $(MAKE) -C "$$d" upgrade || exit; done
+	@$(CURDIR)/../scripts/snapshots $(CURDIR)
+	@$(MAKE) update
 
 ##@ Compose
 

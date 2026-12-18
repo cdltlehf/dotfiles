@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Serves every agent in a directory over A2A JSON-RPC."""
 
 import argparse

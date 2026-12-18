@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Text-to-speech synthesis and voice cloning tools for mcp-server."""
 
 import asyncio

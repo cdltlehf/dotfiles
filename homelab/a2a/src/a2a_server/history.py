@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """SQLite-backed conversation history store."""
 
 from collections.abc import Generator

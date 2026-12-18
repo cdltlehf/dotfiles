@@ -2,11 +2,19 @@
 # Reference: https://github.com/containers/krunkit
 # Reference: https://quay.io/repository/slopezpa/fedora-vgpu
 
-FROM quay.io/slopezpa/fedora-vgpu:latest AS base
+# snapshot:container:quay.io/slopezpa/fedora-vgpu:latest
+ARG FEDORA_VGPU="quay.io/slopezpa/fedora-vgpu:latest@sha256:d1fd35583d1c72bc7380bb977d5d51e70d70c77a2279a0412c2e6ac462f61f16"
+# snapshot:github:ggml-org/whisper.cpp@master
+ARG WHISPER_CPP_COMMIT="c331e9ca30b539cb5104150cabd654b6d6cd011c"
+
+FROM ${FEDORA_VGPU} AS base
 
 FROM base AS builder
 RUN dnf -y install gcc-c++ cmake ninja-build git vulkan-loader-devel vulkan-headers glslc spirv-headers-devel spirv-tools-devel glslang-devel
-RUN git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git /src
+ARG WHISPER_CPP_COMMIT
+RUN git init -q /src \
+    && git -C /src fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp.git "${WHISPER_CPP_COMMIT}" \
+    && git -C /src checkout -q FETCH_HEAD
 WORKDIR /src
 RUN cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON \
     && cmake --build build -j 2 --config Release --target whisper-server

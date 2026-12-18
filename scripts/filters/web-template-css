@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
-"""Replace a page's style sheets with the web template's ones.
-
-Reads HTML from stdin, drops every <style> element and stylesheet <link>,
-links css/style.css, css/aria.css, and css/components.css before </head>,
-and writes the result to stdout. Everything else is copied byte for byte.
-"""
+# SPDX-License-Identifier: Beerware
+"""Replaces a page's style sheets with the web template's ones."""
 
 import html.parser
+import pathlib
 import sys
 
-STYLESHEETS = ("css/style.css", "css/aria.css", "css/components.css")
+CSS_DIR = (
+    pathlib.Path(__file__).resolve().parents[2] / "xdg-templates-dir/web/css"
+)
+# style.css defines the tokens that the other style sheets use.
+STYLESHEETS = tuple(
+    f"css/{path.name}"
+    for path in sorted(
+        CSS_DIR.glob("*.css"),
+        key=lambda path: (path.name != "style.css", path.name),
+    )
+)
 
 
 class _Finder(html.parser.HTMLParser):
@@ -18,6 +24,7 @@ class _Finder(html.parser.HTMLParser):
 
     def __init__(self, text: str) -> None:
         super().__init__(convert_charrefs=False)
+        self._text = text
         self._line_starts = [0]
         for index, char in enumerate(text):
             if char == "\n":
@@ -57,7 +64,10 @@ class _Finder(html.parser.HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         start = self._offset()
         if tag == "style" and self._style_start is not None:
-            self.drops.append((self._style_start, start + len("</style>")))
+            self.drops.append((
+                self._style_start,
+                self._text.index(">", start) + 1,
+            ))
             self._style_start = None
         elif tag == "head" and self.head_end is None:
             self.head_end = start
@@ -83,6 +93,8 @@ def _child_indent(text: str, start: int, end: int) -> str:
 
 def restyle(text: str) -> str:
     """Returns text with its style sheets replaced."""
+    if not STYLESHEETS:
+        raise ValueError(f"no style sheets in {CSS_DIR}")
     finder = _Finder(text)
     finder.feed(text)
     finder.close()
@@ -100,10 +112,11 @@ def restyle(text: str) -> str:
         )
     else:
         indent = _child_indent(text, finder.head_start or 0, line_start)
+        newline = "\r\n" if "\r\n" in text else "\n"
         insert_at, links = (
             line_start,
             "".join(
-                f'{indent}<link rel="stylesheet" href="{href}">\n'
+                f'{indent}<link rel="stylesheet" href="{href}">{newline}'
                 for href in STYLESHEETS
             ),
         )
@@ -117,10 +130,13 @@ def restyle(text: str) -> str:
 
 def main() -> None:
     """Filters stdin to stdout."""
+    # Keep line endings as they are, so untouched bytes stay the same.
+    sys.stdin.reconfigure(newline="")
+    sys.stdout.reconfigure(newline="")
     try:
         sys.stdout.write(restyle(sys.stdin.read()))
     except ValueError as error:
-        sys.exit(f"restyle-html: {error}")
+        sys.exit(f"web-template-css: {error}")
 
 
 if __name__ == "__main__":

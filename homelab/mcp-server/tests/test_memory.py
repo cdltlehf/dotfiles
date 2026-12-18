@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Tests for long-term memory MCP tools."""
 
 import asyncio

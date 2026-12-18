@@ -24,12 +24,12 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/astral-sh/ruff-pre-commit"
-rev = "v0.17.7"
+rev = "v0.17.8"
 hooks = [{open} id = "ruff-check", args = ["--fix"] {close}, {open} id = "ruff-format" {close}]
 
 [[repos]]
 repo = "https://github.com/astral-sh/uv-pre-commit"
-rev = "0.13.14"
+rev = "0.14.0"
 hooks = [{open} id = "uv-lock" {close}, {open} id = "uv-export" {close}]
 
 [[repos]]

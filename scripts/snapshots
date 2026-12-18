@@ -1,7 +1,6 @@
 #!/bin/sh
 #
-# Pins each `# snapshot:<protocol>:<input>` comment in scripts/downloads to
-# the latest value of its input.
+# Pins every `# snapshot:<protocol>:<input>` comment under the given paths.
 
 set -o nounset
 set -o errexit
@@ -12,49 +11,56 @@ readonly BASE_DIR
 # shellcheck source=scripts/lib.sh
 . "${BASE_DIR}/scripts/lib.sh"
 
-# Prints the value that a `# snapshot:<protocol>:<input>` comment pins.
-resolve_snapshot() {
-  _protocol="${1%%:*}"
-  _input="${1#*:}"
-  case "${_protocol}" in
-  github)
-    _repo="https://github.com/${_input%@*}"
-    _ref="${_input##*@}"
-    # A branch wins over a tag, and an annotated tag resolves to its commit.
-    git ls-remote "${_repo}" "refs/heads/${_ref}" "refs/tags/${_ref}" "refs/tags/${_ref}^{}" |
-      awk '
-        $2 ~ /^refs\/heads\// && !head { head = $1 }
-        $2 ~ /\^\{\}$/ { peeled = $1 }
-        !any { any = $1 }
-        END { print head ? head : peeled ? peeled : any }
-      '
-    ;;
-  *) die "Unknown snapshot protocol: ${_protocol}" ;;
-  esac
-  unset _protocol _input _repo _ref
-}
-
 # Replaces the quoted value below each snapshot comment in a file.
 upgrade_snapshots() {
   _snapshot=""
-  _upgraded="$(mktemp)"
+  : >"${UPGRADED}"
   while IFS= read -r _line || [ -n "${_line}" ]; do
     if [ -n "${_snapshot}" ]; then
-      _value="$(resolve_snapshot "${_snapshot}")"
-      [ -n "${_value}" ] || die "Cannot resolve snapshot:${_snapshot}"
-      _line="$(printf '%s\n' "${_line}" | sed "s/\"[^\"]*\"/\"${_value}\"/")"
+      case "${_line}" in
+      *\"*\"*) ;;
+      *) die "$1: no quoted value below snapshot:${_snapshot}" ;;
+      esac
+      # Each protocol is an executable that prints the value for its input.
+      _resolver="${BASE_DIR}/scripts/snapshots.d/${_snapshot%%:*}"
+      [ -f "${_resolver}" ] && [ -x "${_resolver}" ] ||
+        die "$1: unknown protocol in snapshot:${_snapshot}"
+      _value="$("${_resolver}" "${_snapshot#*:}")" || _value=""
+      [ -n "${_value}" ] || die "$1: cannot resolve snapshot:${_snapshot}"
+      _value="$(printf '%s\n' "${_value}" | sed 's/[\\&|]/\\&/g')"
+      _line="$(printf '%s\n' "${_line}" | sed "s|\"[^\"]*\"|\"${_value}\"|")"
       _snapshot=""
     fi
-    case "${_line}" in
-    "# snapshot:"*) _snapshot="${_line#"# snapshot:"}" ;;
+    case "${_line#"${_line%%[![:blank:]]*}"}" in
+    "# snapshot:"*) _snapshot="${_line#*"# snapshot:"}" ;;
     *) ;;
     esac
     printf '%s\n' "${_line}"
-  done <"$1" >"${_upgraded}"
+  done <"$1" >"${UPGRADED}"
+  [ -z "${_snapshot}" ] || die "$1: no line below snapshot:${_snapshot}"
   # Writing in place keeps the file's mode.
-  cat "${_upgraded}" >"$1"
-  rm -f "${_upgraded}"
-  unset _snapshot _upgraded _line _value
+  cmp -s "${UPGRADED}" "$1" || cat "${UPGRADED}" >"$1"
+  unset _snapshot _line _resolver _value
 }
 
-upgrade_snapshots "${BASE_DIR}/scripts/downloads"
+UPGRADED="$(mktemp)"
+readonly UPGRADED
+trap 'rm -f "${UPGRADED}"' EXIT
+
+if [ "$#" -eq 0 ]; then
+  cd "${BASE_DIR}"
+  set -- .
+fi
+for path in "$@"; do
+  [ -e "${path}" ] || die "No such path: ${path}"
+done
+# git grep exits 1 when nothing matches and above 1 on errors.
+status=0
+files="$(git grep -l -E '^[[:blank:]]*# snapshot:' -- "$@" ':(top,exclude)docs')" || status=$?
+[ "${status}" -le 1 ] || die "Cannot search $* for snapshot comments"
+[ -n "${files}" ] || exit 0
+while IFS= read -r file; do
+  upgrade_snapshots "${file}"
+done <<EOF
+${files}
+EOF
