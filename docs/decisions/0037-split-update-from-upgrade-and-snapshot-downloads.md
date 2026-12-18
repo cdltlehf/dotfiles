@@ -22,7 +22,7 @@ What do `make update` and `make upgrade` each do, and how does the repository pi
 * `scripts/downloads` lists every file that setup downloads.
   Setup runs it, and update and upgrade run it again with `__DOTFILES_REFRESH=1`, so a changed URL takes effect.
 * A setup download that follows a moving reference pins it in a variable with a `# snapshot:<protocol>:<input>` comment on the line above.
-  Upgrade splits the comment at its first two colons, resolves the input by the protocol, and replaces the whole quoted value on the next line.
+  Upgrade splits the comment at its first two colons, passes the input to the executable `scripts/snapshots.d/<protocol>`, and replaces the whole quoted value on the next line with its output.
   The `github` protocol takes `<owner>/<repo>@<ref>` and resolves the ref to a commit with `git ls-remote`:
 
   ```sh

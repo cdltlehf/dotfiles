@@ -15,7 +15,7 @@ How does the repository pin container images, and what do update and upgrade do 
 
 * The `container` protocol takes `<registry>/<repository>:<tag>` and pins `<registry>/<repository>:<tag>@<digest>`.
   The digest names the multi-platform index, so the pin works on every architecture.
-  `scripts/snapshots` reads it from the registry's HTTP API with an anonymous token, so no container tool is required.
+  `scripts/snapshots.d/container` reads it from the registry's HTTP API with an anonymous token, so no container tool is required.
 * A Containerfile pins a base image in an `ARG` before the first `FROM`, and a Compose file quotes its `image`:
 
   ```dockerfile

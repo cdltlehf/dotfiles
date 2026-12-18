@@ -1,0 +1,17 @@
+#!/bin/sh
+#
+# Prints the commit that <owner>/<repo>@<ref> points to on GitHub.
+
+set -o nounset
+set -o errexit
+
+repo="https://github.com/${1%@*}"
+ref="${1##*@}"
+# A branch wins over a tag, and an annotated tag resolves to its commit.
+git ls-remote "${repo}" "refs/heads/${ref}" "refs/tags/${ref}" "refs/tags/${ref}^{}" |
+  awk '
+    $2 ~ /^refs\/heads\// && !head { head = $1 }
+    $2 ~ /\^\{\}$/ { peeled = $1 }
+    !any { any = $1 }
+    END { print head ? head : peeled ? peeled : any }
+  '
