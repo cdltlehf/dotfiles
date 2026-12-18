@@ -9,7 +9,7 @@
       "src": "https://github.com/github/copilot.vim"
     },
     "fzf": {
-      "rev": "d6d20a38bdd8df3befc8a24fcdbf45b7b60083dd",
+      "rev": "5d312265f353812de3ae41fb04477c11cca380ca",
       "src": "https://github.com/junegunn/fzf"
     },
     "fzf.vim": {
@@ -90,7 +90,7 @@
       "src": "https://github.com/tpope/vim-vinegar"
     },
     "vimtex": {
-      "rev": "fe5f36bf024b12388c70b1027a75568d3b763146",
+      "rev": "b5096134ab115db8e8b3ca7dc99c9a42ed483c61",
       "src": "https://github.com/lervag/vimtex"
     },
     "wgsl.vim": {

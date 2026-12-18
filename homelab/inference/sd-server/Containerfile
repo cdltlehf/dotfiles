@@ -7,7 +7,7 @@ ARG FEDORA_VGPU="quay.io/slopezpa/fedora-vgpu:latest@sha256:d1fd35583d1c72bc7380
 # snapshot:container:docker.io/library/node:alpine
 ARG NODE="docker.io/library/node:alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
 # snapshot:github:leejet/stable-diffusion.cpp@master
-ARG STABLE_DIFFUSION_CPP_COMMIT="9496c7b72441f32fc82c5628110cc4a408000b3e"
+ARG STABLE_DIFFUSION_CPP_COMMIT="e1a2d6af98da3e96cfceebb1caf54da22b4a088c"
 # snapshot:github:leejet/sdcpp-webui@master
 ARG SDCPP_WEBUI_COMMIT="bda72319b77e02ebd24efe4904787475a2916a3e"
 
