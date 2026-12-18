@@ -27,10 +27,11 @@ What do `make update` and `make upgrade` each do, and how does the repository pi
 
   ```sh
   # snapshot:github:ThomasDickey/xterm-snapshots@master
-  readonly XTERM_SNAPSHOTS_COMMIT="<commit>"
+  readonly XTERM_COMMIT="<commit>"
   ```
 
   A value without the comment stays as written; tags, such as MADR `4.0.0`, move by hand.
+  Installers that run once from stdout, such as Homebrew's, are not pinned.
 * A download that this repository adapts passes through a filter in `scripts/filters/`, which rewrites stdin to stdout and does nothing else.
   The repository commits no adapted copy, because it should not maintain a well-defined upstream template.
 
@@ -40,10 +41,11 @@ This decision supersedes the download log and the rule for adapted files in ADR 
 
 * Good, because update is reproducible apart from Homebrew, and every upgrade leaves a diff.
 * Good, because every download and every adaptation is listed in one place.
-* Bad, because upgrade needs a resolver for each snapshot protocol, and only `github` exists.
+* Bad, because upgrade needs a resolver for each snapshot protocol.
 * Bad, because update downloads every listed file again.
 * Bad, because a filter can break when its upstream changes; it then fails instead of writing a wrong file.
 
 ## More Information
 
-Revisit when the homelab needs another snapshot protocol, such as container digests or Ubuntu snapshots.
+Revisit when the homelab needs another snapshot protocol, such as Ubuntu snapshots.
+[ADR 0038](0038-snapshot-container-images.md) adds the `container` protocol.

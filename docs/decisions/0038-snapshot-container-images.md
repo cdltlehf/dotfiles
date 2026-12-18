@@ -31,7 +31,8 @@ How does the repository pin container images, and what do update and upgrade do 
 
 ### Consequences
 
-* Good, because a commit builds the same images on every machine, and each upgrade shows the image changes in a diff.
+* Good, because a commit builds on the same base images on every machine, and each upgrade shows the image changes in a diff.
+* Bad, because build steps that fetch sources or packages, such as `git clone` of a branch, stay unpinned until they get snapshots of their own.
 * Good, because one resolver covers Docker Hub, GitHub Container Registry, Quay, and the Fedora registry.
 * Bad, because a registry that does not issue anonymous tokens cannot be resolved.
 * Bad, because `make upgrade` in `homelab/` now restarts the services.
