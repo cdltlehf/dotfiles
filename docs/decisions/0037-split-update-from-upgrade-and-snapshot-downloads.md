@@ -1,0 +1,49 @@
+---
+status: accepted
+date: 2026-12-18
+---
+
+# Split update from upgrade and snapshot downloads
+
+## Context and Problem Statement
+
+[ADR 0010](0010-download-unmodified-third-party-files-during-setup.md) downloads third-party files unmodified and has upgrade replay a log of them.
+Two needs break that.
+The web template should follow HTML5 Boilerplate instead of a copy that this repository maintains, and the test pages need this repository's style sheets.
+Some downloads follow a branch, so one commit installs different files over time, and update and upgrade have no clear boundary.
+What do `make update` and `make upgrade` each do, and how does the repository pin and adapt downloads?
+
+## Decision Outcome
+
+* `make update` makes the machine match this repository and never edits tracked files.
+  The same commit installs the same versions, except Homebrew, which installs only current versions.
+* `make upgrade` fetches newer upstream versions and records them in tracked files where a record exists.
+  Homebrew, mise itself, Vale styles, and skills have no record, so upgrade refreshes them without one.
+* `scripts/downloads` lists every file that setup downloads.
+  Setup runs it, and update and upgrade run it again with `__DOTFILES_REFRESH=1`, so a changed URL takes effect.
+* A download that follows a moving reference pins it in a variable with a `# snapshot:<protocol>:<input>` comment on the line above.
+  Upgrade splits the comment at its first two colons, resolves the input by the protocol, and replaces the whole quoted value on the next line.
+  The `github` protocol takes `<owner>/<repo>@<ref>` and resolves the ref to a commit with `git ls-remote`:
+
+  ```sh
+  # snapshot:github:ThomasDickey/xterm-snapshots@master
+  readonly XTERM_SNAPSHOTS_COMMIT="<commit>"
+  ```
+
+  A value without the comment stays as written; tags, such as MADR `4.0.0`, move by hand.
+* A download that this repository adapts passes through a filter in `scripts/filters/`, which rewrites stdin to stdout and does nothing else.
+  The repository commits no adapted copy, because it should not maintain a well-defined upstream template.
+
+This decision supersedes the download log and the rule for adapted files in ADR 0010.
+
+### Consequences
+
+* Good, because update is reproducible apart from Homebrew, and every upgrade leaves a diff.
+* Good, because every download and every adaptation is listed in one place.
+* Bad, because upgrade needs a resolver for each snapshot protocol, and only `github` exists.
+* Bad, because update downloads every listed file again.
+* Bad, because a filter can break when its upstream changes; it then fails instead of writing a wrong file.
+
+## More Information
+
+Revisit when the homelab needs another snapshot protocol, such as container digests or Ubuntu snapshots.
