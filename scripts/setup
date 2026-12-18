@@ -75,6 +75,8 @@ if command -v vale >/dev/null; then
   vale --config="${BASE_DIR}/vale.ini" sync
 fi
 
+"${BASE_DIR}/scripts/downloads"
+
 for script in "${BASE_DIR}/scripts/setup.d"/*.sh; do
   [ -e "${script}" ] || continue
   "${script}"

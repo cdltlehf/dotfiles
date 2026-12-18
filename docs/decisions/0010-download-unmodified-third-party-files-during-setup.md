@@ -49,3 +49,5 @@ Every `download` call in `scripts/` and `platforms/` writes outside the reposito
 ## More Information
 
 Revisit a file when a package manager that setup already uses, such as mise or Homebrew, can install it.
+
+[ADR 0037](0037-split-update-from-upgrade-and-snapshot-downloads.md) replaces the download log and the rule for adapted files.
