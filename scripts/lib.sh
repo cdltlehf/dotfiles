@@ -97,16 +97,19 @@ symlink() {
   unset _src _dest
 }
 
+# FILTER names a script in scripts/filters/ that rewrites the file from stdin
+# to stdout.
 download() {
   _url="$1"
   _dest="${2:--}"
   _mode="${3:-}"
+  _filter="${4:-}"
   _out="-"
   _failure=""
 
   if [ "${_dest}" != "-" ]; then
     if [ -e "${_dest}" ] && [ -z "${__DOTFILES_REFRESH:-}" ]; then
-      unset _url _dest _mode _out _failure
+      unset _url _dest _mode _filter _out _failure
       return 0
     fi
     mkdir -p "$(dirname "${_dest}")"
@@ -121,6 +124,16 @@ download() {
     _failure="Neither curl nor wget is available to download ${_url}"
   fi
 
+  if [ -z "${_failure}" ] && [ -n "${_filter}" ]; then
+    [ "${_out}" != "-" ] || die "A filter needs a destination file: ${_url}"
+    if "${BASE_DIR}/scripts/filters/${_filter}" <"${_out}" >"${_out}.filtered"; then
+      mv -f "${_out}.filtered" "${_out}"
+    else
+      _failure="Filter ${_filter} failed on ${_url}"
+      rm -f "${_out}.filtered"
+    fi
+  fi
+
   if [ -n "${_failure}" ]; then
     # Output to stdout feeds an installer, which must not run on nothing.
     [ "${_out}" != "-" ] || die "${_failure}"
@@ -130,5 +143,5 @@ download() {
     [ -z "${_mode}" ] || chmod "${_mode}" "${_out}"
     mv -f "${_out}" "${_dest}"
   fi
-  unset _url _dest _mode _out _failure
+  unset _url _dest _mode _filter _out _failure
 }

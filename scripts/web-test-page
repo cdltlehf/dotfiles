@@ -8,6 +8,9 @@ set -o errexit
 BASE_DIR="$(CDPATH='' cd "$(dirname "$0")/.." && pwd)"
 readonly BASE_DIR
 
+# shellcheck source=scripts/lib.sh
+. "${BASE_DIR}/scripts/lib.sh"
+
 open_pages=1
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -31,181 +34,20 @@ done
 
 CACHE_DIR="${1:-${XDG_CACHE_HOME:-${HOME}/.cache}/dotfiles/web-test}"
 readonly CACHE_DIR
+readonly PICO_URL="https://raw.githubusercontent.com/picocss/examples/master/v2-html-classless"
 
-mkdir -p -- "${CACHE_DIR}"
-ln -sf -- "${BASE_DIR}/xdg-templates-dir/web/style.css" "${CACHE_DIR}/style.css"
-ln -sf -- "${BASE_DIR}/xdg-templates-dir/web/aria.css" "${CACHE_DIR}/aria.css"
-ln -sf -- "${BASE_DIR}/xdg-templates-dir/web/components.css" "${CACHE_DIR}/components.css"
+export __DOTFILES_REFRESH=1
+download "https://raw.githubusercontent.com/cbracco/html5-test-page/master/index.html" \
+  "${CACHE_DIR}/html5/index.html" "" restyle-html
+download "https://raw.githubusercontent.com/sindresorhus/github-markdown-css/main/index.html" \
+  "${CACHE_DIR}/gfm/index.html" "" restyle-html
+download "${PICO_URL}/index.html" "${CACHE_DIR}/pico/index.html" "" restyle-html
+download "${PICO_URL}/js/minimal-theme-switcher.js" "${CACHE_DIR}/pico/js/minimal-theme-switcher.js"
 
-tmp_dl=""
-tmp_out=""
-cleanup() {
-  if [ -n "${tmp_dl}" ]; then
-    rm -f -- "${tmp_dl}"
-  fi
-  if [ -n "${tmp_out}" ]; then
-    rm -f -- "${tmp_out}"
-  fi
-}
-trap cleanup EXIT
-trap 'cleanup; trap - INT; kill -INT $$' INT
-trap 'cleanup; trap - TERM; kill -TERM $$' TERM
-
-download_html5() {
-  out="$1"
-  tmp_dl="${out}.download"
-  tmp_out="${out}.tmp"
-  curl -fsSL -o "${tmp_dl}" \
-    "https://raw.githubusercontent.com/cbracco/html5-test-page/master/index.html"
-  if ! awk '
-    { gsub(/src="index\.html"/, "src=\"html5.html\""); print }
-    /<meta name="viewport"/ {
-      match($0, /^[[:space:]]*/)
-      indent = substr($0, 1, RLENGTH)
-      print indent "<link rel=\"stylesheet\" href=\"style.css\">"
-      print indent "<link rel=\"stylesheet\" href=\"aria.css\">"
-      print indent "<link rel=\"stylesheet\" href=\"components.css\">"
-      linked = 1
-    }
-    END { exit !linked }
-  ' <"${tmp_dl}" >"${tmp_out}"; then
-    printf 'web-test-page: no viewport meta in html5 test page\n' >&2
-    exit 1
-  fi
-  mv -f -- "${tmp_out}" "${out}"
-  rm -f -- "${tmp_dl}"
-}
-
-download_gfm() {
-  out="$1"
-  tmp_dl="${out}.download"
-  tmp_out="${out}.tmp"
-  curl -fsSL -o "${tmp_dl}" \
-    "https://raw.githubusercontent.com/sindresorhus/github-markdown-css/main/index.html"
-  if ! awk '
-    {
-      stripped = 0
-      if (in_style) {
-        stripped = 1
-        if (match($0, /<\/style>/)) {
-          $0 = substr($0, RSTART + RLENGTH)
-          in_style = 0
-        } else {
-          next
-        }
-      }
-      if (in_ribbon) {
-        stripped = 1
-        if (match($0, /<\/a>/)) {
-          $0 = substr($0, RSTART + RLENGTH)
-          in_ribbon = 0
-        } else {
-          next
-        }
-      }
-      while (match($0, /<style([[:space:]>]|$)/)) {
-        stripped = 1
-        prefix = substr($0, 1, RSTART - 1)
-        rest = substr($0, RSTART)
-        if (match(rest, /<\/style>/)) {
-          $0 = prefix substr(rest, RSTART + RLENGTH)
-        } else {
-          $0 = prefix
-          in_style = 1
-          break
-        }
-      }
-      if (!in_style && match($0, /<a href="https:\/\/github\.com\/sindresorhus\/github-markdown-css" class="github-corner"/)) {
-        stripped = 1
-        prefix = substr($0, 1, RSTART - 1)
-        rest = substr($0, RSTART)
-        if (match(rest, /<\/a>/)) {
-          $0 = prefix substr(rest, RSTART + RLENGTH)
-        } else {
-          $0 = prefix
-          in_ribbon = 1
-        }
-      }
-      if (stripped && $0 ~ /^[[:space:]]*$/) { next }
-      if (in_style || in_ribbon) {
-        if ($0 !~ /^[[:space:]]*$/) { print }
-        next
-      }
-    }
-    /<link rel="stylesheet"/ { next }
-    /<meta name="viewport"/ {
-      print
-      match($0, /^[[:space:]]*/)
-      indent = substr($0, 1, RLENGTH)
-      print indent "<link rel=\"stylesheet\" href=\"style.css\">"
-      print indent "<link rel=\"stylesheet\" href=\"aria.css\">"
-      print indent "<link rel=\"stylesheet\" href=\"components.css\">"
-      linked = 1
-      next
-    }
-    { print }
-    END { exit !linked }
-  ' <"${tmp_dl}" >"${tmp_out}"; then
-    printf 'web-test-page: no viewport meta in gfm test page\n' >&2
-    exit 1
-  fi
-  mv -f -- "${tmp_out}" "${out}"
-  rm -f -- "${tmp_dl}"
-}
-
-download_pico() {
-  out="$1"
-  tmp_dl="${out}.download"
-  tmp_out="${out}.tmp"
-  curl -fsSL -o "${tmp_dl}" \
-    "https://raw.githubusercontent.com/picocss/examples/master/v2-html-classless/index.html"
-  if ! awk '
-    /<link([[:space:]>]|$)/ {
-      if (!/>/) { in_link = 1 }
-      next
-    }
-    in_link {
-      if (/>/) { in_link = 0 }
-      next
-    }
-    /<meta name="viewport"/ {
-      print
-      match($0, /^[[:space:]]*/)
-      indent = substr($0, 1, RLENGTH)
-      print indent "<link rel=\"stylesheet\" href=\"style.css\">"
-      print indent "<link rel=\"stylesheet\" href=\"aria.css\">"
-      print indent "<link rel=\"stylesheet\" href=\"components.css\">"
-      linked = 1
-      next
-    }
-    { print }
-    END { exit !linked }
-  ' <"${tmp_dl}" >"${tmp_out}"; then
-    printf 'web-test-page: no viewport meta in pico test page\n' >&2
-    exit 1
-  fi
-  mv -f -- "${tmp_out}" "${out}"
-  rm -f -- "${tmp_dl}"
-  tmp_dl=""
-  tmp_out=""
-
-  js_dir="$(dirname -- "${out}")/js"
-  js_out="${js_dir}/minimal-theme-switcher.js"
-  mkdir -p -- "${js_dir}"
-  tmp_dl="${js_out}.download"
-  curl -fsSL -o "${tmp_dl}" \
-    "https://raw.githubusercontent.com/picocss/examples/master/v2-html-classless/js/minimal-theme-switcher.js"
-  mv -f -- "${tmp_dl}" "${js_out}"
-  tmp_dl=""
-}
-
-html5_page="${CACHE_DIR}/html5.html"
-gfm_page="${CACHE_DIR}/gfm.html"
-pico_page="${CACHE_DIR}/pico.html"
-download_html5 "${html5_page}"
-download_gfm "${gfm_page}"
-download_pico "${pico_page}"
-printf '%s\n%s\n%s\n' "${html5_page}" "${gfm_page}" "${pico_page}"
+for page in html5 gfm pico; do
+  ln -sfn -- "${BASE_DIR}/xdg-templates-dir/web/css" "${CACHE_DIR}/${page}/css"
+  printf '%s\n' "${CACHE_DIR}/${page}/index.html"
+done
 
 open_browser() {
   os_name="$(uname -s)"
@@ -233,5 +75,6 @@ for path in sys.argv[1:]:
 }
 
 if [ "${open_pages}" -eq 1 ]; then
-  open_browser "${html5_page}" "${gfm_page}" "${pico_page}"
+  open_browser "${CACHE_DIR}/html5/index.html" "${CACHE_DIR}/gfm/index.html" \
+    "${CACHE_DIR}/pico/index.html"
 fi

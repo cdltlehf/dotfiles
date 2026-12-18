@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Replace a page's style sheets with the web template's ones.
+
+Reads HTML from stdin, drops every <style> element and stylesheet <link>,
+links css/style.css, css/aria.css, and css/components.css before </head>,
+and writes the result to stdout. Everything else is copied byte for byte.
+"""
+
+import html.parser
+import sys
+
+STYLESHEETS = ("css/style.css", "css/aria.css", "css/components.css")
+
+
+class _Finder(html.parser.HTMLParser):
+    """Finds the spans to drop and the offset of </head>."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self._line_starts = [0]
+        for index, char in enumerate(text):
+            if char == "\n":
+                self._line_starts.append(index + 1)
+        self.drops: list[tuple[int, int]] = []
+        self.head_start: int | None = None
+        self.head_end: int | None = None
+        self._style_start: int | None = None
+
+    def _offset(self) -> int:
+        line, column = self.getpos()
+        return self._line_starts[line - 1] + column
+
+    def handle_starttag(
+        self,
+        tag: str,
+        attrs: list[tuple[str, str | None]],
+    ) -> None:
+        start = self._offset()
+        if tag == "head" and self.head_start is None:
+            self.head_start = start + len(self.get_starttag_text())
+        elif tag == "style":
+            self._style_start = start
+        elif (
+            tag == "link"
+            and "stylesheet" in (dict(attrs).get("rel") or "").split()
+        ):
+            self.drops.append((start, start + len(self.get_starttag_text())))
+
+    def handle_startendtag(
+        self,
+        tag: str,
+        attrs: list[tuple[str, str | None]],
+    ) -> None:
+        self.handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag: str) -> None:
+        start = self._offset()
+        if tag == "style" and self._style_start is not None:
+            self.drops.append((self._style_start, start + len("</style>")))
+            self._style_start = None
+        elif tag == "head" and self.head_end is None:
+            self.head_end = start
+
+
+def _widen_to_lines(text: str, start: int, end: int) -> tuple[int, int]:
+    """Includes the whole line when a span is the only thing on it."""
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    line_end = len(text) if line_end == -1 else line_end + 1
+    if text[line_start:start].strip() or text[end:line_end].strip():
+        return start, end
+    return line_start, line_end
+
+
+def _child_indent(text: str, start: int, end: int) -> str:
+    """Returns the indent of the first non-blank line in text[start:end]."""
+    for line in text[start:end].splitlines()[1:]:
+        if line.strip():
+            return line[: len(line) - len(line.lstrip())]
+    return ""
+
+
+def restyle(text: str) -> str:
+    """Returns text with its style sheets replaced."""
+    finder = _Finder(text)
+    finder.feed(text)
+    finder.close()
+    if finder.head_end is None:
+        raise ValueError("no </head>")
+
+    head_end = finder.head_end
+    line_start = text.rfind("\n", 0, head_end) + 1
+    if text[line_start:head_end].strip():
+        insert_at, links = (
+            head_end,
+            "".join(
+                f'<link rel="stylesheet" href="{href}">' for href in STYLESHEETS
+            ),
+        )
+    else:
+        indent = _child_indent(text, finder.head_start or 0, line_start)
+        insert_at, links = (
+            line_start,
+            "".join(
+                f'{indent}<link rel="stylesheet" href="{href}">\n'
+                for href in STYLESHEETS
+            ),
+        )
+
+    edits = [(*_widen_to_lines(text, *span), "") for span in finder.drops]
+    edits.append((insert_at, insert_at, links))
+    for start, end, replacement in sorted(edits, reverse=True):
+        text = text[:start] + replacement + text[end:]
+    return text
+
+
+def main() -> None:
+    """Filters stdin to stdout."""
+    try:
+        sys.stdout.write(restyle(sys.stdin.read()))
+    except ValueError as error:
+        sys.exit(f"restyle-html: {error}")
+
+
+if __name__ == "__main__":
+    main()
