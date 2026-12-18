@@ -38,10 +38,10 @@ readonly PICO_URL="https://raw.githubusercontent.com/picocss/examples/master/v2-
 
 export __DOTFILES_REFRESH=1
 download "https://raw.githubusercontent.com/cbracco/html5-test-page/master/index.html" \
-  "${CACHE_DIR}/html5/index.html" "" restyle-html
+  "${CACHE_DIR}/html5/index.html" "" web-template-css
 download "https://raw.githubusercontent.com/sindresorhus/github-markdown-css/main/index.html" \
-  "${CACHE_DIR}/gfm/index.html" "" restyle-html
-download "${PICO_URL}/index.html" "${CACHE_DIR}/pico/index.html" "" restyle-html
+  "${CACHE_DIR}/gfm/index.html" "" web-template-css
+download "${PICO_URL}/index.html" "${CACHE_DIR}/pico/index.html" "" web-template-css
 download "${PICO_URL}/js/minimal-theme-switcher.js" "${CACHE_DIR}/pico/js/minimal-theme-switcher.js"
 
 for page in html5 gfm pico; do

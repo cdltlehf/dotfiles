@@ -1,11 +1,22 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Beerware
 """Replaces a page's style sheets with the web template's ones."""
 
 import html.parser
+import pathlib
 import sys
 
-STYLESHEETS = ("css/style.css", "css/aria.css", "css/components.css")
+CSS_DIR = (
+    pathlib.Path(__file__).resolve().parents[2] / "xdg-templates-dir/web/css"
+)
+# style.css defines the tokens that the other style sheets use.
+STYLESHEETS = tuple(
+    f"css/{path.name}"
+    for path in sorted(
+        CSS_DIR.glob("*.css"),
+        key=lambda path: (path.name != "style.css", path.name),
+    )
+)
 
 
 class _Finder(html.parser.HTMLParser):
@@ -123,7 +134,7 @@ def main() -> None:
     try:
         sys.stdout.write(restyle(sys.stdin.read()))
     except ValueError as error:
-        sys.exit(f"restyle-html: {error}")
+        sys.exit(f"web-template-css: {error}")
 
 
 if __name__ == "__main__":
