@@ -6,20 +6,31 @@
 ARG FEDORA_VGPU="quay.io/slopezpa/fedora-vgpu:latest@sha256:d1fd35583d1c72bc7380bb977d5d51e70d70c77a2279a0412c2e6ac462f61f16"
 # snapshot:container:docker.io/library/node:alpine
 ARG NODE="docker.io/library/node:alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33"
+# snapshot:github:leejet/stable-diffusion.cpp@master
+ARG STABLE_DIFFUSION_CPP_COMMIT="9496c7b72441f32fc82c5628110cc4a408000b3e"
+# snapshot:github:leejet/sdcpp-webui@master
+ARG SDCPP_WEBUI_COMMIT="bda72319b77e02ebd24efe4904787475a2916a3e"
 
 FROM ${FEDORA_VGPU} AS base
 
 FROM base AS builder
 RUN dnf -y install gcc-c++ cmake ninja-build git vulkan-loader-devel vulkan-headers glslc spirv-headers-devel spirv-tools-devel glslang-devel
-RUN git clone --recursive --depth 1 https://github.com/leejet/stable-diffusion.cpp.git /src
+ARG STABLE_DIFFUSION_CPP_COMMIT
+RUN git init -q /src \
+    && git -C /src fetch -q --depth 1 https://github.com/leejet/stable-diffusion.cpp.git "${STABLE_DIFFUSION_CPP_COMMIT}" \
+    && git -C /src checkout -q FETCH_HEAD \
+    && git -C /src submodule update -q --init --recursive --depth 1
 WORKDIR /src
 RUN cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON \
     && cmake --build build -j 2 --config Release --target sd-server
 
 FROM ${NODE} AS webui
+ARG SDCPP_WEBUI_COMMIT
 RUN apk add --no-cache git \
     && npm install -g pnpm \
-    && git clone --depth 1 https://github.com/leejet/sdcpp-webui.git /webui \
+    && git init -q /webui \
+    && git -C /webui fetch -q --depth 1 https://github.com/leejet/sdcpp-webui.git "${SDCPP_WEBUI_COMMIT}" \
+    && git -C /webui checkout -q FETCH_HEAD \
     && cd /webui \
     && pnpm install \
     && pnpm build

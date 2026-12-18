@@ -2,10 +2,14 @@
 
 # snapshot:container:docker.io/library/python:3.14-slim
 ARG PYTHON="docker.io/library/python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e"
+# snapshot:container:ghcr.io/astral-sh/uv:0.13
+ARG UV="ghcr.io/astral-sh/uv:0.13@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9"
+
+FROM ${UV} AS uv
 
 FROM ${PYTHON} AS builder
 
-RUN pip install --no-cache-dir uv
+COPY --from=uv /uv /usr/local/bin/uv
 
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
