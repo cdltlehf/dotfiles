@@ -70,8 +70,9 @@ update: ## Install the versions that this repository declares
 	@./scripts/update
 
 .PHONY: upgrade
-upgrade: ## Upgrade tools and record new versions in this repository
+upgrade: ## Upgrade tools, record new versions, and install
 	@./scripts/upgrade
+	@$(MAKE) install
 
 .PHONY: snapshots
 snapshots: ## Pin snapshot comments to their latest values
