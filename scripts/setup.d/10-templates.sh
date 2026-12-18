@@ -17,6 +17,7 @@ readonly BASE_DIR
 : "${XDG_TEMPLATES_DIR:="${HOME}/Templates"}"
 readonly HIDDEN_ALIAS_TEMPLATES="vale.ini"
 readonly MADR_TEMPLATE_URL="https://raw.githubusercontent.com/adr/madr/4.0.0/template"
+readonly H5BP_INDEX_URL="https://raw.githubusercontent.com/h5bp/html5-boilerplate/v9.0.1/src/index.html"
 readonly MADR_FILES="0000-use-markdown-architectural-decision-records.md \
   adr-template-bare-minimal.md \
   adr-template-bare.md \
@@ -27,6 +28,7 @@ download "${MADR_TEMPLATE_URL}/.markdownlint.yml" "${BASE_DIR}/xdg-templates-dir
 for file in ${MADR_FILES}; do
   download "${MADR_TEMPLATE_URL}/${file}" "${BASE_DIR}/xdg-templates-dir/madr/docs/decisions/${file}"
 done
+download "${H5BP_INDEX_URL}" "${BASE_DIR}/xdg-templates-dir/web/index.html"
 symlink "adr-template.md" "${BASE_DIR}/xdg-templates-dir/madr/docs/decisions/{}.md"
 symlink "{}.h.snippet.template" "${BASE_DIR}/xdg-templates-dir/cpp/include/{}.hpp.snippet.template"
 
