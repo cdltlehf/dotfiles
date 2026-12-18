@@ -30,6 +30,9 @@ services:
       mcp-server:
         condition: service_started
         required: false
+      mcp-inspector:
+        condition: service_started
+        required: false
       searxng:
         condition: service_started
         required: false

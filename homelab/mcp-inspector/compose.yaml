@@ -1,0 +1,17 @@
+services:
+  mcp-inspector:
+    # snapshot:container:ghcr.io/modelcontextprotocol/inspector:latest
+    image: "ghcr.io/modelcontextprotocol/inspector:latest@sha256:13ba5467caf5cadd3b08127495e3d7697276d30a9785f491c772904cea85e897"
+    container_name: mcp-inspector
+    restart: unless-stopped
+    command:
+      - --web
+      - --transport
+      - http
+      - --server-url
+      - http://mcp-server:8000/mcp
+      - --protocol-era
+      - modern
+    environment:
+      - MCP_INSPECTOR_ALLOWED_HOSTS=mcp-inspector.localhost,mcp-inspector.${SELFHOST_DOMAIN:-localhost}
+      - ALLOWED_ORIGINS=http://mcp-inspector.localhost:18000,https://mcp-inspector.${SELFHOST_DOMAIN:-localhost}

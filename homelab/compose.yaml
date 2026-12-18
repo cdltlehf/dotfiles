@@ -4,5 +4,6 @@ include:
   - gateway/compose.yaml
   - inference/compose.yaml
   - mcp-server/compose.yaml
+  - mcp-inspector/compose.yaml
   - searxng/compose.yaml
   - a2a/compose.yaml
