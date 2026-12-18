@@ -37,7 +37,10 @@ _WEB_QUERY_FIELD = pydantic.Field(
         "Optional semantic query to search sections inside the fetched page."
     ),
 )
-_QUERY_FIELD = pydantic.Field(description="Search query string.")
+_QUERY_FIELD = pydantic.Field(
+    min_length=1,
+    description="Search query string.",
+)
 _MAX_RESULTS_FIELD = pydantic.Field(
     ge=1,
     le=20,
@@ -162,24 +165,27 @@ def _build_fetch_tool(
                 raise mcp_exceptions.ToolError(
                     "Semantic query requires MCP_EMBEDDING_MODEL and cache_dir.",
                 )
-            cache_file = await asyncio.to_thread(
-                _write_cache_file,
-                index.root_dir,
-                final_url,
-                content,
-            )
+            async with index.lock:
+                cache_file = await asyncio.to_thread(
+                    _write_cache_file,
+                    index.root_dir,
+                    final_url,
+                    content,
+                )
             return await index.search(
                 openai_client,
                 query,
                 file_path=cache_file,
+                empty_message="No matching sections found.",
             )
-        if cache_dir is not None:
-            await asyncio.to_thread(
-                _write_cache_file,
-                cache_dir,
-                final_url,
-                content,
-            )
+        if index is not None:
+            async with index.lock:
+                await asyncio.to_thread(
+                    _write_cache_file,
+                    index.root_dir,
+                    final_url,
+                    content,
+                )
         return _slice_content(content, start_index, max_length)
 
     return fetch_web

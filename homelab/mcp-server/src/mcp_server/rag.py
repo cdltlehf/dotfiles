@@ -367,6 +367,7 @@ class MarkdownIndex:
         limit: int,
         *,
         file_path: pathlib.Path | None = None,
+        empty_message: str = "No matching sections found.",
     ) -> str:
         """Rank sections by cosine similarity and format as Markdown."""
         model = self.embedding_model or "default"
@@ -408,7 +409,7 @@ class MarkdownIndex:
             )
             scored.append((similarity, entry))
         if not scored:
-            return "No matching memories found."
+            return empty_message
         scored.sort(key=operator.itemgetter(0), reverse=True)
         return "\n\n---\n\n".join(entry for _, entry in scored[:limit])
 
@@ -419,6 +420,7 @@ class MarkdownIndex:
         limit: int = 5,
         *,
         file_path: pathlib.Path | None = None,
+        empty_message: str = "No matching sections found.",
     ) -> str:
         """Sync the index and return the top matching Markdown sections."""
         cleaned_query = require_non_empty(query, "query")
@@ -431,4 +433,5 @@ class MarkdownIndex:
                 sections,
                 limit,
                 file_path=file_path,
+                empty_message=empty_message,
             )

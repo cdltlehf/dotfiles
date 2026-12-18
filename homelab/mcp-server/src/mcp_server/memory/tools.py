@@ -261,6 +261,7 @@ _QUERY_FIELD = pydantic.Field(
 )
 _LIMIT_FIELD = pydantic.Field(
     ge=1,
+    le=20,
     description="Maximum number of memories to return.",
 )
 
@@ -298,7 +299,12 @@ def build_tools(
             return await _read_heading_path(index, headings)
         if query is None:
             return await _list_topics(index)
-        return await index.search(openai_client, query, limit)
+        return await index.search(
+            openai_client,
+            query,
+            limit,
+            empty_message="No matching memories found.",
+        )
 
     async def forget(
         headings: Annotated[list[str], _HEADINGS_FIELD],

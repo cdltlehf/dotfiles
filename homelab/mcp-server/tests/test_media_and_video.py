@@ -14,7 +14,6 @@ import wave
 import httpx
 from mcp import types as mcp_types
 from mcp.server import mcpserver
-import openai
 from PIL import Image as PilImage
 import pytest
 from starlette import testclient
@@ -189,6 +188,53 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
     asyncio.run(run())
 
 
+def _build_video_mcp(
+    media_store: media.MediaStore,
+) -> mcpserver.MCPServer[object]:
+    mcp = mcpserver.MCPServer("test-video")
+    client = httpx.AsyncClient()
+    for tool in (
+        *audio.build_concat_tools(media_store, client),
+        *video.build_tools(media_store, client),
+        *media.build_tools(media_store),
+    ):
+        mcp.add_tool(tool)
+    return mcp
+
+
+def test_probe_media_formats(media_store: media.MediaStore) -> None:
+    img1 = uuid.uuid4().hex
+    aud = uuid.uuid4().hex
+    (media_store.media_dir / "images" / f"{img1}.png").write_bytes(
+        _make_png((255, 0, 0)),
+    )
+    (media_store.media_dir / "audio" / f"{aud}.wav").write_bytes(_make_wav(0.6))
+    mcp = _build_video_mcp(media_store)
+
+    async def run() -> None:
+        probed_image = await _call_structured(
+            mcp,
+            "probe_media",
+            {"source": img1},
+        )
+        assert probed_image["has_video"] is True
+        assert probed_image["has_audio"] is False
+        assert probed_image["duration"] is None
+        assert probed_image["width"] == 64
+        assert probed_image["height"] == 64
+
+        probed_audio = await _call_structured(
+            mcp,
+            "probe_media",
+            {"source": f"http://mcp-server:8000/media/audio/{aud}.wav"},
+        )
+        assert probed_audio["has_audio"] is True
+        assert probed_audio["has_video"] is False
+        assert probed_audio["duration"] == pytest.approx(0.6, abs=0.05)
+
+    asyncio.run(run())
+
+
 def test_atomic_video_pipeline_end_to_end(
     media_store: media.MediaStore,
 ) -> None:
@@ -207,41 +253,18 @@ def test_atomic_video_pipeline_end_to_end(
         _make_wav(0.3, sample_rate=16000),
     )
 
-    mcp = mcpserver.MCPServer("test-video")
-    client = httpx.AsyncClient()
-    unused_gateway = openai.AsyncOpenAI(
-        api_key="test",
-        base_url="http://gateway.invalid/v1",
-    )
-    for tool in (
-        *audio.build_tools(unused_gateway, media_store, client),
-        *video.build_tools(media_store, client),
-        *media.build_tools(media_store),
-    ):
-        mcp.add_tool(tool)
+    mcp = _build_video_mcp(media_store)
 
     async def _wait_video(cid: str) -> None:
         st = await _call_structured(
             mcp,
-            "get_media_url",
+            "get_job_result",
             {"job_id": cid},
         )
         assert st["status"] == "completed"
         assert st["url"] == f"/media/videos/{cid}.mp4"
 
     async def run() -> None:
-        probed_audio = await _call_structured(
-            mcp,
-            "probe_media",
-            {"source": f"http://mcp-server:8000/media/audio/{aud}.wav"},
-        )
-        assert probed_audio["has_audio"] is True
-        assert probed_audio["has_video"] is False
-        assert probed_audio["duration"] == pytest.approx(
-            0.6,
-            abs=0.05,
-        )
-
         clip1 = (
             await _call_structured(
                 mcp,
@@ -302,16 +325,21 @@ def test_atomic_video_pipeline_end_to_end(
         )["job_id"]
         bad_fade = await _call_structured(
             mcp,
-            "get_media_url",
+            "get_job_result",
             {"job_id": bad_fade_id},
         )
         assert bad_fade["status"] == "failed"
 
         aud_concat = await _call_structured(
             mcp,
-            "concat_audio",
-            {"audio_list": [aud, aud2], "gap_seconds": 0.2},
+            "start_concat_audio",
+            {
+                "audios": [aud, aud2],
+                "gap_seconds": 0.2,
+                "wait_seconds": 10.0,
+            },
         )
+        assert aud_concat["status"] == "completed"
         joined_audio_url = aud_concat["url"]
         assert joined_audio_url.startswith("/media/audio/")
         probed_joined = await _call_structured(
@@ -331,11 +359,22 @@ def test_atomic_video_pipeline_end_to_end(
 
         merged = await _call_structured(
             mcp,
-            "merge_video_audio",
-            {"video": concat_id, "audio": joined_audio_url},
+            "start_merge_video_audio",
+            {
+                "video": concat_id,
+                "audio": joined_audio_url,
+                "wait_seconds": 10.0,
+            },
         )
+        assert merged["status"] == "completed"
         video_url = merged["url"]
         assert video_url.startswith("/media/videos/")
+        fetched_video = await _call_structured(
+            mcp,
+            "get_media",
+            {"media_id": merged["job_id"]},
+        )
+        assert fetched_video["url"] == video_url
 
         probed_final = await _call_structured(
             mcp,
@@ -350,3 +389,25 @@ def test_atomic_video_pipeline_end_to_end(
             await run()
 
     asyncio.run(run_with_jobs())
+
+
+def test_clip_options_rejects_partial_dimensions() -> None:
+    with pytest.raises(ValueError, match="width and height"):
+        video.ClipOptions(duration=1.0, width=320)
+
+
+def test_create_mcp_registers_concat_audio_without_transcribe_model(
+    tmp_path: pathlib.Path,
+) -> None:
+    mcp = app.create_mcp(
+        settings.Settings(media_dir=tmp_path, transcribe_model=""),
+    )
+
+    async def list_names() -> dict[str, object]:
+        tools = await mcp.list_tools()
+        return {t.name: t.output_schema for t in tools}
+
+    schemas = asyncio.run(list_names())
+    assert "start_concat_audio" in schemas
+    assert "start_audio_transcription" not in schemas
+    assert schemas["get_media"] is not None

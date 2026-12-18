@@ -144,10 +144,10 @@ def _build_audio_concat_command(
 async def _concat_audio_files(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
+    output_path: pathlib.Path,
     audio_list: list[str],
     gap_seconds: float,
-) -> str:
-    audio_id, output_path = media.allocate_artifact(store, "audio")
+) -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         clip_paths = [
@@ -174,7 +174,6 @@ async def _concat_audio_files(
         )
         await media.run_process(*cmd)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
-    return audio_id
 
 
 @dataclasses.dataclass(frozen=True)
@@ -216,41 +215,50 @@ def build_tools(
 ) -> tuple[tool.Tool, ...]:
     """Build audio transcription, translation, and concat tools."""
 
-    def start_audio_transcription(
-        audio_url: Annotated[str, _AUDIO_URL_FIELD],
+    async def start_audio_transcription(
+        audio: Annotated[str, _AUDIO_URL_FIELD],
         response_format: Annotated[
             AudioResponseFormat,
             _TRANSCRIPTION_FORMAT_FIELD,
         ] = "json",
         language: Annotated[str | None, _LANGUAGE_FIELD] = None,
-    ) -> media.JobStatus:
-        """Start an async transcription job; poll get_transcription_result."""
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Start an async transcription job; poll with get_job_result."""
         work = _run_whisper(
             openai_client,
             store,
             http_client,
             _WhisperRequest(
                 model=transcribe_model,
-                audio_url=audio_url,
+                audio_url=audio,
                 response_format=response_format,
                 language=language,
             ),
         )
-        return store.jobs.submit(
-            uuid.uuid4().hex,
-            None,
-            work,
-            handled_errors=_AUDIO_JOB_ERRORS,
+        return await media.submit_job(
+            store,
+            ctx,
+            media.JobSpec(
+                job_id=uuid.uuid4().hex,
+                kind=None,
+                work=work,
+                handled_errors=_AUDIO_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
         )
 
-    def start_audio_translation(
-        audio_url: Annotated[str, _AUDIO_URL_FIELD],
+    async def start_audio_translation(
+        audio: Annotated[str, _AUDIO_URL_FIELD],
         response_format: Annotated[
             AudioResponseFormat,
             _TRANSLATION_FORMAT_FIELD,
         ] = "json",
-    ) -> media.JobStatus:
-        """Translate audio to English; poll get_transcription_result.
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Translate audio to English; poll with get_job_result.
 
         Whisper turbo models return the source language instead.
         """
@@ -260,55 +268,61 @@ def build_tools(
             http_client,
             _WhisperRequest(
                 model=transcribe_model,
-                audio_url=audio_url,
+                audio_url=audio,
                 response_format=response_format,
                 translate=True,
             ),
         )
-        return store.jobs.submit(
-            uuid.uuid4().hex,
-            None,
-            work,
-            handled_errors=_AUDIO_JOB_ERRORS,
-        )
-
-    async def get_transcription_result(
-        job_id: media.JobId,
-    ) -> media.JobStatus:
-        """Return an async transcription job's status and text."""
-        job = store.jobs.get(job_id)
-        if job is None:
-            return media.JobStatus(
-                job_id=job_id,
-                status=media.JobState.FAILED,
-                error=f"Job {job_id} not found.",
-            )
-        await job.settle(media.POLL_WAIT_SECONDS)
-        return media.JobStatus(
-            job_id=job_id,
-            status=job.status,
-            text=job.text,
-            error=job.error,
-        )
-
-    async def concat_audio(
-        audio_list: Annotated[list[str], _AUDIO_LIST_FIELD],
-        *,
-        gap_seconds: Annotated[float, _GAP_SECONDS_FIELD] = 0.0,
-        ctx: mcpserver.Context[object] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, media.MediaResult]:
-        """Concatenate audio files into one WAV with optional silence gaps."""
-        audio_id = await _concat_audio_files(
+        return await media.submit_job(
             store,
-            http_client,
-            audio_list,
-            gap_seconds,
+            ctx,
+            media.JobSpec(
+                job_id=uuid.uuid4().hex,
+                kind=None,
+                work=work,
+                handled_errors=_AUDIO_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
         )
-        return media.build_artifact_result(store, ctx, "audio", audio_id)
 
     return (
         start_audio_transcription,
         start_audio_translation,
-        get_transcription_result,
-        concat_audio,
     )
+
+
+def build_concat_tools(
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
+) -> tuple[tool.Tool, ...]:
+    """Build local FFmpeg audio concatenation tools."""
+
+    async def start_concat_audio(
+        audios: Annotated[list[str], _AUDIO_LIST_FIELD],
+        *,
+        gap_seconds: Annotated[float, _GAP_SECONDS_FIELD] = 0.0,
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Concatenate audio files into one WAV; poll with get_job_result."""
+        job_id, output_path = media.allocate_artifact(store, "audio")
+        work = _concat_audio_files(
+            store,
+            http_client,
+            output_path,
+            audios,
+            gap_seconds,
+        )
+        return await media.submit_job(
+            store,
+            ctx,
+            media.JobSpec(
+                job_id=job_id,
+                kind="audio",
+                work=work,
+                handled_errors=_AUDIO_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
+        )
+
+    return (start_concat_audio,)

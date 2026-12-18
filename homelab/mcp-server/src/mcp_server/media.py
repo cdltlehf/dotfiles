@@ -7,6 +7,8 @@ import concurrent.futures
 import contextlib
 import dataclasses
 import enum
+import io
+import itertools
 import pathlib
 import re
 from typing import Annotated, Final, Literal
@@ -17,6 +19,7 @@ import httpx
 from mcp import types as mcp_types
 from mcp.server import mcpserver
 from mcp.server.mcpserver import exceptions as mcp_exceptions
+from PIL import Image as PilImage
 import pydantic
 from starlette import requests
 from starlette import responses
@@ -45,6 +48,9 @@ MEDIA_TYPES: Final[dict[MediaKind, tuple[str, str]]] = {
 MAX_JOBS: Final[int] = 16
 MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
+_MAX_INLINE_IMAGE_BYTES: Final[int] = 700 * 1024
+_PREVIEW_SCALES: Final[tuple[float, ...]] = (1.0, 0.75, 0.5, 0.35)
+_PREVIEW_QUALITIES: Final[tuple[int, ...]] = (85, 70, 55)
 
 
 @dataclasses.dataclass
@@ -228,8 +234,17 @@ POLL_WAIT_SECONDS: Final[float] = 50.0
 _JOB_ID_FIELD = pydantic.Field(
     description="Async job ID (also usable as media ID once completed).",
 )
+_WAIT_SECONDS_FIELD = pydantic.Field(
+    ge=0.0,
+    le=POLL_WAIT_SECONDS,
+    description=(
+        "Optional seconds to wait for completion (0 returns immediately; "
+        "up to 50s returns the completed result inline if finished in time)."
+    ),
+)
 
 type JobId = Annotated[str, _JOB_ID_FIELD]
+type WaitSeconds = Annotated[float, _WAIT_SECONDS_FIELD]
 
 
 class MediaResult(pydantic.BaseModel):
@@ -544,18 +559,114 @@ def _build_job_status(
     return wrap_resource_link(status, uri, mime_type)
 
 
-def build_tools(store: MediaStore) -> tuple[tool.Tool, ...]:
-    """Build the shared ``get_media_url`` tool."""
+@dataclasses.dataclass(frozen=True, kw_only=True)
+class JobSpec:
+    """Specification for submitting an async media job."""
 
-    async def get_media_url(
+    job_id: str
+    kind: MediaKind | None
+    work: Coroutine[object, object, str | None]
+    handled_errors: tuple[type[Exception], ...]
+    wait_seconds: float = 0.0
+
+
+async def submit_job(
+    store: MediaStore,
+    ctx: mcpserver.Context[object] | None,
+    spec: JobSpec,
+) -> mcp_types.CallToolResult:
+    """Submit an async job and optionally wait up to ``spec.wait_seconds``."""
+    status = store.jobs.submit(
+        spec.job_id,
+        spec.kind,
+        spec.work,
+        handled_errors=spec.handled_errors,
+    )
+    job = store.jobs.get(spec.job_id)
+    if job is None:
+        return wrap_resource_link(status, None, "text/plain")
+    if spec.wait_seconds > 0:
+        await job.settle(spec.wait_seconds)
+    return _build_job_status(store, ctx, job)
+
+
+def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
+    raw_bytes = image_path.read_bytes()
+    if len(raw_bytes) <= _MAX_INLINE_IMAGE_BYTES:
+        return mcpserver.Image(data=raw_bytes, format="png")
+
+    encoded = b""
+    with PilImage.open(io.BytesIO(raw_bytes)) as img:
+        rgb = img.convert("RGB")
+        for scale, quality in itertools.product(
+            _PREVIEW_SCALES,
+            _PREVIEW_QUALITIES,
+        ):
+            candidate = rgb
+            if scale < 1.0:
+                size = (
+                    max(1, int(rgb.width * scale)),
+                    max(1, int(rgb.height * scale)),
+                )
+                candidate = rgb.resize(size, PilImage.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            candidate.save(buf, format="JPEG", quality=quality, optimize=True)
+            encoded = buf.getvalue()
+            if len(encoded) <= _MAX_INLINE_IMAGE_BYTES:
+                break
+    return mcpserver.Image(data=encoded, format="jpeg")
+
+
+def build_tools(store: MediaStore) -> tuple[tool.Tool, ...]:
+    """Build the shared ``get_job_result`` and ``get_media`` tools."""
+
+    async def get_job_result(
         job_id: JobId,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, JobStatus]:
-        """Return an async job's status and media URL."""
+        """Return an async job's status, media URL, or text result."""
         job = store.jobs.get(job_id)
         if job is None:
             return _build_persisted_status(store, ctx, job_id)
         await job.settle(POLL_WAIT_SECONDS)
         return _build_job_status(store, ctx, job)
 
-    return (get_media_url,)
+    async def get_media(
+        media_id: JobId,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, JobStatus]:
+        """Fetch a completed media artifact by ID."""
+        if job := store.jobs.get(media_id):
+            await job.settle(POLL_WAIT_SECONDS)
+            if job.status != JobState.COMPLETED:
+                return _build_job_status(store, ctx, job)
+        found = find_artifact(store, media_id, ("images", "audio", "videos"))
+        if found is None:
+            return wrap_resource_link(
+                JobStatus(
+                    job_id=media_id,
+                    status=JobState.FAILED,
+                    error=f"Media {media_id} not found.",
+                ),
+                None,
+                "application/octet-stream",
+            )
+        kind, path = found
+        uri = build_media_url(store, ctx, kind, media_id)
+        _, mime_type = MEDIA_TYPES[kind]
+        status = JobStatus(job_id=media_id, status=JobState.COMPLETED, url=uri)
+        if kind == "images":
+            image = await asyncio.to_thread(_encode_inline_image, path)
+            return mcp_types.CallToolResult(
+                content=[
+                    image.to_image_content(),
+                    mcp_types.TextContent(
+                        type="text",
+                        text=f"Media {media_id} ({uri}).",
+                    ),
+                ],
+                structured_content=status.model_dump(mode="json"),
+            )
+        return wrap_resource_link(status, uri, mime_type)
+
+    return (get_job_result, get_media)

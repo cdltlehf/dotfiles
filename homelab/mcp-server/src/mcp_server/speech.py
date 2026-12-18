@@ -9,6 +9,8 @@ import re
 from typing import Annotated, Final
 
 import httpx
+from mcp import types as mcp_types
+from mcp.server import mcpserver
 import openai
 import pydantic
 
@@ -69,6 +71,13 @@ class SpeechVoiceList(pydantic.BaseModel):
     """Represents the preset voices available for speech generation."""
 
     voices: list[SpeechVoice]
+
+
+class VoiceCloneOptions(pydantic.BaseModel):
+    """Optional parameters for voice-cloning synthesis."""
+
+    reference_text: str | None = _REFERENCE_TEXT_FIELD
+    language: str | None = _LANG_FIELD
 
 
 @dataclasses.dataclass(frozen=True)
@@ -242,51 +251,68 @@ def build_tools(
         )
         return SpeechVoiceList(voices=voices)
 
-    def start_speech_generation(
+    async def start_speech_generation(
         text: Annotated[str, _TEXT_FIELD],
         voice: Annotated[str | None, _VOICE_FIELD] = None,
-        lang: Annotated[str | None, _LANG_FIELD] = None,
-    ) -> media.JobStatus:
-        """Start an async TTS job; poll with get_media_url."""
+        language: Annotated[str | None, _LANG_FIELD] = None,
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Start an async TTS job; poll with get_job_result."""
         job_id, output_path = media.allocate_artifact(store, "audio")
         work = _synthesize_with_preset(
             backend,
             output_path,
             text,
             voice=voice,
-            lang=lang,
+            lang=language,
         )
-        return store.jobs.submit(
-            job_id,
-            "audio",
-            work,
-            handled_errors=_SPEECH_JOB_ERRORS,
+        return await media.submit_job(
+            store,
+            ctx,
+            media.JobSpec(
+                job_id=job_id,
+                kind="audio",
+                work=work,
+                handled_errors=_SPEECH_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
         )
 
-    def start_voice_cloning(
+    async def start_voice_cloning(
         text: Annotated[str, _TEXT_FIELD],
-        reference_audio_url: Annotated[str, _REFERENCE_AUDIO_FIELD],
-        reference_text: Annotated[str | None, _REFERENCE_TEXT_FIELD] = None,
-        lang: Annotated[str | None, _LANG_FIELD] = None,
-    ) -> media.JobStatus:
-        """Start an async voice-cloning TTS job; poll with get_media_url."""
+        reference_audio: Annotated[str, _REFERENCE_AUDIO_FIELD],
+        *,
+        options: VoiceCloneOptions | None = None,
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Start an async voice-cloning TTS job; poll with get_job_result."""
+        opts = options or VoiceCloneOptions()
         job_id, output_path = media.allocate_artifact(store, "audio")
-        transcript = reference_text.strip() if reference_text else None
+        transcript = (
+            opts.reference_text.strip() if opts.reference_text else None
+        )
         work = _clone_and_save(
             backend,
             output_path,
-            reference_audio_url,
+            reference_audio,
             _SynthesisRequest(
                 text=text,
-                lang=lang,
+                lang=opts.language,
                 speaker_ref_text=transcript,
             ),
         )
-        return store.jobs.submit(
-            job_id,
-            "audio",
-            work,
-            handled_errors=_SPEECH_JOB_ERRORS,
+        return await media.submit_job(
+            store,
+            ctx,
+            media.JobSpec(
+                job_id=job_id,
+                kind="audio",
+                work=work,
+                handled_errors=_SPEECH_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
         )
 
     return (

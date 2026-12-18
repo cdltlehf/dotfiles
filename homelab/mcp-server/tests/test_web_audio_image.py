@@ -257,12 +257,12 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         started = await _call_structured(
             server,
             "start_speech_generation",
-            {"text": "hello", "voice": "alice", "lang": "ko"},
+            {"text": "hello", "voice": "alice", "language": "ko"},
         )
         job_id = started["job_id"]
         res = await _call_structured(
             server,
-            "get_media_url",
+            "get_job_result",
             {"job_id": job_id},
         )
         assert res["url"] == f"http://localhost:18001/media/audio/{job_id}.wav"
@@ -277,14 +277,16 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
             "start_voice_cloning",
             {
                 "text": "cloned hello",
-                "reference_audio_url": job_id,
-                "reference_text": "Reference line.",
-                "lang": "en",
+                "reference_audio": job_id,
+                "options": {
+                    "reference_text": "Reference line.",
+                    "language": "en",
+                },
             },
         )
         clone_res = await _call_structured(
             server,
-            "get_media_url",
+            "get_job_result",
             {"job_id": cloned["job_id"]},
         )
         assert clone_res["url"].endswith(f"/{cloned['job_id']}.wav")
@@ -344,8 +346,8 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
         job_id = started["job_id"]
         preview = await _call_first_content(
             server,
-            "get_image_result",
-            {"job_id": job_id},
+            "get_media",
+            {"media_id": job_id},
         )
         assert isinstance(preview, mcp_types.ImageContent)
         assert preview.mime_type == "image/png"
@@ -379,11 +381,14 @@ def test_audio_async_transcription_and_translation(
         public_url="http://localhost:18001",
         media_dir=tmp_path,
     )
-    for tool in audio.build_tools(
-        _gateway_client(transcribe),
-        store,
-        httpx.AsyncClient(),
-        transcribe_model="whisper",
+    for tool in (
+        *audio.build_tools(
+            _gateway_client(transcribe),
+            store,
+            httpx.AsyncClient(),
+            transcribe_model="whisper",
+        ),
+        *media.build_tools(store),
     ):
         server.add_tool(tool)
 
@@ -392,27 +397,68 @@ def test_audio_async_transcription_and_translation(
             t_job = await _call_structured(
                 server,
                 "start_audio_transcription",
-                {"audio_url": sample_id},
+                {"audio": sample_id},
             )
             t_res = await _call_structured(
                 server,
-                "get_transcription_result",
+                "get_job_result",
                 {"job_id": t_job["job_id"]},
             )
             assert t_res["status"] == "completed"
             assert t_res["text"] == "hello world"
 
-            tr_job = await _call_structured(
-                server,
-                "start_audio_translation",
-                {"audio_url": sample_id},
-            )
             tr_res = await _call_structured(
                 server,
-                "get_transcription_result",
-                {"job_id": tr_job["job_id"]},
+                "start_audio_translation",
+                {"audio": sample_id, "wait_seconds": 10.0},
             )
             assert tr_res["status"] == "completed"
             assert tr_res["text"] == "translated text"
+
+    asyncio.run(run())
+
+
+def test_image_edit_with_strength(tmp_path: pathlib.Path) -> None:
+    server = mcpserver.MCPServer("test-image-edit")
+    image_dir = tmp_path / "images"
+    image_dir.mkdir()
+    src_id = "0123456789abcdef0123456789abcdef"
+    (image_dir / f"{src_id}.png").write_bytes(_make_png())
+    png_b64 = base64.b64encode(_make_png()).decode("ascii")
+
+    def edit(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/images/edits"
+        return httpx2.Response(200, json={"data": [{"b64_json": png_b64}]})
+
+    store = media.MediaStore(
+        allowed_hosts=frozenset({"localhost"}),
+        public_url="http://localhost:18001",
+        media_dir=tmp_path,
+    )
+    for tool in (
+        *image_tools.build_tools(
+            _gateway_client(edit),
+            httpx.AsyncClient(),
+            store,
+            model="sd",
+        ),
+        *media.build_tools(store),
+    ):
+        server.add_tool(tool)
+
+    async def run() -> None:
+        async with store.jobs.running():
+            res = await _call_structured(
+                server,
+                "start_image_edit",
+                {
+                    "prompt": "add sunglasses",
+                    "image": src_id,
+                    "options": {"strength": 0.6},
+                    "wait_seconds": 10.0,
+                },
+            )
+            assert res["status"] == "completed"
+            assert res["url"].endswith(f"/{res['job_id']}.png")
 
     asyncio.run(run())

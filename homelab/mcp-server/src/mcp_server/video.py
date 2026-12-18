@@ -43,7 +43,7 @@ _MEDIA_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
 class MediaInfo(pydantic.BaseModel):
     """Probed metadata for a media file."""
 
-    duration: float
+    duration: float | None = None
     width: int | None = None
     height: int | None = None
     has_video: bool
@@ -129,6 +129,13 @@ class ClipOptions(pydantic.BaseModel):
         description="Padding color as #RRGGBB hex for 'contain' fit.",
     )
 
+    @pydantic.model_validator(mode="after")
+    def _validate_dimensions(self) -> ClipOptions:
+        if (self.width is None) != (self.height is None):
+            msg = "Both width and height must be provided together."
+            raise ValueError(msg)
+        return self
+
 
 @dataclasses.dataclass(frozen=True)
 class _ConcatOptions:
@@ -149,23 +156,30 @@ async def _probe_path(path: pathlib.Path) -> MediaInfo:
         str(path),
     )
     payload = json.loads(stdout.decode())
-    fmt = payload.get("format", {})
-    raw_duration = fmt.get("duration")
-    try:
-        duration = float(raw_duration)
-    except (TypeError, ValueError) as error:
-        raise ValueError(
-            f"Media duration unavailable ({raw_duration or 'empty'}).",
-        ) from error
-    if duration <= 0:
-        raise ValueError("Media duration must be positive.")
-
     streams = payload.get("streams", [])
     video_stream = next(
         (s for s in streams if s.get("codec_type") == "video"),
         None,
     )
     has_audio = any(s.get("codec_type") == "audio" for s in streams)
+
+    fmt = payload.get("format", {})
+    raw_duration = fmt.get("duration")
+    duration: float | None = None
+    if raw_duration is not None:
+        try:
+            parsed = float(raw_duration)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                f"Media duration unavailable ({raw_duration or 'empty'}).",
+            ) from error
+        if parsed > 0:
+            duration = parsed
+        elif video_stream is None or has_audio:
+            raise ValueError("Media duration must be positive.")
+    elif video_stream is None or has_audio:
+        raise ValueError("Media duration unavailable (empty).")
+
     return MediaInfo(
         duration=duration,
         width=video_stream.get("width") if video_stream else None,
@@ -319,6 +333,8 @@ def _build_concat_filters(
     for index in range(1, len(infos)):
         prev_dur = infos[index - 1].duration
         cur_dur = infos[index].duration
+        if prev_dur is None or cur_dur is None:
+            raise ValueError("Video clip duration is required for transitions.")
         max_fade = min(prev_dur, cur_dur) * _MAX_FADE_RATIO
         if options.transition_seconds > max_fade:
             raise ValueError(
@@ -421,11 +437,13 @@ def _build_clip_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
 ) -> tuple[tool.Tool, ...]:
-    def start_image_to_video(
+    async def start_image_to_video(
         image: Annotated[str, _IMAGE_SOURCE_FIELD],
         options: ClipOptions,
-    ) -> media.JobStatus:
-        """Start an async image-to-MP4 job; poll with get_media_url."""
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Start an async image-to-MP4 job; poll with get_job_result."""
         job_id, output_path = media.allocate_artifact(store, "videos")
         work = _render_image_clip(
             store,
@@ -433,20 +451,27 @@ def _build_clip_tools(
             output_path,
             (image, options),
         )
-        return store.jobs.submit(
-            job_id,
-            "videos",
-            work,
-            handled_errors=_MEDIA_JOB_ERRORS,
+        return await media.submit_job(
+            store,
+            ctx,
+            media.JobSpec(
+                job_id=job_id,
+                kind="videos",
+                work=work,
+                handled_errors=_MEDIA_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
         )
 
-    def start_concat_videos(
+    async def start_concat_videos(
         videos: Annotated[list[str], _VIDEO_LIST_FIELD],
         *,
         transition: TransitionKind = "none",
         transition_seconds: Annotated[float, _TRANSITION_SECONDS_FIELD] = 0.5,
-    ) -> media.JobStatus:
-        """Start an async video concat job; poll with get_media_url."""
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Start an async video concat job; poll with get_job_result."""
         job_id, output_path = media.allocate_artifact(store, "videos")
         options = _ConcatOptions(
             videos=videos,
@@ -454,11 +479,16 @@ def _build_clip_tools(
             transition_seconds=transition_seconds,
         )
         work = _render_concat(store, http_client, output_path, options)
-        return store.jobs.submit(
-            job_id,
-            "videos",
-            work,
-            handled_errors=_MEDIA_JOB_ERRORS,
+        return await media.submit_job(
+            store,
+            ctx,
+            media.JobSpec(
+                job_id=job_id,
+                kind="videos",
+                work=work,
+                handled_errors=_MEDIA_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
         )
 
     return (start_image_to_video, start_concat_videos)
@@ -467,10 +497,10 @@ def _build_clip_tools(
 async def _mux_video_audio(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
+    output_path: pathlib.Path,
     video: str,
     audio: str,
-) -> str:
-    video_id, output_path = media.allocate_artifact(store, "videos")
+) -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         vid_path = await media.fetch_media_file(
@@ -517,23 +547,34 @@ async def _mux_video_audio(
             str(rendered),
         )
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
-    return video_id
 
 
 def _build_audio_merge_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
 ) -> tuple[tool.Tool, ...]:
-    async def merge_video_audio(
+    async def start_merge_video_audio(
         video: Annotated[str, _VIDEO_SOURCE_FIELD],
         audio: Annotated[str, _AUDIO_SOURCE_FIELD],
+        wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, media.MediaResult]:
-        """Mux an audio track onto a video without re-encoding video."""
-        video_id = await _mux_video_audio(store, http_client, video, audio)
-        return media.build_artifact_result(store, ctx, "videos", video_id)
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Mux an audio track onto a video; poll with get_job_result."""
+        job_id, output_path = media.allocate_artifact(store, "videos")
+        work = _mux_video_audio(store, http_client, output_path, video, audio)
+        return await media.submit_job(
+            store,
+            ctx,
+            media.JobSpec(
+                job_id=job_id,
+                kind="videos",
+                work=work,
+                handled_errors=_MEDIA_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
+        )
 
-    return (merge_video_audio,)
+    return (start_merge_video_audio,)
 
 
 def build_tools(

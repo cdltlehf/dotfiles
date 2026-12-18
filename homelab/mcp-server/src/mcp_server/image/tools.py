@@ -4,24 +4,19 @@
 import asyncio
 import base64
 import dataclasses
-import io
-import itertools
 import pathlib
 from typing import Annotated, Final
 
 import httpx
+from mcp import types as mcp_types
 from mcp.server import mcpserver
 import openai
-from PIL import Image as PilImage
 import pydantic
 
 from mcp_server import media
 from mcp_server import tool
 from mcp_server.image import sd_cpp
 
-_MAX_INLINE_IMAGE_BYTES: Final[int] = 700 * 1024
-_PREVIEW_SCALES: Final[tuple[float, ...]] = (1.0, 0.75, 0.5, 0.35)
-_PREVIEW_QUALITIES: Final[tuple[int, ...]] = (85, 70, 55)
 _IMAGE_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
     OSError,
     httpx.HTTPError,
@@ -42,11 +37,6 @@ _EDIT_PROMPT_FIELD = pydantic.Field(
 )
 _IMAGE_SOURCE_FIELD = pydantic.Field(
     description="Source image HTTP/HTTPS URL or image job ID.",
-)
-_STRENGTH_FIELD = pydantic.Field(
-    ge=0.0,
-    le=1.0,
-    description="Denoising strength.",
 )
 
 
@@ -92,6 +82,17 @@ class ImageOptions(pydantic.BaseModel):
         description="Optional random seed for reproducible generation.",
     )
     loras: list[LoraOption] | None = None
+
+
+class ImageEditOptions(ImageOptions):
+    """Optional parameters for editing an existing image."""
+
+    strength: float | None = pydantic.Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Edit strength between 0.0 and 1.0.",
+    )
 
 
 def _combine_prompt(user_val: str, default_val: str) -> str:
@@ -225,113 +226,71 @@ async def _edit_and_save(
 def _build_generation_tools(
     deps: _ImageDeps,
 ) -> tuple[tool.Tool, ...]:
-    def start_image_generation(
+    async def start_image_generation(
         prompt: Annotated[str, _IMAGE_PROMPT_FIELD],
         *,
         options: ImageOptions | None = None,
         hires: sd_cpp.HiresOptions | None = None,
-    ) -> media.JobStatus:
-        """Start an async image job; poll get_image_result or get_media_url."""
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Start an async image job; poll get_job_result or get_media."""
         opts = options or ImageOptions()
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         spec = _build_generation_spec(prompt, opts, hires, deps.default_prompts)
         work = _generate_and_save(deps, output_path, spec)
-        return deps.store.jobs.submit(
-            job_id,
-            "images",
-            work,
-            handled_errors=_IMAGE_JOB_ERRORS,
+        return await media.submit_job(
+            deps.store,
+            ctx,
+            media.JobSpec(
+                job_id=job_id,
+                kind="images",
+                work=work,
+                handled_errors=_IMAGE_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
         )
 
     return (start_image_generation,)
 
 
 def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
-    def start_image_edit(
+    async def start_image_edit(
         prompt: Annotated[str, _EDIT_PROMPT_FIELD],
-        source: Annotated[str, _IMAGE_SOURCE_FIELD],
+        image: Annotated[str, _IMAGE_SOURCE_FIELD],
         *,
-        strength: Annotated[float | None, _STRENGTH_FIELD] = None,
-        options: ImageOptions | None = None,
-    ) -> media.JobStatus:
-        """Start an async edit job; poll get_image_result or get_media_url."""
-        opts = options or ImageOptions()
+        options: ImageEditOptions | None = None,
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Start an async edit job; poll get_job_result or get_media."""
+        opts = options or ImageEditOptions()
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         formatted = _format_prompt(
             prompt,
             deps.default_prompts,
             opts,
-            strength=strength,
+            strength=opts.strength,
         )
         work = _edit_and_save(
             deps,
             output_path,
-            source,
+            image,
             (formatted, f"{opts.width}x{opts.height}"),
         )
-        return deps.store.jobs.submit(
-            job_id,
-            "images",
-            work,
-            handled_errors=_IMAGE_JOB_ERRORS,
+        return await media.submit_job(
+            deps.store,
+            ctx,
+            media.JobSpec(
+                job_id=job_id,
+                kind="images",
+                work=work,
+                handled_errors=_IMAGE_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
         )
 
     return (start_image_edit,)
-
-
-def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
-    raw_bytes = image_path.read_bytes()
-    if len(raw_bytes) <= _MAX_INLINE_IMAGE_BYTES:
-        return mcpserver.Image(data=raw_bytes, format="png")
-
-    encoded = b""
-    with PilImage.open(io.BytesIO(raw_bytes)) as img:
-        rgb = img.convert("RGB")
-        for scale, quality in itertools.product(
-            _PREVIEW_SCALES,
-            _PREVIEW_QUALITIES,
-        ):
-            candidate = rgb
-            if scale < 1.0:
-                size = (
-                    max(1, int(rgb.width * scale)),
-                    max(1, int(rgb.height * scale)),
-                )
-                candidate = rgb.resize(size, PilImage.Resampling.LANCZOS)
-            buf = io.BytesIO()
-            candidate.save(buf, format="JPEG", quality=quality, optimize=True)
-            encoded = buf.getvalue()
-            if len(encoded) <= _MAX_INLINE_IMAGE_BYTES:
-                break
-    return mcpserver.Image(data=encoded, format="jpeg")
-
-
-def _build_retrieval_tools(
-    store: media.MediaStore,
-) -> tuple[tool.Tool, ...]:
-    async def get_image_result(
-        job_id: media.JobId,
-    ) -> list[mcpserver.Image | str] | media.JobStatus:
-        """Return a compressed preview image with status text, or job status."""
-        if job := store.jobs.get(job_id):
-            await job.settle(media.POLL_WAIT_SECONDS)
-            if job.status != media.JobState.COMPLETED:
-                return media.JobStatus(
-                    job_id=job_id,
-                    status=job.status,
-                    error=job.error,
-                )
-        image_path = media.resolve_artifact_path(store, "images", job_id)
-        if image_path is None or not image_path.is_file():
-            return media.JobStatus(
-                job_id=job_id,
-                status=media.JobState.FAILED,
-                error=f"Job {job_id} not found.",
-            )
-        image = await asyncio.to_thread(_encode_inline_image, image_path)
-        return [image, f"Completed image job {job_id}."]
-
-    return (get_image_result,)
 
 
 def build_tools(
@@ -342,7 +301,7 @@ def build_tools(
     model: str,
     default_prompts: tuple[str, str] = ("", ""),
 ) -> tuple[tool.Tool, ...]:
-    """Build image generation, editing, and retrieval tools."""
+    """Build image generation and editing tools."""
     deps = _ImageDeps(
         openai_client=openai_client,
         http_client=http_client,
@@ -353,5 +312,4 @@ def build_tools(
     return (
         *_build_generation_tools(deps),
         *_build_edit_tools(deps),
-        *_build_retrieval_tools(store),
     )
