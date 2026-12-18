@@ -98,11 +98,11 @@ name = "AGENTS.md template sync"
 pass_filenames = false
 
 [[repos.hooks]]
-entry = "scripts/selfhost-env-sync"
-files = '^(homelab/|profile\.local\.example$)'
-id = "selfhost-env-sync"
+entry = "homelab/scripts/env-sync"
+files = '^homelab/'
+id = "homelab-env-sync"
 language = "system"
-name = "SELFHOST_* env sync"
+name = "homelab env sync"
 pass_filenames = false
 
 [[repos]]

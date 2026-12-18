@@ -1,50 +1,9 @@
 # shellcheck shell=sh
 
-# ==============================================================================
-# Providers (homelab/*/compose.yaml)
-# ==============================================================================
-
-# Shared
-export SELFHOST_API_KEY="your-secret-api-key"
-# export SELFHOST_DOMAIN=""  # default: localhost
-
-# Model overrides (default: first bundle in ${SELFHOST_MODELS_DIR:-$XDG_DATA_HOME/models}/*/bundles)
-# export SELFHOST_MODELS_DIR=""  # default: $XDG_DATA_HOME/models
-# export SELFHOST_CHAT_MODEL=""
-# export SELFHOST_EMBEDDINGS_MODEL=""
-# export SELFHOST_TTS_MODEL=""
-# export SELFHOST_STT_MODEL=""
-# export SELFHOST_IMAGE_MODEL=""
-# export SELFHOST_MODELS_FILE=""  # default: $XDG_CONFIG_HOME/homelab/models.toml
-
-# mcp-server (homelab/mcp-server/compose.yaml)
-# export SELFHOST_MCP_PUBLIC_URL="http://mcp.localhost:18000"
-# export SELFHOST_MCP_ALLOWED_HOSTS=""
-# export SELFHOST_MCP_DATA_DIR=""  # default: $XDG_DATA_HOME/mcp-server
-# export SELFHOST_MCP_CACHE_DIR=""  # default: $XDG_CACHE_HOME/mcp-server
-# export SELFHOST_MCP_IMAGE_POSITIVE_PROMPT=""
-# export SELFHOST_MCP_IMAGE_NEGATIVE_PROMPT=""
-
-# searxng (homelab/searxng/compose.yaml)
-# export SELFHOST_SEARXNG_SECRET=""  # default: SELFHOST_API_KEY
-
-# a2a (homelab/a2a/compose.yaml); agents are served at /a2a/<agent>
-# export SELFHOST_A2A_PUBLIC_URL="http://a2a.localhost:18000"
-# export SELFHOST_A2A_LLM_API_KEY=""  # default: SELFHOST_API_KEY
-# export SELFHOST_A2A_LLM_MODEL=""  # default: SELFHOST_CHAT_MODEL
-# export SELFHOST_A2A_LLM_BASE_URL="http://gateway:8000/v1"
-# export SELFHOST_A2A_HISTORY_TOKEN_LIMIT="16384"
-# export SELFHOST_A2A_AGENTS_DIR=""  # default: $XDG_CONFIG_HOME/a2a/agents
-# export SELFHOST_A2A_STATE_DIR=""  # default: $XDG_STATE_HOME/a2a
-
-# ==============================================================================
-# Consumers (host CLI tools & scripts/setup.d/30-agents.sh)
-# ==============================================================================
-
 # Host agents (claude, agy, pi) connecting to mcp-server
 export AGENT_MCP_URL="${SELFHOST_MCP_PUBLIC_URL:-http://mcp.localhost:18000}/mcp"
-export AGENT_MCP_API_KEY="${SELFHOST_API_KEY}"
+export AGENT_MCP_API_KEY="${SELFHOST_API_KEY:-your-secret-api-key}"
 
 # pi (local LLM client): pi's built-in llama.cpp provider reads these names.
 export LLAMA_BASE_URL="http://localhost:18000"
-export LLAMA_API_KEY="${SELFHOST_API_KEY}"
+export LLAMA_API_KEY="${SELFHOST_API_KEY:-your-secret-api-key}"

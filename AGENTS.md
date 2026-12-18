@@ -126,7 +126,7 @@ names a rule. Everything before this section MUST stay identical to
     document when one exists.
 *   Every `SELFHOST_*` environment variable read by `homelab/Makefile`,
     `homelab/**/compose.yaml`, or `homelab/scripts/` MUST be listed in
-    `profile.local.example` with its default value.
+    `homelab/.env.example` with its default value.
 *   Repository tooling and linter configurations, such as `prek.toml`,
     `.markdownlint.yaml`, and `biome.json`, SHOULD stay synchronized with
     `xdg-templates-dir/` for the languages used in the project.

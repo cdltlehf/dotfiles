@@ -1,0 +1,26 @@
+#!/bin/bash
+
+set -o nounset
+set -o errexit
+set -o pipefail
+
+homelab_dir="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${homelab_dir}"
+
+read_vars="$({
+  rg -o --no-filename 'SELFHOST_[A-Z0-9_]+' Makefile scripts/ &&
+    rg -o --no-filename --glob 'compose.yaml' 'SELFHOST_[A-Z0-9_]+' .
+} | sort -u)"
+listed_vars="$(sed -n -E 's/^(# )?(SELFHOST_[A-Z0-9_]+)=.*/\2/p' \
+  .env.example | sort -u)"
+
+missing="$(comm -23 <(printf '%s\n' "${read_vars}") <(printf '%s\n' "${listed_vars}"))"
+unused="$(comm -13 <(printf '%s\n' "${read_vars}") <(printf '%s\n' "${listed_vars}"))"
+
+if [[ -n "${missing}" ]]; then
+  printf 'Not assigned with a default in .env.example:\n%s\n' "${missing}" >&2
+fi
+if [[ -n "${unused}" ]]; then
+  printf 'Assigned in .env.example but read nowhere:\n%s\n' "${unused}" >&2
+fi
+[[ -z "${missing}" && -z "${unused}" ]]

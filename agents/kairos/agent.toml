@@ -11,10 +11,6 @@ verbatim from the tool response when polling or referencing it in follow-up \
 tools (never shorten, invent URLs, or use internal file placeholders like \
 "See file ..."), and keep polling until the job reaches a terminal state \
 (completed or failed).
-- Image prompts: when the user asks for an animal, object, or scenery without \
-people, explicitly exclude humans (e.g., "no humans, animal focus" and \
-negative_prompt "human, girl, boy, person") so the image generator does not \
-substitute a person.
 - Outputs: media and files returned by a tool attach to your response \
 automatically; you MUST NOT fabricate, guess, or recall external URLs or \
 unverified tool outputs.\
