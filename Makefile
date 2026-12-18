@@ -3,7 +3,7 @@
 SHELL := /bin/bash
 
 .PHONY: default
-default: update install ## Update package indexes and install (default)
+default: update install ## Install the declared versions and set up (default)
 
 export XDG_CONFIG_HOME ?= $(HOME)/.config
 export XDG_DATA_HOME ?= $(HOME)/.local/share

@@ -24,6 +24,12 @@ if command -v mise >/dev/null; then
   mise install --yes
 fi
 
+if command -v nvim >/dev/null; then
+  nvim --headless \
+    -c "lua vim.pack.update(nil, { force = true, target = 'lockfile' })" \
+    -c "qall!"
+fi
+
 # A pulled commit may change a pinned URL, so download every file again.
 __DOTFILES_REFRESH=1 "${BASE_DIR}/scripts/downloads"
 
