@@ -47,6 +47,7 @@ Reference:
 Files: xdg-templates-dir/web/**
 Reference:
  https://ctan.org/pkg/booktabs
+ https://github.com/h5bp/html5-boilerplate
  https://github.com/picocss/pico
  https://github.com/tinted-theming/home/blob/main/styling.md
  https://protesilaos.com/emacs/modus-themes

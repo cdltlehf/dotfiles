@@ -60,12 +60,10 @@ if command -v skills >/dev/null; then
   skills update -g -y
 fi
 
-readonly DOWNLOADS="${XDG_STATE_HOME:-${HOME}/.local/state}/dotfiles/downloads"
-if [ -f "${DOWNLOADS}" ]; then
-  tab="$(printf '\t')"
-  while IFS="${tab}" read -r url dest mode; do
-    __DOTFILES_REFRESH=1 download "${url}" "${dest}" "${mode}"
-  done <"${DOWNLOADS}"
-fi
+# Setup steps skip files that exist, so rerun them to fetch fresh copies.
+for script in "${BASE_DIR}/scripts/setup.d"/*.sh; do
+  [ -e "${script}" ] || continue
+  __DOTFILES_REFRESH=1 "${script}"
+done
 
 run_hook post-upgrade
