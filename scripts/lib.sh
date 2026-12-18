@@ -105,9 +105,6 @@ download() {
   _failure=""
 
   if [ "${_dest}" != "-" ]; then
-    if [ -n "${__DOTFILES_DOWNLOADS:-}" ]; then
-      printf '%s\t%s\t%s\n' "${_url}" "${_dest}" "${_mode}" >>"${__DOTFILES_DOWNLOADS}"
-    fi
     if [ -e "${_dest}" ] && [ -z "${__DOTFILES_REFRESH:-}" ]; then
       unset _url _dest _mode _out _failure
       return 0

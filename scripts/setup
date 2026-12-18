@@ -40,8 +40,6 @@ mkdir -p \
 
 export __DOTFILES_LINKS="${XDG_STATE_HOME}/dotfiles/links"
 : >"${__DOTFILES_LINKS}"
-export __DOTFILES_DOWNLOADS="${XDG_STATE_HOME}/dotfiles/downloads"
-: >"${__DOTFILES_DOWNLOADS}"
 
 run_hook pre-setup
 
