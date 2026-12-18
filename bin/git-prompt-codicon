@@ -7,7 +7,21 @@ set -o errexit
 
 command -v git >/dev/null 2>&1 || exit 0
 command -v awk >/dev/null 2>&1 || exit 0
-GIT_DIR="$(git rev-parse --git-dir 2>/dev/null)" || exit 0
+
+with_root=0
+if [ "${1:-}" = "--with-root" ]; then
+  with_root=1
+fi
+
+if [ "${with_root}" -eq 1 ]; then
+  git_info="$(git rev-parse --git-dir --show-toplevel 2>/dev/null)" || exit 0
+  GIT_DIR="${git_info%
+*}"
+  git_root="${git_info#*
+}"
+else
+  GIT_DIR="$(git rev-parse --git-dir 2>/dev/null)" || exit 0
+fi
 readonly GIT_DIR
 
 target="$0"
@@ -72,6 +86,9 @@ fi
 
 status="$(git status --porcelain=v2 --branch --untracked-files=normal 2>/dev/null)" ||
   exit 0
+if [ "${with_root}" -eq 1 ]; then
+  printf '%s\n' "${git_root}"
+fi
 printf '%s\n' "${status}" | awk \
   -v charset="${LC_TERMINAL_GLYPHS:-ascii}" \
   -v op="${operation}" \

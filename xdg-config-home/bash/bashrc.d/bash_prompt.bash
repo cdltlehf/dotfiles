@@ -75,14 +75,13 @@ __prompt_command() {
     prompt_symbol=""
   fi
 
-  local git_root
-  git_root="$(git rev-parse --show-toplevel 2>/dev/null)"
-  local git_part=""
-  if [[ -n "${git_root}" ]]; then
-    local git_output
-    git_output="$(git-prompt-codicon 2>/dev/null)"
-    if [[ -n "${git_output}" ]]; then
-      git_part="${sep}${git_output}"
+  local git_root="" git_part=""
+  local -a git_lines
+  readarray -t git_lines < <(git-prompt-codicon --with-root 2>/dev/null || true)
+  if [[ -n "${git_lines[0]:-}" ]]; then
+    git_root="${git_lines[0]}"
+    if [[ -n "${git_lines[1]:-}" ]]; then
+      git_part="${sep}${git_lines[1]}"
     fi
   fi
 
