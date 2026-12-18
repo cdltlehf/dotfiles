@@ -14,10 +14,6 @@ readonly BASE_DIR
 run_hook pre-upgrade
 
 if command -v brew >/dev/null; then
-  brew update
-  if [ -f "${BASE_DIR}/platforms/${OS}/Brewfile" ]; then
-    brew bundle --file "${BASE_DIR}/platforms/${OS}/Brewfile"
-  fi
   brew upgrade --yes
 fi
 
@@ -26,7 +22,6 @@ if command -v mise >/dev/null; then
   "${HOME}"/*) mise self-update --yes ;;
   *) ;;
   esac
-  mise install --yes
   mise upgrade --bump
 fi
 
@@ -60,10 +55,9 @@ if command -v skills >/dev/null; then
   skills update -g -y
 fi
 
-# Setup steps skip files that exist, so rerun them to fetch fresh copies.
-for script in "${BASE_DIR}/scripts/setup.d"/*.sh; do
-  [ -e "${script}" ] || continue
-  __DOTFILES_REFRESH=1 "${script}"
-done
+"${BASE_DIR}/scripts/snapshots"
 
 run_hook post-upgrade
+
+# Install what the steps above recorded.
+"${BASE_DIR}/scripts/update"

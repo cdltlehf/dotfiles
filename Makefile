@@ -66,12 +66,16 @@ dev: install ## Prepare the repository for development
 	@./scripts/dev
 
 .PHONY: update
-update: ## Update package indexes
+update: ## Install the versions that this repository declares
 	@./scripts/update
 
 .PHONY: upgrade
-upgrade: update ## Update package indexes and upgrade tools
+upgrade: ## Upgrade tools and record new versions in this repository
 	@./scripts/upgrade
+
+.PHONY: snapshots
+snapshots: ## Pin snapshot comments to their latest values
+	@./scripts/snapshots
 
 .PHONY: clean
 clean: TARGET_DIRS := $(XDG_CONFIG_HOME) $(XDG_TEMPLATES_DIR) $(BIN_DIR) $(CURDIR)

@@ -1,0 +1,55 @@
+#!/bin/sh
+#
+# Reference: https://adr.github.io/madr/
+# Reference: https://github.com/gnachman/iTerm2-shell-integration
+# Reference: https://github.com/ThomasDickey/xterm-snapshots
+# Reference: https://github.com/robertknight/konsole
+# Reference: https://github.com/ryanoasis/nerd-fonts
+
+set -o nounset
+set -o errexit
+
+BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+readonly BASE_DIR
+
+# shellcheck source=scripts/lib.sh
+. "${BASE_DIR}/scripts/lib.sh"
+
+: "${BIN_DIR:="${HOME}/.local/bin"}"
+readonly BIN_DIR
+readonly TEMPLATES_DIR="${BASE_DIR}/xdg-templates-dir"
+
+readonly MADR="https://raw.githubusercontent.com/adr/madr/4.0.0/template"
+readonly H5BP="https://raw.githubusercontent.com/h5bp/html5-boilerplate/v9.0.1"
+# snapshot:github:gnachman/iTerm2-shell-integration@main
+readonly ITERM2_COMMIT="ef4c5d42c6602311a3361844775c22c67c3b3c5b"
+readonly ITERM2="https://raw.githubusercontent.com/gnachman/iTerm2-shell-integration/${ITERM2_COMMIT}"
+# snapshot:github:ThomasDickey/xterm-snapshots@master
+readonly XTERM_COMMIT="fe8ad111b0c8da7193a055341890a4703d49cd2f"
+readonly XTERM="https://raw.githubusercontent.com/ThomasDickey/xterm-snapshots/${XTERM_COMMIT}"
+# snapshot:github:robertknight/konsole@master
+readonly KONSOLE_COMMIT="aeb966fc2bbc798ad7e90ce2da3cd419c0900715"
+readonly KONSOLE="https://raw.githubusercontent.com/robertknight/konsole/${KONSOLE_COMMIT}"
+# snapshot:github:ryanoasis/nerd-fonts@master
+readonly NERD_FONTS_COMMIT="adbd16ab7ca911eaca7ce3b0f2b7994207c7ecae"
+readonly NERD_FONTS="https://raw.githubusercontent.com/ryanoasis/nerd-fonts/${NERD_FONTS_COMMIT}"
+
+download "${MADR}/.markdownlint.yml" "${TEMPLATES_DIR}/madr/docs/decisions/.markdownlint.yaml"
+for file in \
+  0000-use-markdown-architectural-decision-records.md \
+  adr-template-bare-minimal.md \
+  adr-template-bare.md \
+  adr-template-minimal.md \
+  adr-template.md; do
+  download "${MADR}/${file}" "${TEMPLATES_DIR}/madr/docs/decisions/${file}"
+done
+download "${H5BP}/src/index.html" "${TEMPLATES_DIR}/web/index.html"
+
+download "${ITERM2}/utilities/imgcat" "${BIN_DIR}/imgcat" "+x"
+download "${ITERM2}/utilities/imgls" "${BIN_DIR}/imgls" "+x"
+for script in bold-italics.pl 256colors2.pl other-sgr.sh paste64.pl \
+  query-color.pl query-dynamic.pl query-fonts.pl title.sh; do
+  download "${XTERM}/vttests/${script}" "${BIN_DIR}/${script%.*}" "+x"
+done
+download "${KONSOLE}/tests/color-spaces.pl" "${BIN_DIR}/color-spaces" "+x"
+download "${NERD_FONTS}/bin/scripts/test-fonts.sh" "${BIN_DIR}/test-fonts" "+x"

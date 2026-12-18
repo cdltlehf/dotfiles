@@ -5,7 +5,7 @@
 set -o nounset
 set -o errexit
 
-: "${__DOTFILES_UPDATE:?Do not run directly}"
+: "${__DOTFILES_UPGRADE:?Do not run directly}"
 
 if command -v mise >/dev/null; then
   mise plugins update

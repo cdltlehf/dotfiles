@@ -15,6 +15,16 @@ run_hook pre-update
 
 if command -v brew >/dev/null; then
   brew update
+  if [ -f "${BASE_DIR}/platforms/${OS}/Brewfile" ]; then
+    brew bundle --file "${BASE_DIR}/platforms/${OS}/Brewfile"
+  fi
 fi
+
+if command -v mise >/dev/null; then
+  mise install --yes
+fi
+
+# A pulled commit may change a pinned URL, so download every file again.
+__DOTFILES_REFRESH=1 "${BASE_DIR}/scripts/downloads"
 
 run_hook post-update

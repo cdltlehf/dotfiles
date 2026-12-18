@@ -1,0 +1,60 @@
+#!/bin/sh
+#
+# Pins each `# snapshot:<protocol>:<input>` comment in scripts/downloads to
+# the latest value of its input.
+
+set -o nounset
+set -o errexit
+
+BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+readonly BASE_DIR
+
+# shellcheck source=scripts/lib.sh
+. "${BASE_DIR}/scripts/lib.sh"
+
+# Prints the value that a `# snapshot:<protocol>:<input>` comment pins.
+resolve_snapshot() {
+  _protocol="${1%%:*}"
+  _input="${1#*:}"
+  case "${_protocol}" in
+  github)
+    _repo="https://github.com/${_input%@*}"
+    _ref="${_input##*@}"
+    # A branch wins over a tag, and an annotated tag resolves to its commit.
+    git ls-remote "${_repo}" "refs/heads/${_ref}" "refs/tags/${_ref}" "refs/tags/${_ref}^{}" |
+      awk '
+        $2 ~ /^refs\/heads\// && !head { head = $1 }
+        $2 ~ /\^\{\}$/ { peeled = $1 }
+        !any { any = $1 }
+        END { print head ? head : peeled ? peeled : any }
+      '
+    ;;
+  *) die "Unknown snapshot protocol: ${_protocol}" ;;
+  esac
+  unset _protocol _input _repo _ref
+}
+
+# Replaces the quoted value below each snapshot comment in a file.
+upgrade_snapshots() {
+  _snapshot=""
+  _upgraded="$(mktemp)"
+  while IFS= read -r _line || [ -n "${_line}" ]; do
+    if [ -n "${_snapshot}" ]; then
+      _value="$(resolve_snapshot "${_snapshot}")"
+      [ -n "${_value}" ] || die "Cannot resolve snapshot:${_snapshot}"
+      _line="$(printf '%s\n' "${_line}" | sed "s/\"[^\"]*\"/\"${_value}\"/")"
+      _snapshot=""
+    fi
+    case "${_line}" in
+    "# snapshot:"*) _snapshot="${_line#"# snapshot:"}" ;;
+    *) ;;
+    esac
+    printf '%s\n' "${_line}"
+  done <"$1" >"${_upgraded}"
+  # Writing in place keeps the file's mode.
+  cat "${_upgraded}" >"$1"
+  rm -f "${_upgraded}"
+  unset _snapshot _upgraded _line _value
+}
+
+upgrade_snapshots "${BASE_DIR}/scripts/downloads"
