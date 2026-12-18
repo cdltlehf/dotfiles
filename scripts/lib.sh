@@ -107,6 +107,9 @@ download() {
   _out="-"
   _failure=""
 
+  [ -z "${_filter}" ] || [ "${_dest}" != "-" ] ||
+    die "A filter needs a destination file: ${_url}"
+
   if [ "${_dest}" != "-" ]; then
     if [ -e "${_dest}" ] && [ -z "${__DOTFILES_REFRESH:-}" ]; then
       unset _url _dest _mode _filter _out _failure
@@ -125,7 +128,6 @@ download() {
   fi
 
   if [ -z "${_failure}" ] && [ -n "${_filter}" ]; then
-    [ "${_out}" != "-" ] || die "A filter needs a destination file: ${_url}"
     if "${BASE_DIR}/scripts/filters/${_filter}" <"${_out}" >"${_out}.filtered"; then
       mv -f "${_out}.filtered" "${_out}"
     else
