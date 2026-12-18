@@ -21,7 +21,7 @@ What do `make update` and `make upgrade` each do, and how does the repository pi
   Homebrew, mise itself, Vale styles, and skills have no record, so upgrade refreshes them without one.
 * `scripts/downloads` lists every file that setup downloads.
   Setup runs it, and update and upgrade run it again with `__DOTFILES_REFRESH=1`, so a changed URL takes effect.
-* A download that follows a moving reference pins it in a variable with a `# snapshot:<protocol>:<input>` comment on the line above.
+* A setup download that follows a moving reference pins it in a variable with a `# snapshot:<protocol>:<input>` comment on the line above.
   Upgrade splits the comment at its first two colons, resolves the input by the protocol, and replaces the whole quoted value on the next line.
   The `github` protocol takes `<owner>/<repo>@<ref>` and resolves the ref to a commit with `git ls-remote`:
 
@@ -40,7 +40,7 @@ This decision supersedes the download log and the rule for adapted files in ADR 
 ### Consequences
 
 * Good, because update is reproducible apart from Homebrew, and every upgrade leaves a diff.
-* Good, because every download and every adaptation is listed in one place.
+* Good, because every setup download is listed in `scripts/downloads`, and every adaptation is a filter in `scripts/filters/`.
 * Bad, because upgrade needs a resolver for each snapshot protocol.
 * Bad, because update downloads every listed file again.
 * Bad, because a filter can break when its upstream changes; it then fails instead of writing a wrong file.
