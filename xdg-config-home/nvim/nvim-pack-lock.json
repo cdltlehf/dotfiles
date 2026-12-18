@@ -9,7 +9,7 @@
       "src": "https://github.com/github/copilot.vim"
     },
     "fzf": {
-      "rev": "75bf7e10a37a1083bad048e520b61214652773a8",
+      "rev": "d6d20a38bdd8df3befc8a24fcdbf45b7b60083dd",
       "src": "https://github.com/junegunn/fzf"
     },
     "fzf.vim": {
@@ -17,27 +17,27 @@
       "src": "https://github.com/junegunn/fzf.vim"
     },
     "gitsigns.nvim": {
-      "rev": "18afa45c4ca6dc8aaf6dacaca7559fc5c290cb48",
+      "rev": "af9d944f1975414b5642cc189fb80af65f04d547",
       "src": "https://github.com/lewis6991/gitsigns.nvim"
     },
     "nvim-lspconfig": {
-      "rev": "06aa01dd2fbc5ae0b0da17789c04d1a2c793e731",
+      "rev": "6658acf2ccc5234cc779207df69e0c82abb6b5f4",
       "src": "https://github.com/neovim/nvim-lspconfig"
     },
     "nvim-web-devicons": {
-      "rev": "ff24e6b2dca4468aceb55418aa6938273dadb8eb",
+      "rev": "a4ae0b8c865d28e45eb364168ec0548cc54ab82b",
       "src": "https://github.com/nvim-tree/nvim-web-devicons"
     },
     "oil.nvim": {
-      "rev": "a4f13bead0adbae0744ed8b9920144c9852e8a0f",
+      "rev": "4111fbea7a68b1f64527f3e531f78be895b286ee",
       "src": "https://github.com/stevearc/oil.nvim"
     },
     "smear-cursor.nvim": {
-      "rev": "f6cb57c342268177f719acc3968b9d8de3ecc969",
+      "rev": "ddd99b36308bcbe67c507e388423d779107f2bd5",
       "src": "https://github.com/sphamba/smear-cursor.nvim"
     },
     "styleguide": {
-      "rev": "cf558c8c6f1234a8289d84a361c70c4d6b46dfd9",
+      "rev": "c0dac57f2c52b7ddd228d5ffdf4040436f4d8880",
       "src": "https://github.com/google/styleguide",
       "version": "'gh-pages'"
     },
@@ -90,7 +90,7 @@
       "src": "https://github.com/tpope/vim-vinegar"
     },
     "vimtex": {
-      "rev": "6a46014652b57e62b7b40417ccd1f3214496d0c8",
+      "rev": "fe5f36bf024b12388c70b1027a75568d3b763146",
       "src": "https://github.com/lervag/vimtex"
     },
     "wgsl.vim": {

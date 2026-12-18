@@ -1,7 +1,7 @@
 # Reference: https://docs.astral.sh/uv/guides/integration/docker/
 
 # snapshot:container:docker.io/library/python:3.14-alpine
-ARG PYTHON="docker.io/library/python:3.14-alpine@sha256:f7fe79c2ed17558835aaeeaa1a5236a14834ce5341bd1ef89d93646b9feaa7b3"
+ARG PYTHON="docker.io/library/python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193"
 # snapshot:container:ghcr.io/astral-sh/uv:0.13
 ARG UV="ghcr.io/astral-sh/uv:0.13@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9"
 
