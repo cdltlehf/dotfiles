@@ -93,6 +93,8 @@ def _child_indent(text: str, start: int, end: int) -> str:
 
 def restyle(text: str) -> str:
     """Returns text with its style sheets replaced."""
+    if not STYLESHEETS:
+        raise ValueError(f"no style sheets in {CSS_DIR}")
     finder = _Finder(text)
     finder.feed(text)
     finder.close()

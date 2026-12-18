@@ -11,14 +11,6 @@ readonly BASE_DIR
 # shellcheck source=scripts/lib.sh
 . "${BASE_DIR}/scripts/lib.sh"
 
-# Prints the pinned value from scripts/snapshots.d/<protocol>.
-resolve_snapshot() {
-  _resolver="${BASE_DIR}/scripts/snapshots.d/${1%%:*}"
-  [ -x "${_resolver}" ] || die "Unknown snapshot protocol: ${1%%:*}"
-  "${_resolver}" "${1#*:}"
-  unset _resolver
-}
-
 # Replaces the quoted value below each snapshot comment in a file.
 upgrade_snapshots() {
   _snapshot=""
@@ -29,7 +21,11 @@ upgrade_snapshots() {
       *\"*\"*) ;;
       *) die "$1: no quoted value below snapshot:${_snapshot}" ;;
       esac
-      _value="$(resolve_snapshot "${_snapshot}")"
+      # Each protocol is an executable that prints the value for its input.
+      _resolver="${BASE_DIR}/scripts/snapshots.d/${_snapshot%%:*}"
+      [ -f "${_resolver}" ] && [ -x "${_resolver}" ] ||
+        die "$1: unknown protocol in snapshot:${_snapshot}"
+      _value="$("${_resolver}" "${_snapshot#*:}")" || _value=""
       [ -n "${_value}" ] || die "$1: cannot resolve snapshot:${_snapshot}"
       _value="$(printf '%s\n' "${_value}" | sed 's/[\\&|]/\\&/g')"
       _line="$(printf '%s\n' "${_line}" | sed "s|\"[^\"]*\"|\"${_value}\"|")"
@@ -44,7 +40,7 @@ upgrade_snapshots() {
   [ -z "${_snapshot}" ] || die "$1: no line below snapshot:${_snapshot}"
   # Writing in place keeps the file's mode.
   cmp -s "${UPGRADED}" "$1" || cat "${UPGRADED}" >"$1"
-  unset _snapshot _line _value
+  unset _snapshot _line _resolver _value
 }
 
 UPGRADED="$(mktemp)"
