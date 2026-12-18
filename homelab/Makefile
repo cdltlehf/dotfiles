@@ -21,7 +21,7 @@ update: up ## Build and restart services from the pinned images and locks
 .PHONY: upgrade
 upgrade: ## Upgrade locks and image snapshots, then update
 	@for d in $(dir $(wildcard */Makefile)); do $(MAKE) -C "$$d" upgrade || exit; done
-	@../scripts/snapshots .
+	@$(CURDIR)/../scripts/snapshots $(CURDIR)
 	@$(MAKE) update
 
 ##@ Compose
