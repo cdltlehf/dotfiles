@@ -102,7 +102,7 @@ class ServerSettings(pydantic_settings.BaseSettings):
 
 
 def create_app(
-    agents_dir: pathlib.Path,
+    agents_dirs: pathlib.Path | Sequence[pathlib.Path],
     settings: agent.Settings,
     public_url: str,
 ) -> applications.Starlette:
@@ -110,13 +110,24 @@ def create_app(
 
     Each agent directory holds an ``agent.toml`` config and an
     ``agent.json`` card, where ``${PUBLIC_URL}`` stands for ``public_url``.
+    When multiple directories are given, later entries override earlier ones
+    with the same agent name.
     """
+    dirs = (
+        (agents_dirs,) if isinstance(agents_dirs, pathlib.Path) else agents_dirs
+    )
+    config_paths: dict[str, pathlib.Path] = {}
+    for agents_dir in dirs:
+        for config_path in sorted(agents_dir.glob("*/agent.toml")):
+            config_paths[config_path.parent.name] = config_path
+    if not config_paths:
+        raise ValueError(f"no agents in {dirs}")
     history_store = history.HistoryStore(
         settings.history_database_path,
         settings.max_contexts,
     )
     app_routes = []
-    for config_path in sorted(agents_dir.glob("*/agent.toml")):
+    for agent_name, config_path in sorted(config_paths.items()):
         agent_dir = config_path.parent
         config = agent.AgentConfig.model_validate(
             tomllib.loads(config_path.read_text()),
@@ -129,7 +140,7 @@ def create_app(
         )
         handler = request_handlers.DefaultRequestHandler(
             agent_executor=agent.Agent(
-                agent_dir.name,
+                agent_name,
                 config,
                 settings,
                 history_store,
@@ -137,14 +148,12 @@ def create_app(
             task_store=BoundedTaskStore(),
             agent_card=card,
         )
-        path = f"/a2a/{agent_dir.name}"
+        path = f"/a2a/{agent_name}"
         app_routes += routes.create_agent_card_routes(
             card,
             card_url=f"{path}/.well-known/agent-card.json",
         )
         app_routes += routes.create_jsonrpc_routes(handler, rpc_url=path)
-    if not app_routes:
-        raise ValueError(f"no agents in {agents_dir}")
     return applications.Starlette(routes=app_routes)
 
 
@@ -155,7 +164,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
     parser = argparse.ArgumentParser(description="a2a-server")
-    parser.add_argument("agents_dir", type=pathlib.Path)
+    parser.add_argument("agents_dirs", nargs="+", type=pathlib.Path)
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
@@ -169,7 +178,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         token_limit=server_settings.history_token_limit,
         history_database_path=server_settings.history_database_path,
     )
-    app = create_app(args.agents_dir, settings, server_settings.public_url)
+    app = create_app(args.agents_dirs, settings, server_settings.public_url)
     uvicorn.run(app, host=args.host, port=args.port)
     return 0
 

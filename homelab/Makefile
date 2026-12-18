@@ -1,6 +1,7 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
+XDG_CONFIG_HOME ?= $(HOME)/.config
 XDG_DATA_HOME ?= $(HOME)/.local/share
 XDG_STATE_HOME ?= $(HOME)/.local/state
 XDG_CACHE_HOME ?= $(HOME)/.cache
@@ -31,6 +32,7 @@ COMPOSE ?= $(shell command -v podman >/dev/null 2>&1 && echo "podman compose" ||
 SELFHOST_MODELS_DIR := $(or $(SELFHOST_MODELS_DIR),$(XDG_DATA_HOME)/models)
 SELFHOST_MCP_DATA_DIR := $(or $(SELFHOST_MCP_DATA_DIR),$(XDG_DATA_HOME)/mcp-server)
 SELFHOST_MCP_CACHE_DIR := $(or $(SELFHOST_MCP_CACHE_DIR),$(XDG_CACHE_HOME)/mcp-server)
+SELFHOST_A2A_AGENTS_DIR := $(or $(SELFHOST_A2A_AGENTS_DIR),$(XDG_CONFIG_HOME)/a2a/agents)
 SELFHOST_A2A_STATE_DIR := $(or $(SELFHOST_A2A_STATE_DIR),$(XDG_STATE_HOME)/a2a)
 
 capabilities := chat embeddings tts stt image
@@ -57,8 +59,8 @@ stt_vars := SELFHOST_STT_MODEL
 image_vars := SELFHOST_IMAGE_MODEL
 image_dirs := $(SELFHOST_MODELS_DIR)/image/upscalers $(SELFHOST_MODELS_DIR)/image/loras
 
-compose_env := $(foreach v,SELFHOST_MODELS_DIR SELFHOST_MCP_DATA_DIR SELFHOST_MCP_CACHE_DIR SELFHOST_A2A_STATE_DIR,$(v)="$($(v))") $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
-required_dirs := $(SELFHOST_MCP_DATA_DIR) $(SELFHOST_MCP_CACHE_DIR) $(SELFHOST_A2A_STATE_DIR) $(foreach p,$(profiles),$($(p)_dirs))
+compose_env := $(foreach v,SELFHOST_MODELS_DIR SELFHOST_MCP_DATA_DIR SELFHOST_MCP_CACHE_DIR SELFHOST_A2A_AGENTS_DIR SELFHOST_A2A_STATE_DIR,$(v)="$($(v))") $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(v)="$($(v))")
+required_dirs := $(SELFHOST_MCP_DATA_DIR) $(SELFHOST_MCP_CACHE_DIR) $(SELFHOST_A2A_AGENTS_DIR) $(SELFHOST_A2A_STATE_DIR) $(foreach p,$(profiles),$($(p)_dirs))
 unset_model_vars := $(strip $(foreach v,$(foreach p,$(profiles),$($(p)_vars)),$(if $($(v)),,$(v))))
 
 .PHONY: up

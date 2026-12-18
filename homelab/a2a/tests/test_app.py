@@ -1035,3 +1035,45 @@ def test_server_settings_reject_an_empty_model(
 
     with pytest.raises(pydantic.ValidationError, match="llm_model"):
         app.ServerSettings()
+
+
+def test_create_app_merges_and_overrides_multiple_agent_dirs(
+    tmp_path: pathlib.Path,
+    llm: FakeLlm,
+) -> None:
+    shared_dir = tmp_path / "shared"
+    local_dir = tmp_path / "local"
+    empty_dir = tmp_path / "empty"
+    shared_dir.mkdir()
+    local_dir.mkdir()
+    empty_dir.mkdir()
+
+    _write_agent(shared_dir, "alpha", 'instruction = "Shared alpha."\n')
+    _write_agent(shared_dir, "beta", 'instruction = "Shared beta."\n')
+    _write_agent(local_dir, "beta", 'instruction = "Local beta."\n')
+    _write_agent(local_dir, "gamma", 'instruction = "Local gamma."\n')
+
+    settings = agent.Settings(
+        llm=_openai_client(llm.handle),
+        model="fake",
+        token_limit=1000,
+        history_database_path=tmp_path / "history.db",
+    )
+    llm.replies += [{"content": "a"}, {"content": "b"}, {"content": "g"}]
+
+    with testclient.TestClient(
+        app.create_app(
+            [shared_dir, empty_dir, local_dir],
+            settings,
+            _PUBLIC_URL,
+        ),
+    ) as multi_client:
+        assert _text(_send(multi_client, "alpha", "hi")) == "a"
+        assert _text(_send(multi_client, "beta", "hi")) == "b"
+        assert _text(_send(multi_client, "gamma", "hi")) == "g"
+
+    assert [req[0]["content"].splitlines()[0] for req in llm.requests] == [
+        "Shared alpha.",
+        "Local beta.",
+        "Local gamma.",
+    ]

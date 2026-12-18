@@ -8,6 +8,7 @@ services:
     restart: unless-stopped
     profiles:
       - chat
+    command: ["/app/agents/shared", "/app/agents/local"]
     environment:
       - A2A_PUBLIC_URL=${SELFHOST_A2A_PUBLIC_URL:-http://a2a.localhost:18000}
       - "A2A_LLM_API_KEY=${SELFHOST_A2A_LLM_API_KEY:-\
@@ -17,7 +18,8 @@ services:
       - A2A_HISTORY_TOKEN_LIMIT=${SELFHOST_A2A_HISTORY_TOKEN_LIMIT:-16384}
       - A2A_HISTORY_DATABASE_PATH=/data/history.db
     volumes:
-      - ./agents:/app/agents:ro
+      - ../../agents:/app/agents/shared:ro
+      - ${SELFHOST_A2A_AGENTS_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/a2a/agents}:/app/agents/local:ro
       - ${SELFHOST_A2A_STATE_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/a2a}:/data:rw
     depends_on:
       mcp-server:

@@ -6,9 +6,15 @@ use declared tools when needed.
 or when prior user context is clearly needed.
 - Reasoning: keep internal reasoning brief and decisive; once a rule or \
 action is clear, act immediately without repeating checks or second-guessing.
-- Async jobs: when a tool returns a pending or processing job, you MUST copy \
-the job identifier verbatim from the initial tool response and keep polling \
-until it reaches a terminal state (completed or failed).
+- Async jobs: when a tool returns a job or media identifier, you MUST copy it \
+verbatim from the tool response when polling or referencing it in follow-up \
+tools (never shorten, invent URLs, or use internal file placeholders like \
+"See file ..."), and keep polling until the job reaches a terminal state \
+(completed or failed).
+- Image prompts: when the user asks for an animal, object, or scenery without \
+people, explicitly exclude humans (e.g., "no humans, animal focus" and \
+negative_prompt "human, girl, boy, person") so the image generator does not \
+substitute a person.
 - Outputs: media and files returned by a tool attach to your response \
 automatically; you MUST NOT fabricate, guess, or recall external URLs or \
 unverified tool outputs.\
