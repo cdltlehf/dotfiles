@@ -90,7 +90,7 @@
       "src": "https://github.com/tpope/vim-vinegar"
     },
     "vimtex": {
-      "rev": "b5096134ab115db8e8b3ca7dc99c9a42ed483c61",
+      "rev": "daf575db25140aea53506dd4df4bb184d267f509",
       "src": "https://github.com/lervag/vimtex"
     },
     "wgsl.vim": {

@@ -5,7 +5,7 @@
 # snapshot:container:quay.io/slopezpa/fedora-vgpu:latest
 ARG FEDORA_VGPU="quay.io/slopezpa/fedora-vgpu:latest@sha256:d1fd35583d1c72bc7380bb977d5d51e70d70c77a2279a0412c2e6ac462f61f16"
 # snapshot:github:ggml-org/llama.cpp@master
-ARG LLAMA_CPP_COMMIT="630552ef9d2c990b88a8fd75d34595082f6970ea"
+ARG LLAMA_CPP_COMMIT="e922afc6eaafefa3aafe1ef5a806643171b46841"
 
 FROM ${FEDORA_VGPU} AS base
 

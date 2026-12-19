@@ -1,7 +1,7 @@
 services:
   mcp-inspector:
     # snapshot:container:ghcr.io/modelcontextprotocol/inspector:latest
-    image: "ghcr.io/modelcontextprotocol/inspector:latest@sha256:13ba5467caf5cadd3b08127495e3d7697276d30a9785f491c772904cea85e897"
+    image: "ghcr.io/modelcontextprotocol/inspector:latest@sha256:3f0059ccf9504abe8341e39576812e3886cd40b581509fbf9b907a6f3e3616ac"
     container_name: mcp-inspector
     restart: unless-stopped
     command:
