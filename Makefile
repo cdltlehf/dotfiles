@@ -86,14 +86,14 @@ clean: ## Clean dangling symlinks, setup backups, and cache
 	@for d in $(TARGET_DIRS); do \
 		[[ -d "$$d" ]] || continue; \
 		symlinks -dr "$$d" | grep -v '^absolute:' || true; \
-		find "$$d" -name "*.dotfiles-*.bak" -prune -exec rm -rf {} +; \
+		find "$$d" -name "*.dotfiles-*.bak" -prune -exec $(RM) -r {} +; \
 	done
 	@for d in $(SHALLOW_DIRS); do \
 		[[ -d "$$d" ]] || continue; \
 		symlinks -d "$$d" | grep -v '^absolute:' || true; \
 	done
-	@find "$(HOME)" -maxdepth 1 -name ".*.dotfiles-*.bak" -exec rm -rf {} +
-	@rm -rf "$(XDG_CACHE_HOME)/evalcache"
+	@find "$(HOME)" -maxdepth 1 -name ".*.dotfiles-*.bak" -exec $(RM) -r {} +
+	@$(RM) -r "$(XDG_CACHE_HOME)/evalcache"
 
 .PHONY: distclean
 distclean: clean ## Clean all artifacts and caches
@@ -124,7 +124,7 @@ ZSH_BIN := $(shell command -v zsh)
 
 .PHONY: doctor
 doctor: ## Check tool health
-	./scripts/doctor
+	@./scripts/doctor
 
 .PHONY: trace
 trace: ## Trace startup order
