@@ -9,10 +9,10 @@ Project instructions take precedence over these conventions.
 
 ## Design and usability
 
-*   Agents MAY consult [Ten Principles for Good Design][good-design] for
-    visual design and structure.
-*   Agents MAY consult [10 Usability Heuristics for User Interface
-    Design][usability-heuristics] for interactive behavior and usability.
+*   Visual design and structure SHOULD follow [Ten Principles for Good
+    Design][good-design].
+*   Interactive behavior and usability SHOULD follow [10 Usability Heuristics
+    for User Interface Design][usability-heuristics].
 
 ## Markup and accessibility
 
@@ -27,8 +27,8 @@ Project instructions take precedence over these conventions.
 
 ## Color
 
-*   When agents derive or mix colors, they SHOULD use `oklch` for palette
-    derivation and interpolation, and `srgb` for optical alpha blending.
+*   Palette derivation SHOULD use `oklch`, and optical alpha blending SHOULD
+    use `srgb`.
 
 [good-design]: https://www.vitsoe.com/us/about/good-design
 [usability-heuristics]: https://www.nngroup.com/articles/ten-usability-heuristics/

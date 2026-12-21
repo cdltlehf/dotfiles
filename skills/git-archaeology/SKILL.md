@@ -7,11 +7,12 @@ description: Trace introducing commits with git log and git blame before fixing 
 
 Trace the introducing commits before changing or deleting unfamiliar code.
 
-1.  **Trace:** check for shallow history (`git rev-parse --is-shallow-repository`)
-    first, then find the commit that introduced the behavior and any later
-    commit that changed it, using the commands below. If history is truncated
-    or gives no reason, agents MUST report the intent as unknown rather than
-    attributing a graft commit as the origin.
+1.  **Trace:** if `git rev-parse --is-shallow-repository` prints `true`, fetch
+    the full history with `git fetch --unshallow`. Then find the commit that
+    introduced the behavior and any later commit that changed it, using the
+    commands below. If history stays truncated or gives no reason, agents MUST
+    report the intent as unknown rather than attributing a graft commit as the
+    origin.
 2.  **Inspect scope:** read each commit's message and relevant diff paths
     (summarizing oversized commits), and follow a linked pull request or issue
     when available. Note which code, UI, tests, and configuration changed
