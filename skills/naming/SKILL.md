@@ -1,14 +1,15 @@
 ---
 name: naming
-description: Conventions for naming parameter bundles, domain identifiers, collections, mappings, booleans, functions, conversions, units, and sibling API or tool surfaces. Use when naming types, variables, functions, parameters, request or option models, or reviewing naming consistency across code, APIs, or Model Context Protocol (MCP) tools.
+description: Conventions for semantic and structural naming of parameter bundles, collections, mappings, booleans, functions, methods, conversions, units, and sibling API or tool surfaces. Use when naming types, variables, functions, methods, parameters, request or option models, or reviewing naming consistency across code, APIs, or Model Context Protocol (MCP) tools.
 ---
 
 # Naming conventions
 
-Project instructions take precedence over these conventions. Key words
-(`SHOULD`, `SHOULD NOT`, `MAY`) follow [BCP 14][bcp-14]. This skill covers
-semantic and structural naming, not casing (`snake_case`, `camelCase`,
-`PascalCase`, or title case follow the language or project style guide).
+Project instructions and the language's official style guide take precedence
+over these conventions. Key words (`SHOULD`, `SHOULD NOT`, `MAY`) follow
+[BCP 14][bcp-14]. This skill covers semantic and structural naming, not casing
+(`snake_case`, `camelCase`, `PascalCase`, or title case follow the language or
+project style guide).
 
 ## Parameter bundles
 
@@ -40,30 +41,37 @@ semantic and structural naming, not casing (`snake_case`, `camelCase`,
 
 *   Code variables and functions SHOULD use predicate prefixes (`is_*`,
     `has_*`, `can_*`, `should_*`).
-*   API and schema fields SHOULD omit `is_` and use adjectives or participles,
-    such as `active` or `enabled`, per [Google API Improvement Proposals (AIP)
-    140][aip-140].
+*   Wire/API schema fields and DTO models SHOULD omit `is_` and use adjectives
+    or participles, such as `active` or `enabled`, per [Google API Improvement
+    Proposals (AIP) 140][aip-140]. Keep `has_*`, `can_*`, or `should_*` when
+    omitting them would obscure intent.
 
-## Functions and conversions
+## Functions, methods, and conversions
 
-*   Functions SHOULD start with verbs, such as `calculate_total`, `get_user`,
-    or `create_order`, to avoid shadowing variables. Reserve nouns for fields,
-    `@property`, or language-idiomatic zero-argument methods.
+*   Standalone functions SHOULD start with verbs to avoid shadowing variables.
+    Nouns SHOULD be reserved for fields, properties (such as Python
+    `@property`), or language-idiomatic zero-argument accessors.
 *   Verb prefixes SHOULD reflect cost, failure mode, and side effects:
-    * `get_*`: direct lookup of an existing value (may fail if missing)
-    * `find_*`: search that returns empty or null when missing
-    * `fetch_*`: remote or network I/O retrieval
-    * `load_*`: local disk, cache, or configuration read
-    * `calculate_*` or `compute_*`: pure derivation from inputs (pick one)
-    * `build_*`: in-memory assembly without persistence
-    * `create_*`: new entity or resource creation (often persistent)
-*   Conversion functions SHOULD distinguish intent (see [Rust API
-    Guidelines][rust-naming]):
-    * `as_*`: cheap view or borrow
-    * `to_*`: conversion or serialization
-    * `from_*`: reverse conversion or constructor (prefer over `*_from`)
-    * `parse_*`: text to structured value
-    * `format_*`: structured value to text
+    *   `get_*`: direct lookup of an existing value (may fail if missing)
+    *   `find_*`: search that returns empty or null when missing
+    *   `fetch_*`: remote or network I/O retrieval
+    *   `load_*`: local disk, cache, or configuration read
+    *   `calculate_*`: numeric or arithmetic derivation (for example,
+        `calculate_total`)
+    *   `compute_*`: broader algorithmic derivation (for example,
+        `compute_hash`)
+    *   `build_*`: in-memory assembly without persistence
+    *   `create_*`: new entity or resource creation (often persistent)
+*   Conversion methods and constructors SHOULD distinguish receiver and intent
+    (see [Rust API Guidelines][rust-naming]):
+    *   `as_*` (instance method): cheap view or non-allocating conversion
+    *   `to_*` (instance method): conversion or serialization
+    *   `into_*` (instance method): consuming or ownership-transferring
+        conversion in languages with move semantics
+    *   `from_*` (class/static constructor on target type): reverse conversion
+        or construction, such as `Order.from_domain(order)`
+    *   `parse_*` (function or static constructor): text to structured value
+    *   `format_*` (function or method): structured value to text
 
 ## Time, counts, and units
 
@@ -80,31 +88,42 @@ semantic and structural naming, not casing (`snake_case`, `camelCase`,
     domain concept. For example, don't mix `user_id`, `uid`, and `account` for
     the same identifier.
 *   Names SHOULD prefer exact domain terms over vague wrappers (`data`, `info`,
-    `item`, `config`, `helper`) when a narrower noun exists.
-*   Sibling operations SHOULD use consistent verbs and symmetric opposite
-    pairs, such as `list_*`, `get_*`, `create_*`, and `delete_*`, instead of
-    mixing `fetch_*` and `get_*`.
+    `item`, `helper`) when a narrower noun exists.
+*   Sibling operations with identical semantics SHOULD use one consistent verb
+    (for example, don't mix `fetch_user` and `get_order` if both are remote
+    calls) and symmetric opposite pairs (`create`/`delete`, `open`/`close`,
+    `start`/`stop`, `enable`/`disable`, `add`/`remove`, `encode`/`decode`).
+
+## Language-specific overrides
+
+Where a language's mainstream convention diverges from the defaults preceding:
+
+*   **Go:** omit `Get` on simple accessors (`user.Name()`), use `New*` for
+    constructors, and use concise scope-proportional names (`ctx`, `cfg`).
+*   **Rust:** `get` commonly returns `Option` rather than failing; prefer
+    `From`/`TryFrom`/`FromStr` traits over free `from_*` functions.
+*   **SQL:** boolean columns commonly keep `is_*` or `has_*` prefixes.
+*   **REST endpoints:** use HTTP methods with plural nouns (`GET /users`,
+    `POST /orders`) instead of verb prefixes.
 
 ## Review checklist
 
 1.  Compare sibling signatures and schemas side by side.
 2.  Verify every `*Options`, `*Args`, `*Params`, and `*Request` type matches
     its preceding role.
-3.  Verify collections, mappings, booleans, conversions, and time or unit
-    suffixes follow the preceding rules.
+3.  Verify collections, mappings, booleans, verb semantics, conversions, and
+    time or unit suffixes follow the preceding rules (or language overrides).
 4.  Check that identical domain concepts share one canonical name, avoid vague
-    wrappers, and use symmetric verbs.
+    wrappers, and use consistent verbs and symmetric opposite pairs.
 5.  Check that existing tests and public contracts stay consistent before
     renaming public identifiers.
 
 ## References
 
 * [Google AIP-140: Field names][aip-140]
-* [Google AIP-122: Resource names][aip-122]
 * [Rust API Guidelines: Naming][rust-naming]
 * [Swift API Design Guidelines][swift-naming]
 
-[aip-122]: https://google.aip.dev/122
 [aip-140]: https://google.aip.dev/140
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [rust-naming]: https://rust-lang.github.io/api-guidelines/naming.html
