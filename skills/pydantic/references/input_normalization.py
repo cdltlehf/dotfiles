@@ -19,7 +19,11 @@ def _split_tags(raw: object) -> object:
 class Tagged(pydantic.BaseModel):
     """Model normalizing string or list input into tags."""
 
-    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+    model_config = pydantic.ConfigDict(
+        frozen=True,
+        extra="forbid",
+        use_attribute_docstrings=True,
+    )
 
     tags: Annotated[
         tuple[str, ...],
@@ -28,3 +32,4 @@ class Tagged(pydantic.BaseModel):
             json_schema_input_type=str | list[str],
         ),
     ] = ()
+    """Normalized tag tuple parsed from comma-separated strings or lists."""

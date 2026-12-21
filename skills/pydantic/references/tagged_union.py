@@ -20,19 +20,31 @@ class Status(enum.StrEnum):
 class Success(pydantic.BaseModel):
     """Successful result payload."""
 
-    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+    model_config = pydantic.ConfigDict(
+        frozen=True,
+        extra="forbid",
+        use_attribute_docstrings=True,
+    )
 
     status: Literal[Status.OK] = Status.OK
+    """Discriminator tag for a successful result."""
     value: str
+    """Returned value payload."""
 
 
 class Error(pydantic.BaseModel):
     """Error result payload."""
 
-    model_config = pydantic.ConfigDict(frozen=True, extra="forbid")
+    model_config = pydantic.ConfigDict(
+        frozen=True,
+        extra="forbid",
+        use_attribute_docstrings=True,
+    )
 
     status: Literal[Status.ERROR] = Status.ERROR
+    """Discriminator tag for an error result."""
     message: str
+    """Human-readable error message."""
 
 
 type Result = Annotated[

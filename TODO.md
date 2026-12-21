@@ -2,8 +2,7 @@
 
 *   Consider adding [OpenSSF Scorecard](https://github.com/ossf/scorecard)
     (`aqua:ossf/scorecard`) to the mise configuration, to check the
-    Branch-Protection tiers that the `github-branch-protection` skill
-    proposes.
+    Branch-Protection tiers that the `git-setup` skill proposes.
 *   Set up this repository with the `git-setup` skill: restore `.gitflow`
     with the `github` preset for branch commands only, remove the stale
     `gitflow.*` entries for deleted branches, move the trunk-based statement

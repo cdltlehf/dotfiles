@@ -1,11 +1,12 @@
 ---
 name: web-ui
-description: Conventions for graphical and web user interfaces, including semantic HTML, WAI-ARIA, WCAG 2.2 accessibility, and oklch/srgb color mixing. Use when building or reviewing web UI markup, styles, or interactive components.
+description: Conventions and review checklist for web user interfaces, including visual design, usability heuristics, semantic HTML, WAI-ARIA, WCAG 2.2 accessibility, and oklch/srgb color spaces. Use when building or reviewing web UI markup, styles, or interactive components.
 ---
 
 # Web UI
 
-Project instructions take precedence over these conventions.
+Project instructions take precedence over these conventions. Key words
+(`MUST`, `SHOULD`, `MAY`) follow [BCP 14][bcp-14].
 
 ## Design and usability
 
@@ -27,9 +28,22 @@ Project instructions take precedence over these conventions.
 
 ## Color
 
-*   Palette derivation SHOULD use `oklch`, and optical alpha blending SHOULD
-    use `srgb`.
+*   Palette derivation (for example `color-mix(in oklch, ...)`) SHOULD use
+    `oklch`, and optical alpha blending (for example `color-mix(in srgb, ...)`)
+    SHOULD use `srgb` (color spaces and syntax are defined in [CSS Color
+    4][css-color-4]).
 
+## Review checklist
+
+1.  Check visual design, hierarchy, and usability heuristics (feedback,
+    consistency, error prevention).
+2.  Check semantic elements, headings, landmarks, and keyboard/focus order.
+3.  Verify contrast, labels, ARIA states, and error feedback against WCAG 2.2
+    Level AA (use `accessibility` for full audits).
+4.  Confirm color derivation uses `oklch` and alpha blending uses `srgb`.
+
+[bcp-14]: https://www.rfc-editor.org/info/bcp14
+[css-color-4]: https://www.w3.org/TR/css-color-4/
 [good-design]: https://www.vitsoe.com/us/about/good-design
 [usability-heuristics]: https://www.nngroup.com/articles/ten-usability-heuristics/
 [wai-aria]: https://www.w3.org/TR/wai-aria/

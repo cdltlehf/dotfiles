@@ -5,15 +5,17 @@
 """App factory with shared clients and data in lifespan dependencies."""
 
 from collections.abc import AsyncIterator
+import types
 from typing import Annotated
 
 import fastapi
 import httpx2
 
 
-def load_data() -> dict[str, str]:
+def load_data() -> types.MappingProxyType[str, str]:
     """Load shared data once at startup."""
-    return {"status": "ready"}
+    # Python 3.15+ can use the built-in frozendict instead.
+    return types.MappingProxyType({"status": "ready"})
 
 
 async def get_client() -> AsyncIterator[httpx2.AsyncClient]:
@@ -26,7 +28,7 @@ async def get_client() -> AsyncIterator[httpx2.AsyncClient]:
 
 
 type DataDep = Annotated[
-    dict[str, str],
+    types.MappingProxyType[str, str],
     fastapi.Depends(load_data, scope="lifespan"),
 ]
 type ClientDep = Annotated[
@@ -37,9 +39,9 @@ type ClientDep = Annotated[
 router = fastapi.APIRouter()
 
 
-@router.get("/healthz")
-async def healthz(data: DataDep, client: ClientDep) -> dict[str, str | bool]:
-    """Readiness check using the shared data and client."""
+@router.get("/health")
+async def health(data: DataDep, client: ClientDep) -> dict[str, str | bool]:
+    """Health check using the shared data and client."""
     return {"status": data["status"], "client_open": not client.is_closed}
 
 

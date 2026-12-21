@@ -22,6 +22,8 @@ where its condition does not hold.
 
 ## Engineering
 
+*   Code, systems, designs, and configurations SHOULD be guided by the
+    [arc42 Quality Model][arc42-q42].
 *   Engineering decisions that no configured tool enforces SHOULD adhere to
     the [Google Engineering Practices Documentation][google-eng-practices].
 *   Before committing, agents MUST check changed lines for [code
@@ -40,8 +42,8 @@ where its condition does not hold.
 ## Review criteria
 
 *   Before finalizing non-trivial work, agents SHOULD evaluate it with the
-    `general-review` skill, fixing material findings and re-evaluating until
-    no material issues remain.
+    `quality-attributes` skill, fixing major findings and re-evaluating
+    until no major issues remain.
 
 ## Guardrails
 
@@ -60,6 +62,7 @@ where its condition does not hold.
 
 [agent-skills]: https://agentskills.io/specification.md
 [agents-md]: https://agents.md/
+[arc42-q42]: https://quality.arc42.org/
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [code-smells]: https://refactoring.guru/refactoring/smells
 [google-eng-practices]: https://google.github.io/eng-practices/README.md
