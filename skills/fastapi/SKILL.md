@@ -6,7 +6,7 @@ description: Conventions for FastAPI services. Use when writing or reviewing Fas
 # FastAPI
 
 Project instructions take precedence over these conventions. Models follow
-the `pydantic` skill.
+the `pydantic` skill, and settings the `pydantic-settings` skill.
 
 ## Rules
 
