@@ -28,8 +28,7 @@ the `pydantic` skill.
 *   Routes SHOULD map shared domain errors to `http.HTTPStatus` codes via
     `app.exception_handler` and declare `responses=`.
 *   Batch endpoints SHOULD return one result or error per item in order.
-*   Configuration SHOULD load once through a `pydantic_settings.BaseSettings`
-    model passed into `create_app`.
+*   Settings SHOULD be passed into `create_app`.
 *   Shared clients and data SHOULD load once in `lifespan` (or be injected
     into `create_app` for testing), and routes SHOULD read them via
     `fastapi.Depends`.
@@ -48,7 +47,6 @@ the `pydantic` skill.
     shared domain errors.
 *   [Batch endpoints](references/batch_endpoints.py): per-item error handling in
     order.
-*   [Settings](references/settings.py): `BaseSettings` loaded once at startup.
 *   [App factory and lifespan](references/app_factory.py): client injection and
     `lifespan` setup.
 *   [Tests](references/tests.py): `ASGITransport`, `MockTransport`, and

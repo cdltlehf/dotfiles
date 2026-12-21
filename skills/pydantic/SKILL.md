@@ -23,6 +23,9 @@ Project instructions take precedence over these conventions.
 *   JSON payloads SHOULD parse via `model_validate_json`, and non-model types
     or JSON Lines SHOULD use `pydantic.TypeAdapter`.
 *   Cross-field invariants SHOULD use `pydantic.model_validator(mode="after")`.
+*   Configuration SHOULD load once at the entry point through a
+    `pydantic_settings.BaseSettings` model and be passed to its consumers.
+*   Secret fields SHOULD use `pydantic.SecretStr`.
 
 ## References
 
@@ -40,3 +43,5 @@ Project instructions take precedence over these conventions.
 *   [JSON Lines](references/jsonl.py): non-model validation with `TypeAdapter`.
 *   [Cross-field invariants](references/cross_field_invariants.py):
     `model_validator` in `after` mode.
+*   [Settings](references/settings.py): `BaseSettings` loaded once at the
+    entry point, with a `SecretStr` field.
