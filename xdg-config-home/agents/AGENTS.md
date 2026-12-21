@@ -30,8 +30,6 @@ where its condition does not hold.
     catalog][refactoring-catalog].
 *   Code and configurations SHOULD prefer vendor-neutral options unless they
     add complexity.
-*   Scripts targeting `/bin/sh` MUST adhere to the [Portable Operating System
-    Interface (POSIX) Shell Command Language][posix-shell].
 *   Tests SHOULD adhere to [Software Engineering at Google: Testing
     Overview][swe-book-testing] and [Unit Testing][swe-book-unit-testing],
     testing behaviors through public APIs rather than implementation details.
@@ -67,7 +65,6 @@ where its condition does not hold.
 [google-eng-practices]: https://google.github.io/eng-practices/README.md
 [openai-decisions-guide]: https://developers.openai.com/api/docs/guides/decisions.md
 [openai-prompt-guide]: https://developers.openai.com/api/docs/guides/prompt-engineering.md
-[posix-shell]: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html
 [refactoring-catalog]: https://refactoring.com/catalog/
 [swe-book-testing]: https://abseil.io/resources/swe-book/html/ch11.html
 [swe-book-unit-testing]: https://abseil.io/resources/swe-book/html/ch12.html

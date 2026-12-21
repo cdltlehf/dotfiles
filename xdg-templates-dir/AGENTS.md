@@ -42,7 +42,9 @@ files take precedence over this document.
     *   Makefiles SHOULD set `SHELL := /bin/bash` for recipe execution, unless
         the target environment lacks Bash.
 *   Shell scripts SHOULD target Bash, unless the target environment lacks
-    Bash, such as minimal containers or initramfs.
+    Bash, such as minimal containers or initramfs. Scripts targeting `/bin/sh`
+    MUST adhere to the [Portable Operating System Interface (POSIX) Shell
+    Command Language][posix-shell].
 
 ## File conventions
 
@@ -101,6 +103,7 @@ files take precedence over this document.
 [google-style-guides]: https://google.github.io/styleguide/README.md
 [madr]: https://adr.github.io/madr/
 [macos-library]: https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/FileSystemProgrammingGuide/MacOSXDirectories/MacOSXDirectories.html
+[posix-shell]: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html
 [semver]: https://semver.org/spec/v2.0.0.md
 [trunk]: https://trunkbaseddevelopment.com/
 [twelve-factor]: https://12factor.net/
