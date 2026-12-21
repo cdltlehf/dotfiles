@@ -27,5 +27,11 @@ Assess all applicable criteria:
     unavailable. Require concrete findings (path, location, criterion, impact,
     and fix) and ignore nitpicks. Use `contextless-review` when prior context
     could bias judgment.
-3.  **Fix and re-evaluate:** fix material findings and re-evaluate affected
-    criteria until a review pass finds no material issues.
+3.  **Verify:** check each finding against the workspace before acting on
+    it; drop findings that the code, scripts, or docs already refute.
+4.  **Fix and re-evaluate:** fix material findings, preferring to remove or
+    simplify over adding text or code, since each addition is new surface
+    for findings. Re-evaluate the changed parts, the parts that depend on
+    them, and the criteria they affect, until a pass finds no material
+    issues. If material issues remain after the third evaluation, stop and
+    ask the user how to proceed.
