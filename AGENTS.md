@@ -29,18 +29,6 @@ files take precedence over this document.
         `collections.abc`, and `typing_extensions`, as section 2.2 of the
         [Google Python Style Guide][google-python-style] requires.
 *   Services SHOULD adhere to [The Twelve-Factor App][twelve-factor].
-*   HTTP Model Context Protocol (MCP) servers SHOULD use stateless transport
-    unless per-session state or server-to-client requests are required.
-*   Makefiles:
-    *   When a [GNU standard target][gnu-targets] clearly matches a target's
-        purpose, the target SHOULD use that name.
-    *   A target that uses a GNU standard target name MUST serve that standard
-        purpose.
-    *   Recipes SHOULD invoke programs through the [predefined variables of
-        GNU make][gnu-make], such as `$(RM)` and `$(CC)`, instead of literal
-        commands.
-    *   Makefiles SHOULD set `SHELL := /bin/bash` for recipe execution, unless
-        the target environment lacks Bash.
 *   Shell scripts SHOULD target Bash, unless the target environment lacks
     Bash, such as minimal containers or initramfs. Scripts targeting `/bin/sh`
     MUST adhere to the [Portable Operating System Interface (POSIX) Shell
@@ -96,8 +84,6 @@ files take precedence over this document.
 [git-commit]: https://git-scm.com/docs/git-commit#_discussion
 [git-flow]: https://nvie.com/posts/a-successful-git-branching-model/
 [github-flow]: https://docs.github.com/en/get-started/using-github/github-flow.md
-[gnu-make]: https://www.gnu.org/software/make/manual/html_node/Implicit-Variables.html
-[gnu-targets]: https://www.gnu.org/prep/standards/html_node/Standard-Targets.html
 [google-doc-style]: https://developers.google.com/style
 [google-python-style]: https://google.github.io/styleguide/pyguide.md
 [google-style-guides]: https://google.github.io/styleguide/README.md

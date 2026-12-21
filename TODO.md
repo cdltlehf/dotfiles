@@ -23,14 +23,8 @@
         recommending `git flow init --preset=github --shared` when
         `git-flow-next` is present) should read the curated tool profile.
 
-## API / MCP tool design & naming skills
+## Code smell checker
 
-*   [ ] Build an API / MCP tool consistency review skill (side-by-side surface
-        comparison of tool names, parameter names, `outputSchema`, and sibling
-        symmetry; group optional parameters into `*Options` models to keep
-        signatures within lint limits without `# noqa` exemptions).
-*   [ ] Build a naming conventions skill (distinguishing `Options` vs `Args` vs
-        `Params`, and enforcing consistent domain parameter names across tools).
 *   [ ] Build a code smell checker skill or script (guided check against the
         Refactoring Guru code smells catalog before committing).
 
