@@ -130,9 +130,7 @@ names a rule. Everything before this section MUST stay identical to
 *   Repository tooling and linter configurations, such as `prek.toml`,
     `.markdownlint.yaml`, and `biome.json`, SHOULD stay synchronized with
     `xdg-templates-dir/` for the languages used in the project.
-*   This repository follows [trunk-based development][trunk]: small changes
-    MAY commit directly to `main`, and short-lived branches SHOULD be used for
-    larger or review-gated work.
+*   See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model.
 
 [deb822]: https://manpages.debian.org/trixie/dpkg-dev/deb822.5.en.html
 [gitignore]: https://git-scm.com/docs/gitignore#_pattern_format

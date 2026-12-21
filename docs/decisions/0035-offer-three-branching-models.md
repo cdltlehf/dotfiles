@@ -27,10 +27,11 @@ Chosen option: "Offer three models," because the fitting model depends on how a 
 | [GitHub Flow](https://docs.github.com/en/get-started/using-github/github-flow) | Not allowed: "Make a separate branch for each set of unrelated changes." | Pull request or local merge | `main` |
 | [git flow](https://nvie.com/posts/a-successful-git-branching-model/) | Only release and hotfix merges | `--no-ff` merge | `main` and `develop` |
 
-* The `git-branching` skill finds a repository's model from its git flow configuration, then its `AGENTS.md`, and otherwise infers it and asks the user.
+* The `git-setup` skill asks the user to choose a branching model, records it in `CONTRIBUTING.md`, and proposes hooks and server-side branch protection when direct commits on base branches are forbidden.
+* Tool-specific branch commands live in `git-flow-next` and cleanup lives in `git-branch-cleanup` (see [ADR 0039](0039-place-agent-guidance-by-form.md)).
 * Where a source leaves a step open, the skill asks the user instead of picking one.
-* The skill covers branches only; version numbers and tags belong to the repository's release tooling.
-* The templates stay neutral on the branching model and omit `no-commit-to-branch` hooks or `.gitflow` files; a new project enables branch protection or runs `git flow init --preset=github` or `--preset=classic` when it adopts GitHub Flow or git flow.
+* The skills cover branches only; version numbers and tags belong to the repository's release tooling.
+* The templates stay neutral on the branching model and omit `no-commit-to-branch` hooks or `.gitflow` files; a new project enables branch protection or runs `git flow init` when it adopts GitHub Flow or git flow.
 
 ### Consequences
 

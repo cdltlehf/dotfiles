@@ -21,9 +21,9 @@ Which branching model does this repository follow?
 Chosen option: "Trunk-based development," because it is the lightest model for a single-maintainer repository and permits committing small changes directly on `main`.
 
 * Small changes commit directly on `main`.
-* Short-lived branches (`feature/*` or topic branches) are used when isolating larger changes or requesting review, and are removed promptly after landing.
-* `.gitflow` and local `gitflow.*` configuration are removed.
-* `AGENTS.md` records trunk-based development as this repository's branching model.
+* Short-lived `feature/*` branches are used when isolating larger changes or requesting review, and are removed promptly after landing.
+* `.gitflow` uses `git flow init --preset=github --shared` for branch commands only (no `develop` branch or `no-commit-to-branch` hook).
+* `CONTRIBUTING.md` records trunk-based development as this repository's branching model.
 
 ### Consequences
 
