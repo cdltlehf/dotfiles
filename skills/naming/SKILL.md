@@ -6,7 +6,9 @@ description: Conventions for naming parameter bundles, domain identifiers, and s
 # Naming conventions
 
 Project instructions take precedence over these conventions. Key words
-(`SHOULD`, `SHOULD NOT`) follow [BCP 14][bcp-14].
+(`SHOULD`, `SHOULD NOT`) follow [BCP 14][bcp-14]. This skill covers semantic
+and structural naming, not casing (`snake_case`, `camelCase`, `PascalCase`, or
+title case follow the language or project style guide).
 
 ## Parameter bundles
 
@@ -32,6 +34,9 @@ Project instructions take precedence over these conventions. Key words
     `_bytes`).
 *   Names SHOULD prefer exact domain terms over vague wrappers (`data`, `info`,
     `item`, `config`, `helper`) when a narrower noun exists.
+*   Collections and sequences SHOULD use plural nouns (for example, `users`);
+    lookup mappings SHOULD follow the `<values>_by_<key>` pattern (for example,
+    `users_by_id`).
 *   Sibling operations SHOULD use consistent verbs and symmetric opposite
     pairs (for example, `list_*`/`get_*`/`create_*`/`delete_*` instead of
     mixing `fetch_*` and `get_*`).
@@ -45,4 +50,11 @@ Project instructions take precedence over these conventions. Key words
 4.  Check that existing tests and public contracts stay consistent before
     renaming public identifiers.
 
+## References
+
+* [Google AIP-140 (Field names)][aip-140]
+* [Google AIP-122 (Resource names)][aip-122]
+
+[aip-122]: https://google.aip.dev/122
+[aip-140]: https://google.aip.dev/140
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
