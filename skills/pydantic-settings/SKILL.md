@@ -10,11 +10,8 @@ the `pydantic` skill.
 
 ## Rules
 
-*   Configuration SHOULD load once at the entry point through a
-    `pydantic_settings.BaseSettings` model and be passed to its consumers.
-*   Secret fields SHOULD use `pydantic.SecretStr`.
+* Secret fields SHOULD use `pydantic.SecretStr`.
 
 ## References
 
-*   [Settings](references/settings.py): `BaseSettings` loaded once at the
-    entry point, with a `SecretStr` field.
+* [Settings](references/settings.py): a `SecretStr` field.

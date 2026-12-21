@@ -33,10 +33,10 @@ Project instructions take precedence over these conventions.
 *   [Tagged union](references/tagged_union.py): discriminated union with
     `Literal[Enum.MEMBER]`.
 *   [Enums](references/enums.py): closed value sets with `StrEnum`.
-*   [JSON value](references/json_value.py): arbitrary JSON fields with
-    `JsonValue`.
+*   [JSON value](https://pydantic.dev/docs/validation/latest/api/pydantic/types/#pydantic.types.JsonValue):
+    arbitrary JSON fields with `JsonValue`.
 *   [Input normalization](references/input_normalization.py): `BeforeValidator`
     with `json_schema_input_type`.
 *   [JSON Lines](references/jsonl.py): non-model validation with `TypeAdapter`.
-*   [Cross-field invariants](references/cross_field_invariants.py):
+*   [Cross-field invariants](https://pydantic.dev/docs/validation/latest/concepts/validators/#model-after-validator):
     `model_validator` in `after` mode.
