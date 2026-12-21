@@ -1,11 +1,11 @@
 ---
 name: general-review
-description: Evaluate non-trivial code, docs, or configs against six quality criteria (Correctness, Completeness, Clarity, Conciseness, Robustness, Consistency) using parallel independent subagents when available and a fixed-point fix loop. Use before finalizing non-trivial work.
+description: Review changed code, docs, or configs before committing, opening a PR, or finishing multi-file edits. Use when asked to review changes, check quality, or verify work before finalizing.
 ---
 
 # General review
 
-Evaluate non-trivial work before finalizing it.
+Evaluate changes before finalizing them. Do not edit files unless asked.
 
 ## Criteria
 
@@ -27,11 +27,5 @@ Assess all applicable criteria:
     unavailable. Require concrete findings (path, location, criterion, impact,
     and fix) and ignore nitpicks. Use `contextless-review` when prior context
     could bias judgment.
-3.  **Verify:** check each finding against the workspace before acting on
-    it; drop findings that the code, scripts, or docs already refute.
-4.  **Fix and re-evaluate:** fix material findings, preferring to remove or
-    simplify over adding text or code, since each addition is new surface
-    for findings. Re-evaluate the changed parts, the parts that depend on
-    them, and the criteria they affect, until a pass finds no material
-    issues. If material issues remain after the third evaluation, stop and
-    ask the user how to proceed.
+3.  **Verify:** check each finding against the workspace before reporting it;
+    drop findings that the code, scripts, or docs already refute.

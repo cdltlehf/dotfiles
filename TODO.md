@@ -12,8 +12,6 @@
     `git-branching` skill.
 *   Decide whether the template `AGENTS.md` still needs its line on following
     the project's branching model.
-*   Remove rules that restate defaults from the `git-archaeology`,
-    `pydantic`, and `fastapi` skills.
 *   Decide whether the global code smell check covers whole changes rather
     than changed lines.
 
