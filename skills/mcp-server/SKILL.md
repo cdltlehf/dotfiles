@@ -13,8 +13,8 @@ Project instructions take precedence over these conventions. Key words
 *   HTTP MCP servers SHOULD use stateless transport (see the [MCP transports
     specification][mcp-transports]) unless per-session state or
     server-to-client requests (such as sampling or elicitation) are required.
-*   HTTP MCP servers SHOULD validate `Origin` headers and bind local servers to
-    localhost to prevent DNS rebinding; remote servers SHOULD enforce
+*   HTTP MCP servers MUST validate `Origin` headers and SHOULD bind local
+    servers to localhost to prevent DNS rebinding; remote servers SHOULD enforce
     authentication (see the [MCP transports specification][mcp-transports]).
 
 ## Tool design and consistency

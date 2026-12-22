@@ -60,8 +60,7 @@ project style guide).
 *   Raw numeric durations and sizes SHOULD include unit suffixes (`*_ms`, `*_s`,
     `*_bytes`). Strong types, such as `datetime`, `timedelta`, or `Duration`,
     MAY omit them.
-*   In APIs following [Google AIP-140][aip-140], prefer `*_time` and full unit
-    names (`*_seconds`, `*_bytes`).
+*   In APIs following [Google AIP-142][aip-142], timestamps end in `*_time`.
 
 ### Domain consistency
 
@@ -120,6 +119,7 @@ project style guide).
 * [Swift API Design Guidelines][swift-naming]
 
 [aip-140]: https://google.aip.dev/140
+[aip-142]: https://google.aip.dev/142
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [effective-go]: https://go.dev/doc/effective_go
 [rust-naming]: https://rust-lang.github.io/api-guidelines/naming.html

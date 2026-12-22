@@ -31,7 +31,7 @@ Project instructions take precedence over these conventions. Key words
 *   Palette derivation (for example `color-mix(in oklch, ...)`) SHOULD use
     `oklch`, and optical alpha blending (for example `color-mix(in srgb, ...)`)
     SHOULD use `srgb` (color spaces and syntax are defined in [CSS Color
-    4][css-color-4]).
+    5][css-color-5]).
 
 ## Review checklist
 
@@ -43,7 +43,7 @@ Project instructions take precedence over these conventions. Key words
 4.  Confirm color derivation uses `oklch` and alpha blending uses `srgb`.
 
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
-[css-color-4]: https://www.w3.org/TR/css-color-4/
+[css-color-5]: https://www.w3.org/TR/css-color-5/
 [good-design]: https://www.vitsoe.com/us/about/good-design
 [usability-heuristics]: https://www.nngroup.com/articles/ten-usability-heuristics/
 [wai-aria]: https://www.w3.org/TR/wai-aria/
