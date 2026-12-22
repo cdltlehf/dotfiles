@@ -1,9 +1,9 @@
 # shellcheck shell=sh
 
-# Host agents (claude, agy, pi) connecting to mcp-server
-export AGENT_MCP_URL="${SELFHOST_MCP_PUBLIC_URL:-http://mcp.localhost:18000}/mcp"
-export AGENT_MCP_API_KEY="${SELFHOST_API_KEY:-your-secret-api-key}"
+# Host agents (claude, agy, pi) connecting to mcp-server.
+# Set the API key to the value of SELFHOST_API_KEY in homelab/.env.
+export AGENT_MCP_URL="http://mcp.localhost:18000/mcp"
+export AGENT_MCP_API_KEY=""
 
-# pi (local LLM client): pi's built-in llama.cpp provider reads these names.
-export LLAMA_BASE_URL="http://localhost:18000"
-export LLAMA_API_KEY="${SELFHOST_API_KEY:-your-secret-api-key}"
+# pi (local LLM client): pi's built-in llama.cpp provider reads this name.
+export LLAMA_API_KEY="${AGENT_MCP_API_KEY}"

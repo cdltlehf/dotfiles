@@ -110,9 +110,8 @@ names a rule. Everything before this section MUST stay identical to
     comment or a `REFERENCES` entry, unless the user explicitly requested it.
 *   Links in `AGENTS.md` files SHOULD point to the public Markdown version of a
     document when one exists.
-*   Every `SELFHOST_*` environment variable read by `homelab/Makefile`,
-    `homelab/**/compose.yaml`, or `homelab/scripts/` MUST be listed in
-    `homelab/.env.example` with its default value.
+*   Every `SELFHOST_*` environment variable read by `homelab/**/compose.yaml`
+    MUST be listed in `homelab/.env.example` with its default value.
 *   Repository tooling and linter configurations, such as `prek.toml`,
     `.markdownlint.yaml`, and `biome.json`, SHOULD stay synchronized with
     `xdg-templates-dir/` for the languages used in the project.

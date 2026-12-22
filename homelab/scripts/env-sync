@@ -7,10 +7,8 @@ set -o pipefail
 homelab_dir="$(cd "$(dirname "$0")/.." && pwd)"
 cd "${homelab_dir}"
 
-read_vars="$({
-  rg -o --no-filename 'SELFHOST_[A-Z0-9_]+' Makefile scripts/ &&
-    rg -o --no-filename --glob 'compose.yaml' 'SELFHOST_[A-Z0-9_]+' .
-} | sort -u)"
+read_vars="$(rg -o --no-filename --glob 'compose.yaml' 'SELFHOST_[A-Z0-9_]+' . |
+  sort -u)"
 listed_vars="$(sed -n -E 's/^(# )?(SELFHOST_[A-Z0-9_]+)=.*/\2/p' \
   .env.example | sort -u)"
 
