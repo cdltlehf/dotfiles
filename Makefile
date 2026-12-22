@@ -81,7 +81,7 @@ snapshots: ## Pin snapshot comments to their latest values
 .PHONY: clean
 clean: TARGET_DIRS := $(XDG_CONFIG_HOME) $(XDG_TEMPLATES_DIR) $(BIN_DIR) $(CURDIR)
 # Skill directories also hold installed skills, so only their top level is cleaned.
-clean: SHALLOW_DIRS := $(HOME) $(HOME)/.agents/skills $(HOME)/.claude/skills
+clean: SHALLOW_DIRS := $(HOME) $(HOME)/.agents/skills $(HOME)/.claude/skills $(HOME)/.gemini/antigravity-cli/skills $(if $(PI_CODING_AGENT_DIR),$(PI_CODING_AGENT_DIR),$(XDG_CONFIG_HOME)/pi/agent)/skills
 clean: ## Clean dangling symlinks, setup backups, and cache
 	@for d in $(TARGET_DIRS); do \
 		[[ -d "$$d" ]] || continue; \
