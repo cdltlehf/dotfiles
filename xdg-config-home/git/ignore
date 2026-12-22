@@ -20,3 +20,5 @@
 *.swo
 *.swn
 *.bak
+
+**/.claude/settings.local.json
