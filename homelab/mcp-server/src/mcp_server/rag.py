@@ -21,7 +21,8 @@ import openai
 MAX_HEADING_LEVEL: Final[int] = 6
 _INDEX_FILENAME: Final[str] = "index.db"
 _HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-_FENCE_RE: Final[re.Pattern[str]] = re.compile(r"^\s*(```|~~~)")
+# CommonMark fences: up to three spaces of indent, three or more markers.
+_FENCE_RE: Final[re.Pattern[str]] = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 _SCHEMA_SQL: Final[str] = """
 PRAGMA journal_mode = DELETE;
@@ -92,18 +93,8 @@ def validate_headings(headings: list[str]) -> list[str]:
 def validate_content(value: str) -> str:
     """Validate that body content contains no headings outside code fences."""
     cleaned = require_non_empty(value, "content")
-    in_fence = False
-    fence_char = ""
-    for line in cleaned.splitlines():
-        if fence := _FENCE_RE.match(line):
-            marker = fence.group(1)[0]
-            if not in_fence:
-                in_fence = True
-                fence_char = marker
-            elif marker == fence_char:
-                in_fence = False
-            continue
-        if not in_fence and _HEADING_RE.match(line):
+    for _, line in _unfenced_lines(cleaned.splitlines()):
+        if _HEADING_RE.match(line):
             raise mcp_exceptions.ToolError(
                 "content must not contain Markdown headings outside code blocks.",
             )
@@ -126,21 +117,32 @@ def _hash_section(headings: tuple[str, ...], content: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _unfenced_lines(lines: list[str]) -> Generator[tuple[int, str]]:
+    """Yield the indexed lines outside code fences, fence lines excluded.
+
+    A fence closes only on the same marker at least as long as the opener,
+    with nothing but spaces after it.
+    """
+    fence = ""
+    for index, line in enumerate(lines):
+        if match := _FENCE_RE.match(line):
+            marker = match.group(1)
+            if not fence:
+                fence = marker
+            elif (
+                marker[0] == fence[0]
+                and len(marker) >= len(fence)
+                and not line[match.end() :].strip()
+            ):
+                fence = ""
+            continue
+        if not fence:
+            yield index, line
+
+
 def _collect_raw_headers(lines: list[str]) -> list[tuple[int, int, str]]:
     raw_headers: list[tuple[int, int, str]] = []
-    in_fence = False
-    fence_char = ""
-    for index, line in enumerate(lines):
-        if fence := _FENCE_RE.match(line):
-            marker = fence.group(1)[0]
-            if not in_fence:
-                in_fence = True
-                fence_char = marker
-            elif marker == fence_char:
-                in_fence = False
-            continue
-        if in_fence:
-            continue
+    for index, line in _unfenced_lines(lines):
         if match := _HEADING_RE.match(line):
             level = len(match.group(1))
             title = match.group(2).strip()
