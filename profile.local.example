@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 
 # Host agents (claude, agy, pi) connecting to mcp-server.
-# Set the API key to the value of SELFHOST_API_KEY in homelab/.env.
+# Key: SELFHOST_API_KEY from homelab/.env; empty skips MCP setup.
 export AGENT_MCP_URL="http://mcp.localhost:18000/mcp"
 export AGENT_MCP_API_KEY=""
 
