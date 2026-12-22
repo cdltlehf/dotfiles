@@ -107,7 +107,7 @@ precmd() {
 
   local git_root="" git_part=""
   local -a git_lines
-  git_lines=("${(@f)$(git-prompt-codicon --with-root 2>/dev/null)}")
+  git_lines=("${(@f)$(git-prompt-codicon 2>/dev/null)}")
   if [[ -n "${git_lines[1]:-}" ]]; then
     git_root="${git_lines[1]}"
     if [[ -n "${git_lines[2]:-}" ]]; then

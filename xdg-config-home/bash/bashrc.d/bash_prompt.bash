@@ -77,7 +77,7 @@ __prompt_command() {
 
   local git_root="" git_part=""
   local -a git_lines
-  readarray -t git_lines < <(git-prompt-codicon --with-root 2>/dev/null || true)
+  readarray -t git_lines < <(git-prompt-codicon 2>/dev/null || true)
   if [[ -n "${git_lines[0]:-}" ]]; then
     git_root="${git_lines[0]}"
     if [[ -n "${git_lines[1]:-}" ]]; then
