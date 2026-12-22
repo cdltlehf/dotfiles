@@ -599,6 +599,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
+    { name = "markdown-it-py" },
     { name = "markitdown", extra = ["pdf"] },
     { name = "mcp", extra = ["cli"] },
     { name = "openai" },
@@ -618,6 +619,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
+    { name = "markdown-it-py", specifier = ">=4.0.0,<5.0.0" },
     { name = "markitdown", extras = ["pdf"], specifier = ">=0.1.0" },
     { name = "mcp", extras = ["cli"], specifier = ">=2.3.0" },
     { name = "openai", specifier = ">=1.0.0" },

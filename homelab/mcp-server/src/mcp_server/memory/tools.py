@@ -78,7 +78,7 @@ def _insert_into_file(
             )
         return f"# {headings[0]}\n\n{content}\n"
 
-    lines = existing_text.splitlines()
+    lines = rag.split_lines(existing_text)
     sections = rag.parse_sections(file_path, existing_text)
     target_key = tuple(headings)
     if existing := next(
@@ -91,7 +91,7 @@ def _insert_into_file(
             and not lines[insert_at - 1].strip()
         ):
             insert_at -= 1
-        block_lines = ["", *content.splitlines()]
+        block_lines = ["", *rag.split_lines(content)]
         new_lines = [*lines[:insert_at], *block_lines, *lines[insert_at:]]
         return "\n".join(new_lines) + "\n"
 
@@ -111,7 +111,7 @@ def _insert_into_file(
         "",
         f"{'#' * level} {headings[-1]}",
         "",
-        *content.splitlines(),
+        *rag.split_lines(content),
     ]
     insert_at = target.subtree_end_line
     while insert_at > 0 and not lines[insert_at - 1].strip():
@@ -121,7 +121,7 @@ def _insert_into_file(
 
 
 def _remove_section_lines(text: str, section: rag.ParsedSection) -> str:
-    lines = text.splitlines()
+    lines = rag.split_lines(text)
     before = lines[: section.start_line]
     after = lines[section.subtree_end_line :]
     while before and not before[-1].strip():

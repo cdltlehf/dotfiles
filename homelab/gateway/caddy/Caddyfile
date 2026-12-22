@@ -61,6 +61,8 @@
 		}
 	}
 
+	# Browser-only routes below have no gateway auth: Cloudflare Access guards
+	# remote requests (ADR 0040).
 	@llama expression {http.request.host}.lowerAscii() in ["llama.localhost", "llama.{$GATEWAY_DOMAIN}"]
 	handle @llama {
 		reverse_proxy llama-server:9931
@@ -83,7 +85,6 @@
 		reverse_proxy searxng:8080
 	}
 
-	# No gateway auth: Cloudflare Access guards remote requests (ADR 0040).
 	@mcp-inspector expression {http.request.host}.lowerAscii() in ["mcp-inspector.localhost", "mcp-inspector.{$GATEWAY_DOMAIN}"]
 	handle @mcp-inspector {
 		reverse_proxy mcp-inspector:6274

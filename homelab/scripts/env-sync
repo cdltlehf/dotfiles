@@ -19,6 +19,6 @@ if [[ -n "${missing}" ]]; then
   printf 'Not assigned with a default in .env.example:\n%s\n' "${missing}" >&2
 fi
 if [[ -n "${unused}" ]]; then
-  printf 'Assigned in .env.example but read nowhere:\n%s\n' "${unused}" >&2
+  printf 'Assigned in .env.example but not read by compose.yaml:\n%s\n' "${unused}" >&2
 fi
 [[ -z "${missing}" && -z "${unused}" ]]

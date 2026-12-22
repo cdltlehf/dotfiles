@@ -115,6 +115,7 @@ project style guide).
 
 * [Effective Go][effective-go]
 * [Google AIP-140: Field names][aip-140]
+* [Google AIP-142: Time and duration][aip-142]
 * [Rust API Guidelines: Naming][rust-naming]
 * [Swift API Design Guidelines][swift-naming]
 

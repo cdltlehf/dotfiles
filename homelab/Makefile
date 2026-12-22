@@ -26,6 +26,16 @@ COMPOSE ?= $(shell command -v podman >/dev/null 2>&1 && echo "podman compose" ||
 
 .PHONY: up
 up: ## Start services (COMPOSE_PROFILES=...)
+	@set -eo pipefail; \
+	missing="$$($(COMPOSE) config --format json | jq -r ' \
+		.services | to_entries[] | \
+		select(.key == "whisper-server" or .key == "sd-server") | \
+		select((.value.environment.MODEL // "" | gsub("^\\s+|\\s+$$"; "")) == "") | .key \
+	')"; \
+	if [[ -n "$${missing}" ]]; then \
+		printf 'MODEL is required for active service(s):\n%s\n' "$${missing}" >&2; \
+		exit 1; \
+	fi
 	@$(COMPOSE) up -d --build
 
 .PHONY: down

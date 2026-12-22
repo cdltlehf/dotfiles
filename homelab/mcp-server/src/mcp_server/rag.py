@@ -11,18 +11,16 @@ import json
 import math
 import operator
 import pathlib
-import re
 import sqlite3
 from typing import Final
 
+import markdown_it
 from mcp.server.mcpserver import exceptions as mcp_exceptions
 import openai
 
 MAX_HEADING_LEVEL: Final[int] = 6
 _INDEX_FILENAME: Final[str] = "index.db"
-_HEADING_RE: Final[re.Pattern[str]] = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
-# CommonMark fences: up to three spaces of indent, three or more markers.
-_FENCE_RE: Final[re.Pattern[str]] = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_MD: Final[markdown_it.MarkdownIt] = markdown_it.MarkdownIt("commonmark")
 
 _SCHEMA_SQL: Final[str] = """
 PRAGMA journal_mode = DELETE;
@@ -91,13 +89,12 @@ def validate_headings(headings: list[str]) -> list[str]:
 
 
 def validate_content(value: str) -> str:
-    """Validate that body content contains no headings outside code fences."""
+    """Validate that body content contains no headings outside code blocks."""
     cleaned = require_non_empty(value, "content")
-    for _, line in _unfenced_lines(cleaned.splitlines()):
-        if _HEADING_RE.match(line):
-            raise mcp_exceptions.ToolError(
-                "content must not contain Markdown headings outside code blocks.",
-            )
+    if _collect_raw_headers(cleaned):
+        raise mcp_exceptions.ToolError(
+            "content must not contain Markdown headings outside code blocks.",
+        )
     return cleaned
 
 
@@ -117,37 +114,38 @@ def _hash_section(headings: tuple[str, ...], content: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _unfenced_lines(lines: list[str]) -> Generator[tuple[int, str]]:
-    """Yield the indexed lines outside code fences, fence lines excluded.
-
-    A fence closes only on the same marker at least as long as the opener,
-    with nothing but spaces after it.
-    """
-    fence = ""
-    for index, line in enumerate(lines):
-        if match := _FENCE_RE.match(line):
-            marker = match.group(1)
-            if not fence:
-                fence = marker
-            elif (
-                marker[0] == fence[0]
-                and len(marker) >= len(fence)
-                and not line[match.end() :].strip()
-            ):
-                fence = ""
-            continue
-        if not fence:
-            yield index, line
-
-
-def _collect_raw_headers(lines: list[str]) -> list[tuple[int, int, str]]:
+def _collect_raw_headers(text: str) -> list[tuple[int, int, str]]:
+    """Extract top-level ATX ``(start_line, level, title)`` tuples."""
+    tokens = _MD.parse(text)
     raw_headers: list[tuple[int, int, str]] = []
-    for index, line in _unfenced_lines(lines):
-        if match := _HEADING_RE.match(line):
-            level = len(match.group(1))
-            title = match.group(2).strip()
-            raw_headers.append((index, level, title))
+    for idx, token in enumerate(tokens):
+        if (
+            token.type != "heading_open"
+            or token.level != 0
+            or not token.markup.startswith("#")
+            or token.map is None
+        ):
+            continue
+        level = int(token.tag[1])
+        next_token = tokens[idx + 1] if idx + 1 < len(tokens) else None
+        title = (
+            next_token.content.strip()
+            if next_token is not None and next_token.type == "inline"
+            else ""
+        )
+        if not title:
+            continue
+        raw_headers.append((token.map[0], level, title))
     return raw_headers
+
+
+def split_lines(text: str) -> list[str]:
+    """Split ``text`` on CommonMark line endings (CRLF, CR, or LF)."""
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = normalized.split("\n")
+    if normalized.endswith("\n"):
+        lines.pop()
+    return lines
 
 
 def parse_sections(
@@ -155,8 +153,8 @@ def parse_sections(
     text: str,
 ) -> list[ParsedSection]:
     """Parse Markdown sections from ``text``."""
-    lines = text.splitlines()
-    raw_headers = _collect_raw_headers(lines)
+    lines = split_lines(text)
+    raw_headers = _collect_raw_headers("\n".join(lines))
     sections: list[ParsedSection] = []
     stack: list[tuple[int, str]] = []
     for pos, (start_line, level, title) in enumerate(raw_headers):

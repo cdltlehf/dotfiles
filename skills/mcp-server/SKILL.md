@@ -6,7 +6,7 @@ description: Design, build, and review Model Context Protocol (MCP) servers and 
 # MCP server
 
 Project instructions take precedence over these conventions. Key words
-(`SHOULD`) follow [BCP 14][bcp-14].
+(`MUST`, `SHOULD`) follow [BCP 14][bcp-14].
 
 ## Transport and security
 

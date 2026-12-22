@@ -61,6 +61,8 @@ if [ -n "${AGENT_MCP_URL:-}" ] && [ -n "${AGENT_MCP_API_KEY:-}" ]; then
   if command -v pi >/dev/null; then
     pi mcp add remote-tools --url "${AGENT_MCP_URL}" --bearer-token-env-var AGENT_MCP_API_KEY
   fi
+else
+  printf 'Skipping remote-tools MCP setup: set AGENT_MCP_URL and AGENT_MCP_API_KEY in ~/.profile.local, source it, and re-run make install.\n' >&2
 fi
 
 "${BASE_DIR}/scripts/skills-install"
