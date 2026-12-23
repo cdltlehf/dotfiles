@@ -1,14 +1,14 @@
 ---
 status: accepted
-date: 2026-12-17
+date: 2026-12-23
 ---
 
 # Offer three branching models
 
 ## Context and Problem Statement
 
-[ADR 0003](0003-branch-with-git-flow.md) made the templates follow git flow, while this repository moved to GitHub Flow in [ADR 0013](0013-branch-with-github-flow.md).
-Most projects from the templates are services delivered continuously with one version running, for which git flow's author advises "a much simpler workflow (like GitHub flow)" ([Note of reflection](https://nvie.com/posts/a-successful-git-branching-model/)).
+The templates previously followed git flow, with the `no-commit-to-branch` hook guarding `main` and `develop`.
+That changed because most projects from the templates are services delivered continuously with one version running, for which git flow's author advises "a much simpler workflow (like GitHub flow)" ([Note of reflection](https://nvie.com/posts/a-successful-git-branching-model/)).
 Which branching model do the shared skills and templates assume?
 
 ## Considered Options
@@ -40,5 +40,4 @@ Chosen option: "Offer three models," because the fitting model depends on how a 
 
 ## More Information
 
-This decision supersedes ADR 0003 for the templates.
 Revisit it if the templates adopt a generator that can ask for the branching model at project creation time.

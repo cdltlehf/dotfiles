@@ -1,13 +1,13 @@
 ---
 status: accepted
-date: 2026-12-03
+date: 2026-12-23
 ---
 
 # Defer Open Responses until llama-server complies
 
 ## Context and Problem Statement
 
-The `a2a-server` package from [ADR 0016](0016-serve-agents-with-an-own-a2a-loop.md) calls `llama-server` through the OpenAI Chat Completions API.
+The `a2a-server` package from [ADR 0024](0024-run-the-a2a-loop-on-pydantic-ai.md) calls `llama-server` through the OpenAI Chat Completions API.
 Chat Completions has no standard field for reasoning, so `llama-server` returns it in the nonstandard `reasoning_content` field, and the API has no history compaction.
 [Open Responses](https://www.openresponses.org/) is an open specification of the OpenAI Responses API under the Linux Foundation's Agentic AI Foundation.
 It defines reasoning output items and a `/responses/compact` endpoint.
@@ -44,7 +44,7 @@ Chosen option: "Keep Chat Completions until `llama-server` complies," because ea
 
 * Good, because the agents keep working with no workaround code.
 * Bad, because reasoning still arrives in the nonstandard `reasoning_content` field.
-* Bad, because history compaction must stay on the client, as recorded in `homelab/a2a/TODO.md`.
+* Bad, because history compaction stays in `a2a-server`, which summarizes older turns itself.
 
 ## More Information
 

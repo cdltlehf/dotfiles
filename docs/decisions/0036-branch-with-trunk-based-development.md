@@ -1,14 +1,16 @@
 ---
 status: accepted
-date: 2026-12-17
+date: 2026-12-23
 ---
 
 # Branch with trunk-based development
 
 ## Context and Problem Statement
 
-[ADR 0013](0013-branch-with-github-flow.md) adopted GitHub Flow so `main` would stay current without a `develop` branch.
-In practice, requiring a separate `feature/*` branch, `.gitflow` configuration, and merge ceremony for every dotfile edit adds unnecessary overhead for a single-maintainer repository.
+This repository first followed git flow, with `main` and `develop` and the `no-commit-to-branch` hook blocking direct commits to both.
+It dropped `develop` because the repository never tagged a release, so `main` went stale.
+It then followed GitHub Flow, merging `feature/*` branches into `main` with a hook blocking direct commits.
+In practice, a separate branch and merge for every dotfile edit is overhead for a single maintainer.
 Which branching model does this repository follow?
 
 ## Considered Options
@@ -32,5 +34,4 @@ Chosen option: "Trunk-based development," because it is the lightest model for a
 
 ## More Information
 
-This decision supersedes ADR 0013 for this repository.
 Revisit it if multiple maintainers join the repository or if pull-request review gates are needed on `main`.

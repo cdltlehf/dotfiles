@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-18
+date: 2026-12-23
 ---
 
 # Snapshot container images
@@ -38,3 +38,7 @@ How does the repository pin container images, and what do update and upgrade do 
 * Good, because one resolver covers Docker Hub, GitHub Container Registry, Quay, and the Fedora registry.
 * Bad, because a registry that does not issue anonymous tokens cannot be resolved.
 * Bad, because `make upgrade` in `homelab/` now restarts the services.
+
+## More Information
+
+Revisit the resolver if a registry used here stops issuing anonymous tokens or changes its HTTP API.

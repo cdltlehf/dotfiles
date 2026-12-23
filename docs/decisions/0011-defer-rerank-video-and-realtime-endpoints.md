@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-11-20
+date: 2026-12-23
 ---
 
 # Defer rerank, video, and realtime endpoints
@@ -19,7 +19,6 @@ Should the homelab expose `rerank`, `video`, and `realtime` routes and Compose p
 
 * Keep container count, memory pressure, and gateway routing proportional to active workloads.
 * Avoid shipping unverified Compose profiles and routes without locally tested models.
-* Preserve the model-directory profile-detection pattern in `homelab/Makefile` so future additions stay additive.
 
 ## Considered Options
 
@@ -28,13 +27,13 @@ Should the homelab expose `rerank`, `video`, and `realtime` routes and Compose p
 
 ## Decision Outcome
 
-Chosen option: "Defer these endpoints and add each one only when a concrete workload and tested model exist," because unexercised routes and flags add configuration surface without current value, while the existing profile-detection mechanism makes adding them later straightforward.
+Chosen option: "Defer these endpoints and add each one only when a concrete workload and tested model exist," because unexercised routes and flags add configuration surface without current value.
 
 ### Consequences
 
 * Good, because `homelab` tracks only verified, actively used model endpoints.
 * Good, because the container VM avoids additional large model weights and experimental latency issues.
-* Bad, because enabling one of these capabilities later requires adding its Compose profile, gateway route, and `homelab/Makefile` directory check.
+* Bad, because enabling one of these capabilities later requires adding its Compose profile, gateway route, and example `.env` entry.
 
 ## More Information
 

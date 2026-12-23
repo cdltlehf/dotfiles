@@ -1,13 +1,13 @@
 ---
 status: accepted
-date: 2026-12-01
+date: 2026-12-23
 ---
 
 # Route image edits to sd-server
 
 ## Context and Problem Statement
 
-ADR 0014 introduced a separate `image-edits` capability and `sd-edit-server` container to serve `/v1/images/edits` with dedicated instruction-editing models such as `qwen-image-edit-2511` and `flux-2-klein-4b`.
+The endpoint-based capability naming that [ADR 0019](0019-organize-models-by-capability-bundles.md) has since replaced introduced a separate `image-edits` capability and `sd-edit-server` container to serve `/v1/images/edits` with dedicated instruction-editing models such as `qwen-image-edit-2511` and `flux-2-klein-4b`.
 On the machine where this was observed, a 24 GiB host with a 14.9 GiB Podman VM running `llama-server` and `sd-server`, loading a 13 GB editing pipeline alongside the other models fails Vulkan device allocation with `ErrorOutOfDeviceMemory`.
 Editing generated images through a different model family also shifts the art style away from the original image.
 
@@ -30,7 +30,6 @@ How should `/v1/images/edits` be served without exceeding device memory or break
 Chosen option: "Remove `sd-edit-server` and the `image-edits` capability, and route `/v1/images/edits` to `sd-server`," because reusing the loaded image generation model via `img2img` needs zero extra memory and keeps the art style consistent.
 
 The `gateway` proxies both `/v1/images/generations` and `/v1/images/edits` to `sd-server:1234`, and `mcp-server` applies the configured default image prompts to `start_image_edit` as well as `start_image_generation`.
-[ADR 0019](0019-organize-models-by-capability-bundles.md) has since replaced the capability naming of [ADR 0014](0014-name-selfhost-capabilities-by-openai-endpoint.md).
 
 ### Consequences
 
@@ -39,8 +38,6 @@ The `gateway` proxies both `/v1/images/generations` and `/v1/images/edits` to `s
 * Bad, because instruction-based edits (for example, adding or removing a specific object via natural language) are weaker than `qwen-image-edit-2511` and require full descriptive prompts with low denoising strength.
 
 ## More Information
-
-This decision updates the `image-edits` deployment introduced alongside [ADR 0014](0014-name-selfhost-capabilities-by-openai-endpoint.md).
 
 ### Revisit Criteria
 

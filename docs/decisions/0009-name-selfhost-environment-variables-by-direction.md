@@ -1,13 +1,13 @@
 ---
 status: accepted
-date: 2026-11-16
+date: 2026-12-23
 ---
 
 # Name self-hosted service variables by direction
 
 ## Context and Problem Statement
 
-The compose files under `homelab/containers/` read their settings from `~/.profile.local`, which starts from `profile.local.example`.
+The homelab's compose files read their settings from a gitignored `.env` file, which starts from a tracked example.
 The variables shared the `COMPOSE_` prefix, which Docker Compose also uses for its own settings, such as `COMPOSE_FILE` and `COMPOSE_PROJECT_NAME`.
 `BASE_URL` meant both the address at which a service is reachable and the address of a service it calls.
 No variable held the A2A server's public address, so its agent cards advertised `http://localhost:9999` to every client.
@@ -42,9 +42,9 @@ Chosen option: "Name variables by direction under their own prefix, and make onl
   A feature gets its own `PUBLIC_URL` variable only when it is served from another address, and that variable falls back to the service's.
 * Fallbacks run from a service-specific value, to the shared value it overrides, to a default in the compose file, and otherwise the service fails to start.
   Compose files use `${VAR:-default}` so that an empty value also falls back.
-* Each layer owns the defaults of what it knows and ignores the layers around it: code keeps defaults about itself, a compose file keeps defaults about the addresses and mounts of its services, and `homelab/Makefile` passes compose the values that it acts on, such as the directories that it creates.
-* `profile.local.example` leaves only `SELFHOST_API_KEY` uncommented and lists every other variable as a commented override with its default.
-  Host tools read their variables directly, so their derived values and defaults are written in the example, such as `AGENT_MCP_URL`.
+* Each layer owns the defaults of what it knows and ignores the layers around it: code keeps defaults about itself, and a compose file keeps defaults about the addresses and mounts of its services.
+* The example `.env` leaves only `COMPOSE_PROFILES` and `SELFHOST_API_KEY` uncommented and lists every other variable as a commented override with its default.
+* `profile.local.example` holds only the variables of host agents, which read them directly, so their derived values and defaults are written there, such as `AGENT_MCP_URL`.
 
 ### Consequences
 

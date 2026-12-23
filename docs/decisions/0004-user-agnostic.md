@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-10-26
+date: 2026-12-23
 ---
 
 # Keep configurations and services user-agnostic
@@ -13,12 +13,12 @@ How does this repository provide a consistent environment across different users
 
 ## Decision Outcome
 
-Chosen option: "Isolate personal identity and local overrides outside the repository, follow standard directory specifications, and discover local resources dynamically," because any user can clone and run the repository without modification, and no private data leaks into revision control.
+Chosen option: "Isolate personal identity and local overrides outside the repository, and follow standard directory specifications," because any user can clone and run the repository without modification, and no private data leaks into revision control.
 
 * All paths adhere to the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/) and standard POSIX environment variables, avoiding hardcoded user names, user identifiers, or absolute home directory paths.
-* Tracked configurations link into `XDG_CONFIG_HOME`, while personal identities, credentials, and machine-local overrides reside outside the repository in `$HOME/.<tool>.local` (such as `~/.gitconfig.local` and `~/.profile.local`) so that local changes cannot be committed by mistake.
+* Tracked configurations link into `XDG_CONFIG_HOME`, while personal identities, credentials, and machine-local overrides reside outside the repository in `$HOME/.<tool>.local` (such as `~/.gitconfig.local` and `~/.profile.local`), or in gitignored files such as the homelab's `.env`, which Compose reads, so that local changes cannot be committed by mistake.
 * Identity-bearing tools require explicit local configuration, such as setting Git's `user.useConfigOnly = true` to prevent automatic fallback to guessed usernames or email addresses.
-* Services and container stacks avoid hardcoded environment files and fixed user-specific taxonomies, relying instead on dynamic capability discovery from standard XDG data directories to activate profiles only when relevant resources are present.
+* Services and container stacks avoid fixed user-specific taxonomies: each machine enables the profiles it serves through `COMPOSE_PROFILES`, and services default to XDG directories for their data.
 
 ### Consequences
 
@@ -26,4 +26,4 @@ Chosen option: "Isolate personal identity and local overrides outside the reposi
 * Good, because personal identity, private keys, and machine-specific credentials never leak into git.
 * Good, because standard directory structures provide consistent behavior across different POSIX-compliant operating systems.
 * Bad, because users must explicitly declare personal identity and credentials in external local files on new systems.
-* Bad, because services requiring local data remain dormant until resources are placed in their respective standard directories.
+* Bad, because each machine must enable its services' profiles and place their local data in the standard directories.

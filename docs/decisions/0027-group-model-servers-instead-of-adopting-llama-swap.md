@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-11
+date: 2026-12-23
 ---
 
 # Group model servers instead of adopting llama-swap
@@ -33,7 +33,7 @@ Chosen option: "Keep the model servers as compose services and group them in one
 ### Consequences
 
 * Good, because the stack gains no extra proxy hop, no image to build for an unsupported platform, and no release cadence to follow.
-* Good, because the bundle discovery of [ADR 0019](0019-organize-models-by-capability-bundles.md) stays in the entrypoints and `homelab/Makefile`.
+* Good, because the bundle discovery of [ADR 0019](0019-organize-models-by-capability-bundles.md) stays in the server entrypoints.
 * Bad, because `whisper-server` and `sd-server` keep their models loaded, and nothing coordinates memory across model servers.
 * Bad, because `/v1/models` lists only chat models, and one API key grants every model.
 

@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-21
+date: 2026-12-23
 ---
 
 # Place agent guidance by form
@@ -34,7 +34,7 @@ Chosen option: "Place guidance by form," because practitioners such as [Next.js]
   Skills omit what their sources already say, and do not require agents to read the linked sources.
 * Skills link to official examples instead of copying them, and keep an example only when the official documentation lacks an easy-to-find equivalent.
 
-Applying this split `pydantic-settings` from `pydantic`, and replaced `git-branching` with `git-setup`, `git-flow-next`, `git-branch-cleanup`, and `github-branch-protection`.
+Applying this split `pydantic-settings` from `pydantic`, and replaced `git-branching` with `git-setup`, `git-flow-next`, and `git-branch-cleanup`.
 
 ### Consequences
 

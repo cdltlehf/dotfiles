@@ -1,13 +1,14 @@
 ---
 status: accepted
-date: 2026-12-18
+date: 2026-12-23
 ---
 
 # Split update from upgrade and snapshot downloads
 
 ## Context and Problem Statement
 
-[ADR 0010](0010-download-unmodified-third-party-files-during-setup.md) downloads third-party files unmodified and has upgrade replay a log of them.
+Setup downloads files that other projects publish, such as the MADR templates and terminal diagnostics scripts, instead of committing copies, so the repository tracks only its own work.
+Previously, setup recorded each download in a log that upgrade replayed, and the repository committed any file it adapted.
 Two needs break that.
 The web template should follow HTML5 Boilerplate instead of a copy that this repository maintains, and the test pages need this repository's style sheets.
 Some downloads follow a branch, so one commit installs different files over time, and update and upgrade have no clear boundary.
@@ -15,6 +16,9 @@ What do `make update` and `make upgrade` each do, and how does the repository pi
 
 ## Decision Outcome
 
+* A download writes to a temporary file first, so a failed download keeps the previous file.
+  A failed download to stdout stops setup, because an installer must not run on nothing.
+* A download that lands inside the repository is listed in `.gitignore`.
 * `make update` makes the machine match this repository and never edits tracked files.
   The same commit installs the same versions, except Homebrew, which installs only current versions.
 * `make upgrade` fetches newer upstream versions and records them in tracked files where a record exists.
@@ -35,8 +39,6 @@ What do `make update` and `make upgrade` each do, and how does the repository pi
   Installers that run once from stdout, such as Homebrew's, are not pinned.
 * A download that this repository adapts passes through a filter in `scripts/filters/`, which rewrites stdin to stdout and does nothing else.
   The repository commits no adapted copy, because it should not maintain a well-defined upstream template.
-
-This decision supersedes the download log and the rule for adapted files in ADR 0010.
 
 ### Consequences
 

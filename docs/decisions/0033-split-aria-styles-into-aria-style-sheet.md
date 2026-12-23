@@ -1,24 +1,24 @@
 ---
 status: accepted
-date: 2026-12-15
+date: 2026-12-23
 ---
 
 # Split WAI-ARIA and custom component styles from `style.css`
 
 ## Context and Problem Statement
 
-[ADR 0032](0032-follow-web-defaults-then-latex-in-web-style-sheet.md) defines `xdg-templates-dir/web/style.css` around HTML defaults and LaTeX conventions.
+[ADR 0032](0032-follow-web-defaults-then-latex-in-web-style-sheet.md) defines the base web style sheet, `style.css`, around HTML defaults and LaTeX conventions.
 Interactive pages also rely on WAI-ARIA states and roles (`aria-busy`, `aria-invalid`, `aria-current`, `aria-pressed`, `role="alert"`, `role="status"`, `role="switch"`, `role="group"`, `role="toolbar"`, `role="tablist"`) and custom attribute conventions (`button[data-destructive]`).
 Should those rules live inside `style.css`, or in separate style sheets?
 
 ## Considered Options
 
 * Keep all ARIA and custom attribute selectors inside `style.css`.
-* Split WAI-ARIA selectors into `xdg-templates-dir/web/aria.css` and custom `data-*` component conventions into `xdg-templates-dir/web/components.css`, keeping `style.css` scoped to HTML elements.
+* Split WAI-ARIA selectors into `aria.css` and custom `data-*` component conventions into `components.css`, keeping `style.css` scoped to HTML elements.
 
 ## Decision Outcome
 
-Chosen option: "Split WAI-ARIA selectors into `xdg-templates-dir/web/aria.css` and custom `data-*` component conventions into `xdg-templates-dir/web/components.css`."
+Chosen option: "Split WAI-ARIA selectors into `aria.css` and custom `data-*` component conventions into `components.css`."
 
 * `style.css` owns design tokens (`@layer tokens`), standard HTML elements (including `<dialog>`), and `.visually-hidden`.
 * `aria.css` owns `[aria-*]` and `[role=*]` rules inside `@layer system`, referencing W3C WAI-ARIA / APG for semantics and Pico CSS (`v2-html-classless`) for classless interactive coverage.
