@@ -2,6 +2,10 @@ Files: xdg-config-home/agents/AGENTS.md xdg-templates-dir/AGENTS.md
 Reference:
  https://agents.md/
 
+Files: xdg-config-home/agents/agy/skills.json
+Reference:
+ https://antigravity.google/docs/customization-discovery
+
 Files: xdg-templates-dir/*
 Reference:
  https://biomejs.dev/reference/configuration/

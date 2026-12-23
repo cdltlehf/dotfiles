@@ -29,6 +29,8 @@ fi
 
 if command -v agy >/dev/null; then
   symlink "${HOME}/.agents/AGENTS.md" "${HOME}/.gemini/GEMINI.md"
+  # agy reads ~/.agents/skills itself; this manifest hides skills it already has.
+  symlink "${XDG_CONFIG_HOME}/agents/agy/skills.json" "${HOME}/.gemini/config/skills.json"
 fi
 
 if command -v codex >/dev/null; then
