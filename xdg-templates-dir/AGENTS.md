@@ -64,9 +64,12 @@ files take precedence over this document.
     directories.
 *   `TODO.md` files MUST list only open work; agents MUST remove completed
     items and delete `TODO.md` files with no remaining list items.
-*   Projects MAY record architecturally significant decisions in
+*   Projects MAY record decisions that choose between alternatives in
     `docs/decisions/` with [Markdown Architectural Decision Records
-    (MADR)][madr], keeping only the sections the decision needs.
+    (MADR)][madr], keeping only the sections the decision needs. When a
+    decision changes, agents SHOULD revise its record in place and note the
+    previous decision and why it changed.
+*   Code and configuration SHOULD NOT cite decision record numbers.
 *   Decision records whose rationale depends on a third-party tool's current
     behavior or availability SHOULD specify revisit criteria.
 

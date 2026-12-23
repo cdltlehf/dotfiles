@@ -61,8 +61,7 @@
 		}
 	}
 
-	# Browser-only routes below have no gateway auth: Cloudflare Access guards
-	# remote requests (ADR 0040).
+	# Browser-only routes: Cloudflare Access guards remote requests.
 	@llama expression {http.request.host}.lowerAscii() in ["llama.localhost", "llama.{$GATEWAY_DOMAIN}"]
 	handle @llama {
 		reverse_proxy llama-server:9931
