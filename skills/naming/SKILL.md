@@ -18,12 +18,12 @@ project style guide).
 *   **`*Options`:** optional behavioral controls, flags, timeouts, formatting,
     or tuning knobs where every field is optional or has a sensible default,
     such as `SearchOptions`.
-*   **`*Args`:** positional or invocation arguments forwarded to a command,
-    subroutine, or tool call, such as `ExecArgs`.
-*   **`*Params`:** structured query, route, or API parameters that identify or
-    filter a target resource, often mixing required and optional fields, such as
-    `ListUsersParams`.
-*   **`*Request`:** body payload for a mutation or RPC call, such as
+*   **`*Args`:** arguments to a command, subroutine, or tool, such as
+    `ExecArgs`; Model Context Protocol (MCP) tool inputs belong here.
+*   **`*Params`:** query or path parameters passed apart from a request body,
+    such as `ListUsersParams`.
+*   **`*Request`:** the request of an API method, named after the method per
+    [Google AIP-133][aip-133] rather than client SDKs' `*Params`, such as
     `CreateOrderRequest`.
 *   Types SHOULD pick one suffix per concept across a module or service and
     SHOULD NOT mix `Options`, `Args`, `Params`, and `Request` for the same
@@ -119,6 +119,7 @@ project style guide).
 * [Rust API Guidelines: Naming][rust-naming]
 * [Swift API Design Guidelines][swift-naming]
 
+[aip-133]: https://google.aip.dev/133
 [aip-140]: https://google.aip.dev/140
 [aip-142]: https://google.aip.dev/142
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
