@@ -44,6 +44,8 @@ where its condition does not hold.
 *   Before finalizing non-trivial work, agents SHOULD evaluate it with the
     `quality-attributes` skill, fixing major findings and re-evaluating
     until no major issues remain.
+*   When writing or revising a decision record, agents SHOULD follow the
+    `decision-records` skill.
 
 ## Guardrails
 
