@@ -64,7 +64,8 @@ files take precedence over this document.
     directories.
 *   `TODO.md` files MUST list only open work; agents MUST remove completed
     items and delete `TODO.md` files with no remaining list items.
-*   Projects MAY record decisions that choose between alternatives in
+*   Projects MAY record decisions that are hard to reverse, would surprise a
+    reader without context, and came from a real trade-off in
     `docs/decisions/` with [Markdown Architectural Decision Records
     (MADR)][madr], keeping only the sections the decision needs. When a
     decision changes, agents SHOULD revise its record in place and note the
