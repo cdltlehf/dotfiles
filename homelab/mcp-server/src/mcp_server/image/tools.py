@@ -203,7 +203,7 @@ async def _edit_and_save(
     source_bytes, _, _ = await media.fetch_media(
         deps.store,
         deps.http_client,
-        media.MediaRequest(
+        media.FetchMediaArgs(
             source=source,
             expected_kind="images",
             max_bytes=media.MAX_IMAGE_BYTES,

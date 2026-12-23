@@ -292,7 +292,7 @@ async def _render_image_clip(
         image_path = await media.fetch_media_file(
             store,
             http_client,
-            media.MediaRequest(
+            media.FetchMediaArgs(
                 source=image,
                 expected_kind="images",
                 max_bytes=media.MAX_IMAGE_BYTES,
@@ -386,7 +386,7 @@ async def _render_concat(
             await media.fetch_media_file(
                 store,
                 http_client,
-                media.MediaRequest(
+                media.FetchMediaArgs(
                     source=source,
                     expected_kind="videos",
                     max_bytes=_MAX_VIDEO_BYTES,
@@ -422,7 +422,7 @@ def _build_probe_tools(
             path = await media.fetch_media_file(
                 store,
                 http_client,
-                media.MediaRequest(
+                media.FetchMediaArgs(
                     source=source,
                     max_bytes=_MAX_VIDEO_BYTES,
                 ),
@@ -506,7 +506,7 @@ async def _mux_video_audio(
         vid_path = await media.fetch_media_file(
             store,
             http_client,
-            media.MediaRequest(
+            media.FetchMediaArgs(
                 source=video,
                 expected_kind="videos",
                 max_bytes=_MAX_VIDEO_BYTES,
@@ -516,7 +516,7 @@ async def _mux_video_audio(
         aud_path = await media.fetch_media_file(
             store,
             http_client,
-            media.MediaRequest(
+            media.FetchMediaArgs(
                 source=audio,
                 expected_kind="audio",
                 max_bytes=media.MAX_AUDIO_BYTES,

@@ -215,7 +215,7 @@ async def _clone_and_save(
     audio_bytes, _, _ = await media.fetch_media(
         backend.store,
         backend.http_client,
-        media.MediaRequest(
+        media.FetchMediaArgs(
             source=reference_audio_url,
             max_bytes=media.MAX_AUDIO_BYTES,
             expected_kind="audio",

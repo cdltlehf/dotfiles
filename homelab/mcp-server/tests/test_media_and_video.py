@@ -131,7 +131,7 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
             by_id, _, _ = await media.fetch_media(
                 media_store,
                 client,
-                media.MediaRequest(
+                media.FetchMediaArgs(
                     source=image_id,
                     expected_kind="images",
                     max_bytes=1024 * 1024,
@@ -142,7 +142,7 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
             by_local_url, _, _ = await media.fetch_media(
                 media_store,
                 client,
-                media.MediaRequest(
+                media.FetchMediaArgs(
                     source=f"http://localhost:18001/media/images/{image_id}.png",
                     expected_kind="images",
                     max_bytes=1024 * 1024,
@@ -153,7 +153,7 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
             by_internal_url, _, _ = await media.fetch_media(
                 media_store,
                 client,
-                media.MediaRequest(
+                media.FetchMediaArgs(
                     source=f"http://mcp-server:8000/media/audio/{audio_id}.wav",
                     expected_kind="audio",
                     max_bytes=1024 * 1024,
@@ -164,7 +164,7 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
             by_relative_url, _, _ = await media.fetch_media(
                 media_store,
                 client,
-                media.MediaRequest(
+                media.FetchMediaArgs(
                     source=f"/media/images/{image_id}.png",
                     expected_kind="images",
                     max_bytes=1024 * 1024,
@@ -176,7 +176,7 @@ def test_fetch_media_reads_local_urls_and_blocks_ssrf(
                 await media.fetch_media(
                     media_store,
                     client,
-                    media.MediaRequest(
+                    media.FetchMediaArgs(
                         source="http://127.0.0.1:9999/secret",
                         expected_kind="images",
                         max_bytes=1024 * 1024,
