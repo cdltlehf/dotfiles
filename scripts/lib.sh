@@ -60,6 +60,17 @@ ARCH="$(__detect_arch)"
 export OS ARCH
 readonly OS ARCH
 
+skillsfile_entries() {
+  while IFS= read -r _line || [ -n "${_line}" ]; do
+    case "${_line}" in
+      "" | \#* | [[:space:]]*) ;;
+      *@*) printf '%s %s\n' "${_line%@*}" "${_line#*@}" ;;
+      *) ;;
+    esac
+  done <"$1"
+  unset _line
+}
+
 run_hook() {
   _hook="${BASE_DIR}/platforms/${OS}/$1.sh"
   if [ -f "${_hook}" ]; then

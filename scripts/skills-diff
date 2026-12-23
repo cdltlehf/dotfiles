@@ -10,21 +10,15 @@ readonly BASE_DIR
 
 # shellcheck source=scripts/lib.sh
 . "${BASE_DIR}/scripts/lib.sh"
-# shellcheck source=scripts/skills-lib.sh
-. "${BASE_DIR}/scripts/skills-lib.sh"
 
 : "${SKILLSFILE:="${BASE_DIR}/platforms/Skillsfile"}"
 : "${LOCAL_SKILLS_DIR:="${BASE_DIR}/skills"}"
 : "${SKILLS_DIR:="${HOME}/.agents/skills"}"
 : "${CLAUDE_SKILLS_DIR:="${HOME}/.claude/skills"}"
-: "${AGY_SKILLS_DIR:="${HOME}/.gemini/antigravity-cli/skills"}"
-: "${PI_CODING_AGENT_DIR:="${XDG_CONFIG_HOME:-${HOME}/.config}/pi/agent"}"
-: "${PI_SKILLS_DIR:="${PI_CODING_AGENT_DIR}/skills"}"
 
 nl='
 '
 desired_skills="${nl}"
-skill_entries=""
 
 record_and_check() {
   _skill="$1"
@@ -36,34 +30,13 @@ record_and_check() {
   fi
 }
 
-check_harness_link() {
-  _harness="$1"
-  _dir="$2"
-  _skill="$3"
-  _excl="$4"
-  _is_excl="$(skill_is_excluded "${_harness}" "${_excl}")"
-
-  if [ "${_is_excl}" -eq 1 ]; then
-    if [ -L "${_dir}/${_skill}" ]; then
-      _cur="$(readlink "${_dir}/${_skill}" || true)"
-      if [ "${_cur%/}" = "${SKILLS_DIR%/}/${_skill}" ]; then
-        printf 'Excluded skill linked: %s (%s)\n' "${_skill}" "${_harness}"
-      fi
-      unset _cur
-    fi
-  elif [ ! -e "${_dir}/${_skill}" ]; then
-    printf 'Unlinked skill: %s (%s)\n' "${_skill}" "${_harness}"
-  fi
-  unset _harness _dir _skill _excl _is_excl
-}
-
 if [ -f "${SKILLSFILE}" ]; then
-  skill_entries="$(skillsfile_entries "${SKILLSFILE}")"
-  while IFS='	' read -r source skill _excl; do
+  entries="$(skillsfile_entries "${SKILLSFILE}")"
+  while read -r source skill; do
     [ -n "${source}" ] || continue
     record_and_check "${skill}" "${source}"
   done <<EOF
-${skill_entries}
+${entries}
 EOF
 fi
 
@@ -78,16 +51,10 @@ if [ -d "${SKILLS_DIR}" ]; then
   for installed_path in "${SKILLS_DIR}"/*; do
     [ -d "${installed_path}" ] || [ -L "${installed_path}" ] || continue
     skill="${installed_path##*/}"
-    excl="$(skill_exclude_for "${skill}" "${skill_entries}")"
 
-    if command -v claude >/dev/null; then
-      check_harness_link "claude" "${CLAUDE_SKILLS_DIR}" "${skill}" "${excl}"
-    fi
-    if command -v agy >/dev/null; then
-      check_harness_link "agy" "${AGY_SKILLS_DIR}" "${skill}" "${excl}"
-    fi
-    if command -v pi >/dev/null; then
-      check_harness_link "pi" "${PI_SKILLS_DIR}" "${skill}" "${excl}"
+    if command -v claude >/dev/null &&
+      [ ! -e "${CLAUDE_SKILLS_DIR}/${skill}" ]; then
+      printf 'Unlinked skill: %s (claude)\n' "${skill}"
     fi
 
     case "${desired_skills}" in
@@ -99,4 +66,4 @@ if [ -d "${SKILLS_DIR}" ]; then
   done
 fi
 
-unset -f record_and_check check_harness_link
+unset -f record_and_check

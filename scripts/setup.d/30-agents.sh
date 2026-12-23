@@ -8,8 +8,6 @@ readonly BASE_DIR
 
 # shellcheck source=scripts/lib.sh
 . "${BASE_DIR}/scripts/lib.sh"
-# shellcheck source=scripts/skills-lib.sh
-. "${BASE_DIR}/scripts/skills-lib.sh"
 
 : "${XDG_CONFIG_HOME:="${HOME}/.config"}"
 : "${PI_CODING_AGENT_DIR:="${XDG_CONFIG_HOME}/pi/agent"}"
@@ -69,22 +67,11 @@ fi
 
 "${BASE_DIR}/scripts/skills-install"
 
-: "${SKILLSFILE:="${BASE_DIR}/platforms/Skillsfile"}"
-skill_entries=""
-if [ -f "${SKILLSFILE}" ]; then
-  skill_entries="$(skillsfile_entries "${SKILLSFILE}")"
-fi
-
-# Link skills per harness so each can exclude skills built into the harness
-# (or keep its own synced skills, as Claude Code does in ~/.claude/skills).
+# Claude Code reads only ~/.claude/skills, where it also keeps its own synced
+# skills, so it gets one link per skill instead of a link to the directory.
 if command -v claude >/dev/null; then
-  link_harness_skills "${HOME}/.agents/skills" "${HOME}/.claude/skills" "claude" "${skill_entries}"
-fi
-
-if command -v agy >/dev/null; then
-  link_harness_skills "${HOME}/.agents/skills" "${HOME}/.gemini/antigravity-cli/skills" "agy" "${skill_entries}"
-fi
-
-if command -v pi >/dev/null; then
-  link_harness_skills "${HOME}/.agents/skills" "${PI_CODING_AGENT_DIR}/skills" "pi" "${skill_entries}"
+  for skill_dir in "${HOME}/.agents/skills"/*; do
+    [ -d "${skill_dir}" ] || continue
+    symlink "${skill_dir}" "${HOME}/.claude/skills/$(basename "${skill_dir}")"
+  done
 fi

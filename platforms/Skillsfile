@@ -3,7 +3,7 @@ addyosmani/web-quality-skills@accessibility
 anthropics/skills@doc-coauthoring
 anthropics/skills@frontend-design
 anthropics/skills@skill-creator
-mattpocock/skills@grilling exclude=agy
+mattpocock/skills@grilling
 mattpocock/skills@handoff
-vercel-labs/agent-browser@agent-browser exclude=agy
+vercel-labs/agent-browser@agent-browser
 vercel-labs/skills@find-skills
