@@ -1,15 +1,29 @@
 ---
 name: naming
-description: Conventions for semantic and structural naming of parameter bundles, collections, mappings, booleans, functions, methods, conversions, units, and sibling API or tool surfaces. Use when naming types, variables, functions, methods, parameters, request or option models, or reviewing naming consistency across code, APIs, or Model Context Protocol (MCP) tools.
+description: Conventions for casing and for semantic and structural naming of parameter bundles, collections, mappings, booleans, functions, methods, conversions, units, and sibling API or tool surfaces. Use when naming types, variables, functions, methods, parameters, request or option models, or reviewing naming consistency across code, APIs, or Model Context Protocol (MCP) tools.
 ---
 
 # Naming conventions
 
 Project instructions and the language's official style guide take precedence
 over these conventions. Key words (`SHOULD`, `SHOULD NOT`, `MAY`) follow
-[BCP 14][bcp-14]. This skill covers semantic and structural naming, not casing
-(`snake_case`, `camelCase`, `PascalCase`, or title case follow the language or
-project style guide).
+[BCP 14][bcp-14].
+
+## Casing
+
+*   **Code identifiers:** follow the style guide the project adopts, else the
+    [Google Style Guide][google-style-guides] for the language. Where it is
+    silent on acronyms, treat them as words (`HttpServer`, `userId`).
+*   **Environment variables:** `UPPER_SNAKE_CASE`.
+*   **Wire fields:** follow the casing an API already uses. Protocol Buffers
+    fields are `lower_snake_case` ([AIP-140][aip-140]) and map to
+    `lowerCamelCase` in [JSON][proto-json].
+*   **URL paths:** collection IDs are `camelCase` ([AIP-122][aip-122]), such as
+    `/users/{user}/bookShelves`; resource IDs are lowercase with hyphens.
+*   **CLI long options:** lowercase words joined by hyphens, such as
+    `--dry-run` ([GNU long options][gnu-options]).
+*   **HTML and CSS:** lowercase; class names and IDs use hyphens
+    (`user-profile`) ([Google HTML/CSS Style Guide][google-htmlcss]).
 
 ## Universal rules
 
@@ -119,10 +133,15 @@ project style guide).
 * [Rust API Guidelines: Naming][rust-naming]
 * [Swift API Design Guidelines][swift-naming]
 
+[aip-122]: https://google.aip.dev/122
 [aip-133]: https://google.aip.dev/133
 [aip-140]: https://google.aip.dev/140
 [aip-142]: https://google.aip.dev/142
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [effective-go]: https://go.dev/doc/effective_go
+[gnu-options]: https://www.gnu.org/prep/standards/html_node/Option-Table.html
+[google-htmlcss]: https://google.github.io/styleguide/htmlcssguide.html
+[google-style-guides]: https://google.github.io/styleguide/
+[proto-json]: https://protobuf.dev/programming-guides/json/
 [rust-naming]: https://rust-lang.github.io/api-guidelines/naming.html
 [swift-naming]: https://www.swift.org/documentation/api-design-guidelines/
