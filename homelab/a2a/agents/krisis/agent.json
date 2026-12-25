@@ -1,0 +1,25 @@
+{
+  "name": "krisis",
+  "description": "Visual art director and critic for iterative image refinement.",
+  "version": "0.1.0",
+  "supportedInterfaces": [
+    {
+      "url": "${PUBLIC_URL}/a2a/krisis",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": true
+  },
+  "defaultInputModes": ["text/plain", "image/png", "image/jpeg", "image/gif"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [
+    {
+      "id": "krisis",
+      "name": "krisis",
+      "description": "Concise, actionable visual critique covering style fidelity, subject accuracy, and composition.",
+      "tags": ["krisis", "critic", "review", "art-direction"]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "name": "poietes",
+  "description": "Dedicated vertical 9:16 short-form video producer combining research, voiceover, visuals, assembly, and captions.",
+  "version": "0.1.0",
+  "supportedInterfaces": [
+    {
+      "url": "${PUBLIC_URL}/a2a/poietes",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": true
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain", "video/mp4"],
+  "skills": [
+    {
+      "id": "poietes",
+      "name": "poietes",
+      "description": "End-to-end 9:16 short-form video production pipeline.",
+      "tags": ["poietes", "shorts", "video", "tts", "mcp"]
+    }
+  ]
+}
