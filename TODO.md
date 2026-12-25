@@ -29,14 +29,8 @@
         `extra_body={"translate": "true"}`. Optionally expose
         `/v1/audio/translations` at the gateway to keep `audio.py` on the
         standard SDK path.
-*   [ ] **Add a `motion` option** (`none`, `zoom_in`, `zoom_out`, `pan_up`,
-        `pan_down`, `pan_left`, `pan_right`) to `start_image_to_video` using
-        `ffmpeg` `zoompan` for Ken Burns motion without extra GPU/model usage.
 *   [ ] **Add word-timestamp output** to `start_audio_transcription`
         (`srt` and `vtt` are already supported in `audio.py`).
-*   [ ] **Add `start_burn_subtitles`** to `mcp-server` to burn 9:16-safe
-        captions (bold font, outline, safe bottom `MarginV` margin) onto Shorts
-        videos via `ffmpeg`.
 *   [ ] **Add `start_mix_audio`** (narration + BGM with low default gain,
         sidechain ducking, and fade-out) for richer Shorts audio.
 

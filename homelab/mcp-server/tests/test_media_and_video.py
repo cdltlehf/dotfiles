@@ -392,6 +392,50 @@ def test_clip_options_rejects_partial_dimensions() -> None:
         video.ClipOptions(duration=1.0, width=320)
 
 
+def test_image_to_video_motion_zoom_and_pan(
+    media_store: media.MediaStore,
+) -> None:
+    img_id = uuid.uuid4().hex
+    (media_store.media_dir / "images" / f"{img_id}.png").write_bytes(
+        _make_png((200, 100, 50)),
+    )
+    mcp = _build_video_mcp(media_store)
+
+    async def run() -> None:
+        async with media_store.jobs.running():
+            for motion, fit in (
+                ("zoom_in", "cover"),
+                ("pan_left", "contain"),
+            ):
+                res = await _call_structured(
+                    mcp,
+                    "start_image_to_video",
+                    {
+                        "image": img_id,
+                        "duration": 0.5,
+                        "width": 320,
+                        "height": 240,
+                        "fps": 12,
+                        "fit": fit,
+                        "motion": motion,
+                        "background_color": "#112233",
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert res["status"] == "completed"
+                probed = await _call_structured(
+                    mcp,
+                    "probe_media",
+                    {"source": res["url"]},
+                )
+                assert probed["has_video"] is True
+                assert probed["width"] == 320
+                assert probed["height"] == 240
+                assert probed["duration"] == pytest.approx(0.5, abs=0.05)
+
+    asyncio.run(run())
+
+
 def test_create_mcp_registers_concat_audio_without_transcribe_model(
     tmp_path: pathlib.Path,
 ) -> None:

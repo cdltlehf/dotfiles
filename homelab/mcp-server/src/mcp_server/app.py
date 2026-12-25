@@ -19,6 +19,7 @@ from mcp_server import clock
 from mcp_server import media
 from mcp_server import settings
 from mcp_server import speech
+from mcp_server import subtitles
 from mcp_server import tool
 from mcp_server import video
 from mcp_server import web
@@ -123,6 +124,7 @@ def _build_tools(
         ),
         *audio.build_concat_tools(media_store, http_client),
         *video.build_tools(media_store, http_client),
+        *subtitles.build_tools(media_store, http_client),
         *media.build_tools(media_store),
     ]
     if gateway_client is not None:

@@ -17,11 +17,12 @@ import pydantic
 from mcp_server import media
 from mcp_server import tool
 
-_MAX_VIDEO_BYTES: Final[int] = 200 * 1024 * 1024
+MAX_VIDEO_BYTES: Final[int] = 200 * 1024 * 1024
 _MAX_CLIP_DIMENSION: Final[int] = 1920
 _DEFAULT_FPS: Final = 24
 _MAX_FADE_RATIO: Final[float] = 0.4
-_H264_ARGS: Final[tuple[str, ...]] = (
+_MOTION_ZOOM_DELTA: Final[float] = 0.15
+H264_ARGS: Final[tuple[str, ...]] = (
     "-c:v",
     "libx264",
     "-preset",
@@ -31,7 +32,7 @@ _H264_ARGS: Final[tuple[str, ...]] = (
     "-movflags",
     "+faststart",
 )
-_MEDIA_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
+MEDIA_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
     OSError,
     httpx.HTTPError,
     RuntimeError,
@@ -51,6 +52,15 @@ class MediaInfo(pydantic.BaseModel):
 
 
 FitMode = Literal["contain", "cover", "stretch"]
+MotionKind = Literal[
+    "none",
+    "zoom_in",
+    "zoom_out",
+    "pan_up",
+    "pan_down",
+    "pan_left",
+    "pan_right",
+]
 TransitionKind = Literal[
     "none",
     "fade",
@@ -123,6 +133,7 @@ class ClipOptions(pydantic.BaseModel):
         description="Output video frame rate.",
     )
     fit: FitMode = "contain"
+    motion: MotionKind = "none"
     background_color: str = pydantic.Field(
         default="#000000",
         pattern=r"^#[0-9a-fA-F]{6}$",
@@ -240,19 +251,75 @@ async def _probe_frame_rate(path: pathlib.Path) -> str:
     return rate if rate and not rate.startswith("0/") else str(_DEFAULT_FPS)
 
 
-def _build_scale_filter(options: ClipOptions, size: tuple[int, int]) -> str:
+def _build_fit_chain(options: ClipOptions, size: tuple[int, int]) -> str:
     w, h = size
     if options.fit == "cover":
         return (
-            f"scale={w}:{h}:force_original_aspect_ratio=increase,"
-            f"crop={w}:{h},setsar=1,fps={options.fps},format=yuv420p"
+            f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
         )
     if options.fit == "stretch":
-        return f"scale={w}:{h},setsar=1,fps={options.fps},format=yuv420p"
+        return f"scale={w}:{h}"
     return (
         f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
-        f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={options.background_color},"
-        f"setsar=1,fps={options.fps},format=yuv420p"
+        f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color={options.background_color}"
+    )
+
+
+def _build_scale_filter(options: ClipOptions, size: tuple[int, int]) -> str:
+    fit_chain = _build_fit_chain(options, size)
+    return f"{fit_chain},setsar=1,fps={options.fps},format=yuv420p"
+
+
+def _build_motion_filter(options: ClipOptions, size: tuple[int, int]) -> str:
+    w, h = size
+    fit_chain = _build_fit_chain(options, (w * 2, h * 2))
+    total_frames = max(1, round(options.duration * options.fps))
+    denom = max(1, total_frames - 1)
+    progress = f"min(on/{denom},1)"
+    max_zoom = 1.0 + _MOTION_ZOOM_DELTA
+    center_x = "iw/2-(iw/zoom/2)"
+    center_y = "ih/2-(ih/zoom/2)"
+    pan_x = "iw-(iw/zoom)"
+    pan_y = "ih-(ih/zoom)"
+
+    expressions: dict[MotionKind, tuple[str, str, str]] = {
+        "zoom_in": (
+            f"1+{_MOTION_ZOOM_DELTA}*{progress}",
+            center_x,
+            center_y,
+        ),
+        "zoom_out": (
+            f"{max_zoom}-{_MOTION_ZOOM_DELTA}*{progress}",
+            center_x,
+            center_y,
+        ),
+        "pan_left": (
+            f"{max_zoom}",
+            f"({pan_x})*(1-{progress})",
+            f"({pan_y})/2",
+        ),
+        "pan_right": (
+            f"{max_zoom}",
+            f"({pan_x})*{progress}",
+            f"({pan_y})/2",
+        ),
+        "pan_up": (
+            f"{max_zoom}",
+            f"({pan_x})/2",
+            f"({pan_y})*(1-{progress})",
+        ),
+        "pan_down": (
+            f"{max_zoom}",
+            f"({pan_x})/2",
+            f"({pan_y})*{progress}",
+        ),
+    }
+    z_expr, x_expr, y_expr = expressions[options.motion]
+    return (
+        f"{fit_chain},"
+        f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':"
+        f"d={total_frames}:s={w}x{h}:fps={options.fps},"
+        "setsar=1,format=yuv420p"
     )
 
 
@@ -262,18 +329,29 @@ def _build_clip_command(
     options: ClipOptions,
     size: tuple[int, int],
 ) -> list[str]:
+    if options.motion == "none":
+        return [
+            "ffmpeg",
+            "-y",
+            "-loop",
+            "1",
+            "-t",
+            f"{options.duration:.6f}",
+            "-i",
+            str(image_path),
+            "-vf",
+            _build_scale_filter(options, size),
+            *H264_ARGS,
+            str(rendered),
+        ]
     return [
         "ffmpeg",
         "-y",
-        "-loop",
-        "1",
-        "-t",
-        f"{options.duration:.6f}",
         "-i",
         str(image_path),
         "-vf",
-        _build_scale_filter(options, size),
-        *_H264_ARGS,
+        _build_motion_filter(options, size),
+        *H264_ARGS,
         str(rendered),
     ]
 
@@ -368,7 +446,7 @@ def _build_concat_command(
         ";".join(filters),
         "-map",
         "[vout]",
-        *_H264_ARGS,
+        *H264_ARGS,
         str(rendered),
     ])
     return cmd
@@ -389,7 +467,7 @@ async def _render_concat(
                 media.FetchMediaArgs(
                     source=source,
                     expected_kind="videos",
-                    max_bytes=_MAX_VIDEO_BYTES,
+                    max_bytes=MAX_VIDEO_BYTES,
                 ),
                 tmp,
             )
@@ -424,7 +502,7 @@ def _build_probe_tools(
                 http_client,
                 media.FetchMediaArgs(
                     source=source,
-                    max_bytes=_MAX_VIDEO_BYTES,
+                    max_bytes=MAX_VIDEO_BYTES,
                 ),
                 pathlib.Path(tmpdir),
             )
@@ -482,6 +560,7 @@ def _build_clip_tools(
             ),
         ] = _DEFAULT_FPS,
         fit: FitMode = "contain",
+        motion: MotionKind = "none",
         background_color: Annotated[
             str,
             pydantic.Field(
@@ -499,6 +578,7 @@ def _build_clip_tools(
             height=height,
             fps=fps,
             fit=fit,
+            motion=motion,
             background_color=background_color,
         )
         job_id, output_path = media.allocate_artifact(store, "videos")
@@ -515,7 +595,7 @@ def _build_clip_tools(
                 job_id=job_id,
                 kind="videos",
                 work=work,
-                handled_errors=_MEDIA_JOB_ERRORS,
+                handled_errors=MEDIA_JOB_ERRORS,
                 wait_seconds=wait_seconds,
             ),
         )
@@ -543,7 +623,7 @@ def _build_clip_tools(
                 job_id=job_id,
                 kind="videos",
                 work=work,
-                handled_errors=_MEDIA_JOB_ERRORS,
+                handled_errors=MEDIA_JOB_ERRORS,
                 wait_seconds=wait_seconds,
             ),
         )
@@ -566,7 +646,7 @@ async def _mux_video_audio(
             media.FetchMediaArgs(
                 source=video,
                 expected_kind="videos",
-                max_bytes=_MAX_VIDEO_BYTES,
+                max_bytes=MAX_VIDEO_BYTES,
             ),
             tmp,
         )
@@ -626,7 +706,7 @@ def _build_audio_merge_tools(
                 job_id=job_id,
                 kind="videos",
                 work=work,
-                handled_errors=_MEDIA_JOB_ERRORS,
+                handled_errors=MEDIA_JOB_ERRORS,
                 wait_seconds=wait_seconds,
             ),
         )
