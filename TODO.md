@@ -59,13 +59,3 @@
 *   [ ] Consider whether domain skills (such as `git-setup` / `git-flow-next`
         recommending `git flow init --preset=github --shared` when
         `git-flow-next` is present) should read the curated tool profile.
-
-## Known issues
-
-*   [ ] `biome` version drifts between `xdg-config-home/mise/config.toml`
-        (`2.6.11`), `biome.json` / `xdg-templates-dir/biome.json` `$schema`
-        (`2.6.10`), and `prek.toml` / `xdg-templates-dir/prek.toml`
-        `additional_dependencies` (`@biomejs/biome@2.6.10`), because
-        `prek update` only bumps `rev` and `scripts/snapshots` does not cover
-        JSON files. Consider syncing those 4 files from `mise`'s `biome`
-        version in `scripts/upgrade` (or `biome migrate --write`).

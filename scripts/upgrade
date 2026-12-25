@@ -56,6 +56,30 @@ if command -v skills >/dev/null; then
   skills update -g -y
 fi
 
+sync_biome_version() {
+  _mise="${BASE_DIR}/xdg-config-home/mise/config.toml"
+  _ver="$(sed -n 's/^biome = "\([^"]*\)"/\1/p' "${_mise}")"
+  [ -n "${_ver}" ] || return 0
+  for _json in \
+    "${BASE_DIR}/biome.json" \
+    "${BASE_DIR}/xdg-templates-dir/biome.json"; do
+    [ -f "${_json}" ] || continue
+    _tmp="$(mktemp)"
+    sed "s|https://biomejs.dev/schemas/[^/]*/schema.json|https://biomejs.dev/schemas/${_ver}/schema.json|" \
+      "${_json}" >"${_tmp}" && mv "${_tmp}" "${_json}"
+  done
+  for _toml in \
+    "${BASE_DIR}/prek.toml" \
+    "${BASE_DIR}/xdg-templates-dir/prek.toml"; do
+    [ -f "${_toml}" ] || continue
+    _tmp="$(mktemp)"
+    sed "s|@biomejs/biome@[^\"]*|@biomejs/biome@${_ver}|" \
+      "${_toml}" >"${_tmp}" && mv "${_tmp}" "${_toml}"
+  done
+}
+
+sync_biome_version
+
 "${BASE_DIR}/scripts/snapshots"
 
 run_hook post-upgrade
