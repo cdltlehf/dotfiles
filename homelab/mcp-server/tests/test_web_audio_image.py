@@ -569,6 +569,7 @@ def test_image_generation_sdapi_extensions_and_fail_loud(
                         "prompt": "cat",
                         "negative_prompt": "lowres",
                         "seed": 42,
+                        "loras": [{"name": "style", "weight": 0.8}],
                         "wait_seconds": 10.0,
                     },
                 )
@@ -577,6 +578,7 @@ def test_image_generation_sdapi_extensions_and_fail_loud(
                 assert captured[0]["enable_hr"] is False
                 assert "lowres" in captured[0]["negative_prompt"]
                 assert "blurry" in captured[0]["negative_prompt"]
+                assert "<lora:style:0.8>" in captured[0]["prompt"]
                 assert captured[0]["seed"] == 42
 
                 status_code = 404

@@ -161,7 +161,7 @@ def _build_generation_spec(
     default_pos, default_neg = defaults
     pos = _append_loras(_combine_prompt(prompt, default_pos), opts.loras)
     neg = _combine_prompt(opts.negative_prompt, default_neg)
-    if hires is not None or neg or opts.seed is not None:
+    if hires is not None or neg or opts.seed is not None or opts.loras:
         return sd_cpp.HiresRequest(
             prompt=pos,
             negative_prompt=neg,
@@ -181,7 +181,7 @@ def _build_edit_spec(
     default_pos, default_neg = defaults
     pos = _append_loras(_combine_prompt(prompt, default_pos), opts.loras)
     neg = _combine_prompt(opts.negative_prompt, default_neg)
-    if opts.strength is not None or neg or opts.seed is not None:
+    if opts.strength is not None or neg or opts.seed is not None or opts.loras:
         return sd_cpp.EditRequest(
             prompt=pos,
             negative_prompt=neg,
