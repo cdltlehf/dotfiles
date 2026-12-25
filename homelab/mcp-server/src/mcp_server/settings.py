@@ -62,6 +62,18 @@ class Settings(pydantic_settings.BaseSettings):
         default_factory=lambda data: data["xdg_data_home"] / "mcp-server",
         description="Directory that stores generated media.",
     )
+    fonts_dir: pathlib.Path = pydantic.Field(
+        default_factory=lambda data: (
+            data["xdg_data_home"] / "mcp-server" / "fonts"
+        ),
+        description="Read-only directory containing custom subtitle fonts.",
+    )
+    voices_dir: pathlib.Path = pydantic.Field(
+        default_factory=lambda data: (
+            data["xdg_data_home"] / "mcp-server" / "voices"
+        ),
+        description="Read-only directory containing preset speech voices.",
+    )
     memory_database_path: pathlib.Path = pydantic.Field(
         default_factory=lambda data: (
             data["xdg_data_home"] / "mcp-server" / "memory" / "memory.db"

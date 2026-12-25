@@ -280,10 +280,10 @@ async def _burn_subtitles(
     http_client: httpx.AsyncClient,
     output_path: pathlib.Path,
     request: tuple[str, str, SubtitleStyle],
+    fonts_dir: pathlib.Path,
 ) -> None:
     video_source, raw_subtitles, style = request
     extension = _detect_subtitle_extension(raw_subtitles)
-    fonts_dir = store.media_dir / "fonts"
     font_name = await _validate_font(style.font, fonts_dir)
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -329,14 +329,15 @@ def build_tools(
     http_client: httpx.AsyncClient,
     *,
     default_font: str = "",
+    fonts_dir: pathlib.Path | None = None,
 ) -> tuple[tool.Tool, ...]:
     """Build subtitle font listing and burn-in tools."""
     handled_errors = video.MEDIA_JOB_ERRORS
-    fonts_dir = store.media_dir / "fonts"
+    resolved_fonts_dir = fonts_dir or (store.media_dir / "fonts")
 
     async def list_subtitle_fonts() -> SubtitleFontList:
-        """List font families available in /data/fonts and system fonts."""
-        families = await _list_font_families(fonts_dir)
+        """List font families available in fonts_dir and system fonts."""
+        families = await _list_font_families(resolved_fonts_dir)
         return SubtitleFontList(
             fonts=sorted(families.values(), key=str.casefold),
         )
@@ -361,6 +362,7 @@ def build_tools(
             http_client,
             output_path,
             (video, subtitles, resolved_style),
+            resolved_fonts_dir,
         )
         return await media.submit_job(
             store,

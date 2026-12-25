@@ -92,6 +92,7 @@ def _build_model_tools(
                 gateway_client,
                 media_store,
                 speech_model=config.speech_model,
+                voices_dir=config.voices_dir,
             ),
         )
     if config.embedding_model:
@@ -127,6 +128,7 @@ def _build_tools(
             media_store,
             http_client,
             default_font=config.subtitle_default_font,
+            fonts_dir=config.fonts_dir,
         ),
         *media.build_tools(media_store),
     ]

@@ -65,10 +65,7 @@ class _SpeechBackend:
     openai_client: openai.AsyncClient
     store: media.MediaStore
     speech_model: str
-
-    @property
-    def voices_dir(self) -> pathlib.Path:
-        return self.store.media_dir / "voices"
+    voices_dir: pathlib.Path
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -190,12 +187,14 @@ def build_tools(
     store: media.MediaStore,
     *,
     speech_model: str = "default",
+    voices_dir: pathlib.Path | None = None,
 ) -> tuple[tool.Tool, ...]:
     """Build speech synthesis and preset voice listing tools."""
     backend = _SpeechBackend(
         openai_client=openai_client,
         store=store,
         speech_model=speech_model,
+        voices_dir=voices_dir or (store.media_dir / "voices"),
     )
 
     async def list_speech_voices() -> SpeechVoiceList:

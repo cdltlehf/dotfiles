@@ -10,6 +10,8 @@ services:
       - MCP_ALLOWED_HOSTS=localhost,gateway,mcp-server,mcp.localhost,mcp.${SELFHOST_DOMAIN:-localhost},${SELFHOST_MCP_ALLOWED_HOSTS:-}
       - MCP_PUBLIC_URL=${SELFHOST_MCP_PUBLIC_URL:-http://mcp.localhost:18000}
       - MCP_MEDIA_DIR=/data
+      - MCP_FONTS_DIR=/fonts
+      - MCP_VOICES_DIR=/voices
       - MCP_MEMORY_DATABASE_PATH=/data/memory/memory.db
       - MCP_WEB_CACHE_DIR=/cache/web
       - MCP_IMAGE_MODEL=${SELFHOST_IMAGE_MODEL:-}
@@ -25,6 +27,8 @@ services:
     volumes:
       - ${SELFHOST_MCP_DATA_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server}:/data:rw
       - ${SELFHOST_MCP_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/mcp-server}:/cache:rw
+      - ${SELFHOST_MCP_FONTS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/fonts}:/fonts:ro
+      - ${SELFHOST_MCP_VOICES_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/voices}:/voices:ro
     depends_on:
       llama-embedding-server:
         condition: service_started
