@@ -1,5 +1,15 @@
+# Requires GNU make 3.82 or later for .SHELLFLAGS.
+ifeq ($(filter oneshell,$(.FEATURES)),)
+$(error GNU make 3.82 or later is required)
+endif
+
+MAKEFLAGS += --warn-undefined-variables
+MAKEFLAGS += --no-builtin-rules
 SHELL := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
 .DEFAULT_GOAL := help
+.DELETE_ON_ERROR:
+.SUFFIXES:
 
 ##@ General
 
@@ -14,6 +24,7 @@ help: ## Display help
 ##@ Compose
 
 COMPOSE ?= $(shell command -v podman >/dev/null 2>&1 && echo "podman compose" || echo "docker compose")
+SERVICE ?=
 
 .PHONY: up
 up: ## Start services (COMPOSE_PROFILES=...)
@@ -25,11 +36,11 @@ down: ## Stop services
 
 .PHONY: build
 build: ## Build services (SERVICE=...)
-	@$(COMPOSE) --profile "*" build $(SERVICE)
+	@$(COMPOSE) --profile "*" build $(if $(SERVICE),"$(SERVICE)")
 
 .PHONY: rebuild
 rebuild: ## Rebuild services ignoring layer cache (SERVICE=...)
-	@$(COMPOSE) --profile "*" build --pull --no-cache $(SERVICE)
+	@$(COMPOSE) --profile "*" build --pull --no-cache $(if $(SERVICE),"$(SERVICE)")
 
 .PHONY: ps
 ps: ## Status of services
