@@ -33,7 +33,7 @@ Chosen option: "Run the loop on Pydantic AI," because the own loop reinvented a 
 * `pydantic-ai-slim[mcp]` connects the agents' MCP servers as toolsets, so the server writes no MCP client code.
 * The server still stores the history, summarizes older turns when it exceeds the token budget, and keeps a silent reply as `NO_REPLY`.
 * Each agent's `agent.toml` sets `instruction`, optional `mcp_servers`, and optional `extra_body` beside its A2A `agent.json` card, and the server rejects unknown keys.
-* The server loads agents from the root `agents/` directory and from a machine-local directory that `SELFHOST_A2A_AGENTS_DIR` sets.
+* The server loads agents from `homelab/a2a/agents/` (moved from root `agents/` to keep the stack cohesive and avoid colliding with `xdg-config-home/agents/`) and from a machine-local directory that `SELFHOST_A2A_AGENTS_DIR` sets.
 
 ### Consequences
 
