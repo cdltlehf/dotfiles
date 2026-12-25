@@ -114,7 +114,8 @@ def test_remember_recall_and_forget(tmp_path: pathlib.Path) -> None:
             "User prefers iced espresso in the morning.\n"
         )
         assert (tmp_path / "homelab-infra.md").is_file()
-        assert (tmp_path / "index.db").is_file()
+        assert (tmp_path / "memory.db").is_file()
+        assert not (tmp_path / "index.db").exists()
 
         recalled = await _call_text(
             server,

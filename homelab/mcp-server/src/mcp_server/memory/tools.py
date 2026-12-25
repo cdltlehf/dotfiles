@@ -276,6 +276,7 @@ def build_tools(
     index = rag.MarkdownIndex(
         root_dir=database_path.parent,
         embedding_model=embedding_model,
+        db_path=database_path,
     )
 
     async def remember(

@@ -32,14 +32,6 @@
 
 ## 2. Memory & RAG deep dive (deferred)
 
-*   [ ] **Consolidate memory schema and track embedding version
-        (`rag.py`, `memory/schema.sql`, `settings.py`):**
-        Store explicit embedding `dimension` (or model version) alongside
-        `model` in `chunks` so replacing weights or dimensions under the same
-        model name cannot silently mix vector spaces. Remove duplication between
-        `memory/schema.sql` and `rag.py:_SCHEMA_SQL`, and fix
-        `settings.py:memory_database_path` (currently only `.parent` is used
-        because `rag.py` hardcodes `index.db`).
 *   [ ] Build an MCP memory usage skill defining when to `recall` prior
         decisions, what cross-project preferences to `remember` vs keep in
         repo `TODO.md`/`AGENTS.md`, and when to `forget` stale entries.

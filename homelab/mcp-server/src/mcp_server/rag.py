@@ -30,8 +30,9 @@ CREATE TABLE IF NOT EXISTS chunks (
     headings_json TEXT NOT NULL,
     content TEXT NOT NULL,
     model TEXT NOT NULL,
+    dimension INTEGER NOT NULL,
     embedding BLOB NOT NULL,
-    PRIMARY KEY (headings_json, content_hash, model)
+    PRIMARY KEY (headings_json, content_hash, model, dimension)
 );
 """
 
@@ -230,24 +231,42 @@ class MarkdownIndex:
 
     root_dir: pathlib.Path
     embedding_model: str = "default"
+    db_path: pathlib.Path | None = None
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
     schema_initialized: bool = False
 
     @property
     def index_path(self) -> pathlib.Path:
         """Path to the SQLite embedding cache."""
-        return self.root_dir / _INDEX_FILENAME
+        return (
+            self.db_path
+            if self.db_path is not None
+            else self.root_dir / _INDEX_FILENAME
+        )
+
+    def _ensure_schema(self, connection: sqlite3.Connection) -> None:
+        if self.schema_initialized:
+            return
+        columns = {
+            str(row["name"])
+            for row in connection.execute(
+                "PRAGMA table_info(chunks)",
+            ).fetchall()
+        }
+        if columns and "dimension" not in columns:
+            # chunks is a cache rebuilt from Markdown files.
+            connection.execute("DROP TABLE chunks")
+        connection.executescript(_SCHEMA_SQL)
+        self.schema_initialized = True
 
     @contextlib.contextmanager
     def connect(self) -> Generator[sqlite3.Connection]:
-        """Open a transaction on index.db, creating the schema on first use."""
-        self.root_dir.mkdir(parents=True, exist_ok=True)
+        """Open a transaction on the index DB, creating or migrating schema."""
+        self.index_path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.index_path)
         connection.row_factory = sqlite3.Row
         try:
-            if not self.schema_initialized:
-                connection.executescript(_SCHEMA_SQL)
-                self.schema_initialized = True
+            self._ensure_schema(connection)
             yield connection
             connection.commit()
         except Exception:
@@ -309,15 +328,17 @@ class MarkdownIndex:
                 connection.execute(
                     """
                     INSERT OR REPLACE INTO chunks (
-                        content_hash, headings_json, content, model, embedding
+                        content_hash, headings_json, content, model,
+                        dimension, embedding
                     )
-                    VALUES (?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     (
                         section.content_hash,
                         section.headings_json,
                         section.content,
                         model,
+                        len(vector),
                         _pack_vector(vector),
                     ),
                 )
@@ -384,9 +405,9 @@ class MarkdownIndex:
                 """
                 SELECT content_hash, headings_json, content, embedding
                 FROM chunks
-                WHERE model = ?
+                WHERE model = ? AND dimension = ?
                 """,
-                (model,),
+                (model, query_dim),
             ).fetchall()
 
         scored: list[tuple[float, str]] = []
