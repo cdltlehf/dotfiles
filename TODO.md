@@ -2,12 +2,6 @@
 
 ## 4. Repository & tooling backlog
 
-*   [ ] Decide whether the template `AGENTS.md` still needs its line on
-        following the project's branching model.
-*   [ ] Decide whether the global code smell check covers whole changes rather
-        than changed lines.
-*   [ ] Build a code smell checker skill or script (guided check against the
-        Refactoring Guru code smells catalog before committing).
 *   [ ] Add `Containerfile` (multi-stage `uv` + `# snapshot:container:` pins),
         `compose.yaml`, and compose `Makefile` (`up`, `down`, `build`,
         `rebuild`, `ps`, `logs`, `upgrade`) templates to `xdg-templates-dir/`.

@@ -26,8 +26,9 @@ where its condition does not hold.
     [arc42 Quality Model][arc42-q42].
 *   Engineering decisions that no configured tool enforces SHOULD adhere to
     the [Google Engineering Practices Documentation][google-eng-practices].
-*   Before committing, agents MUST check changed lines for [code
-    smells][code-smells] and ad-hoc workarounds.
+*   Before committing, agents MUST check the change (changed lines and the
+    functions or symbols they modify) for [code smells][code-smells] and
+    ad-hoc workarounds introduced or worsened by the change.
 *   Agents SHOULD remove those smells with refactorings from the [Refactoring
     catalog][refactoring-catalog].
 *   Code and configurations SHOULD prefer vendor-neutral options unless they
