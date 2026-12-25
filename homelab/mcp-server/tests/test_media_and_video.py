@@ -271,14 +271,12 @@ def test_atomic_video_pipeline_end_to_end(
                 "start_image_to_video",
                 {
                     "image": img1,
-                    "options": {
-                        "duration": 0.4,
-                        "width": 320,
-                        "height": 240,
-                        "fps": 12,
-                        "fit": "contain",
-                        "background_color": "#112233",
-                    },
+                    "duration": 0.4,
+                    "width": 320,
+                    "height": 240,
+                    "fps": 12,
+                    "fit": "contain",
+                    "background_color": "#112233",
                 },
             )
         )["job_id"]
@@ -288,10 +286,8 @@ def test_atomic_video_pipeline_end_to_end(
                 "start_image_to_video",
                 {
                     "image": f"http://localhost:18001/media/images/{img2}.png",
-                    "options": {
-                        "duration": 0.4,
-                        "fps": 24,
-                    },
+                    "duration": 0.4,
+                    "fps": 24,
                 },
             )
         )["job_id"]
@@ -411,3 +407,124 @@ def test_create_mcp_registers_concat_audio_without_transcribe_model(
     assert "start_concat_audio" in schemas
     assert "start_audio_transcription" not in schemas
     assert schemas["get_media"] is not None
+
+
+def test_unknown_job_and_media_return_not_found(
+    media_store: media.MediaStore,
+) -> None:
+    mcp = app.create_mcp(settings.Settings(media_dir=media_store.media_dir))
+    missing_id = "0" * 32
+
+    async def run() -> tuple[dict[str, Any], dict[str, Any]]:
+        job_res = await _call_structured(
+            mcp,
+            "get_job_result",
+            {"job_id": missing_id},
+        )
+        media_res = await _call_structured(
+            mcp,
+            "get_media",
+            {"media_id": missing_id},
+        )
+        return job_res, media_res
+
+    job_res, media_res = asyncio.run(run())
+    assert job_res["status"] == "not_found"
+    assert media_res["status"] == "not_found"
+
+
+def test_job_metadata_persists_across_queue_restart(
+    media_store: media.MediaStore,
+) -> None:
+    text_job_id = uuid.uuid4().hex
+    fail_job_id = uuid.uuid4().hex
+
+    async def succeed() -> str:
+        await asyncio.sleep(0)
+        return "transcribed text"
+
+    async def fail() -> str:
+        await asyncio.sleep(0)
+        msg = "backend boom"
+        raise ValueError(msg)
+
+    async def run() -> None:
+        async with media_store.jobs.running():
+            await media.submit_job(
+                media_store,
+                None,
+                media.JobSpec(
+                    job_id=text_job_id,
+                    kind=None,
+                    work=succeed(),
+                    handled_errors=(ValueError,),
+                    wait_seconds=5.0,
+                ),
+            )
+            await media.submit_job(
+                media_store,
+                None,
+                media.JobSpec(
+                    job_id=fail_job_id,
+                    kind="images",
+                    work=fail(),
+                    handled_errors=(ValueError,),
+                    wait_seconds=5.0,
+                ),
+            )
+
+        mcp = app.create_mcp(settings.Settings(media_dir=media_store.media_dir))
+        ok = await _call_structured(
+            mcp,
+            "get_job_result",
+            {"job_id": text_job_id, "wait_seconds": 0.0},
+        )
+        err = await _call_structured(
+            mcp,
+            "get_job_result",
+            {"job_id": fail_job_id, "wait_seconds": 0.0},
+        )
+        assert ok["status"] == "completed"
+        assert ok["text"] == "transcribed text"
+        assert err["status"] == "failed"
+        assert err["error"] == "backend boom"
+
+    asyncio.run(run())
+
+
+def test_cancel_job_stops_running_work_and_persists(
+    media_store: media.MediaStore,
+) -> None:
+    job_id = uuid.uuid4().hex
+    started = asyncio.Event()
+
+    async def slow_work() -> str:
+        started.set()
+        await asyncio.sleep(30.0)
+        return "done"
+
+    async def run() -> None:
+        mcp = app.create_mcp(settings.Settings(media_dir=media_store.media_dir))
+        async with media_store.jobs.running():
+            media_store.jobs.submit(
+                job_id,
+                None,
+                slow_work(),
+                handled_errors=(ValueError,),
+            )
+            await started.wait()
+            cancelled = media_store.jobs.cancel(job_id)
+            assert cancelled is True
+            job = media_store.jobs.get(job_id)
+            assert job is not None
+            await job.settle(5.0)
+            assert job.status == media.JobState.CANCELLED
+
+        missing = await _call_structured(
+            mcp,
+            "cancel_job",
+            {"job_id": "0" * 32},
+        )
+        assert missing["status"] == "not_found"
+
+    asyncio.run(run())

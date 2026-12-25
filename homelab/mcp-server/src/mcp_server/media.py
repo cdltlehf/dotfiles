@@ -9,8 +9,11 @@ import dataclasses
 import enum
 import io
 import itertools
+import json
+import logging
 import pathlib
 import re
+import time
 from typing import Annotated, Final, Literal
 import urllib.parse
 import uuid
@@ -37,6 +40,8 @@ class JobState(enum.StrEnum):
     PROCESSING = "processing"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
+    NOT_FOUND = "not_found"
 
 
 MEDIA_TYPES: Final[dict[MediaKind, tuple[str, str]]] = {
@@ -46,6 +51,8 @@ MEDIA_TYPES: Final[dict[MediaKind, tuple[str, str]]] = {
 }
 
 MAX_JOBS: Final[int] = 16
+_MAX_JOB_RECORDS: Final[int] = 128
+_ARTIFACT_TTL_SECONDS: Final[float] = 30 * 24 * 60 * 60
 MAX_IMAGE_BYTES: Final[int] = 20 * 1024 * 1024
 MAX_AUDIO_BYTES: Final[int] = 20 * 1024 * 1024
 _MAX_INLINE_IMAGE_BYTES: Final[int] = 700 * 1024
@@ -69,6 +76,7 @@ class MediaJob:
         work: Coroutine[object, object, str | None],
         *,
         handled_errors: tuple[type[Exception], ...],
+        on_finish: Callable[[MediaJob], None] | None = None,
     ) -> None:
         """Execute ``work`` and transition through the job lifecycle."""
         self.status = JobState.PROCESSING
@@ -77,15 +85,23 @@ class MediaJob:
             if isinstance(result, str):
                 self.text = result
             self.status = JobState.COMPLETED
+        except asyncio.CancelledError:
+            self.status = JobState.CANCELLED
+            self.error = "Job cancelled."
+            raise
         except handled_errors as error:
             self.status = JobState.FAILED
             self.error = str(error)
         finally:
-            if self.status != JobState.COMPLETED:
+            if self.status not in {JobState.COMPLETED, JobState.CANCELLED}:
                 self.status = JobState.FAILED
                 if not self.error:
                     self.error = "Job failed unexpectedly."
-            self.event.set()
+            try:
+                if on_finish is not None:
+                    on_finish(self)
+            finally:
+                self.event.set()
 
     async def settle(self, wait_seconds: float) -> None:
         """Wait up to ``wait_seconds`` for the job to finish."""
@@ -113,12 +129,19 @@ class JobQueue:
     def __init__(self) -> None:
         """Create an empty queue that is not yet running."""
         self._jobs: dict[str, MediaJob] = {}
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._tasks: dict[str, asyncio.Task[None]] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def get(self, job_id: str) -> MediaJob | None:
         """Return the job with ``job_id``, if it is still tracked."""
         return self._jobs.get(job_id)
+
+    def cancel(self, job_id: str) -> bool:
+        """Request cancellation of a running job; return True if cancelled."""
+        task = self._tasks.get(job_id)
+        if task is None or task.done():
+            return False
+        return task.cancel()
 
     @contextlib.asynccontextmanager
     async def running(self) -> AsyncGenerator[None]:
@@ -127,7 +150,7 @@ class JobQueue:
         try:
             yield
         finally:
-            pending = tuple(self._tasks)
+            pending = tuple(self._tasks.values())
             for task in pending:
                 task.cancel()
             if pending:
@@ -141,6 +164,7 @@ class JobQueue:
         work: Coroutine[object, object, str | None],
         *,
         handled_errors: tuple[type[Exception], ...],
+        on_finish: Callable[[MediaJob], None] | None = None,
     ) -> JobStatus:
         """Track and start ``work`` on the queue's loop from any thread."""
         loop = self._loop
@@ -149,7 +173,13 @@ class JobQueue:
             raise RuntimeError("Job queue is not running.")
         with contextlib.suppress(RuntimeError):
             if asyncio.get_running_loop() is loop:
-                return self._enqueue(job_id, kind, work, handled_errors)
+                return self._enqueue(
+                    job_id,
+                    kind,
+                    work,
+                    handled_errors,
+                    on_finish,
+                )
         result: concurrent.futures.Future[JobStatus] = (
             concurrent.futures.Future()
         )
@@ -157,7 +187,13 @@ class JobQueue:
         def enqueue() -> None:
             try:
                 result.set_result(
-                    self._enqueue(job_id, kind, work, handled_errors),
+                    self._enqueue(
+                        job_id,
+                        kind,
+                        work,
+                        handled_errors,
+                        on_finish,
+                    ),
                 )
             except (RuntimeError, mcp_exceptions.ToolError) as error:
                 result.set_exception(error)
@@ -171,23 +207,30 @@ class JobQueue:
         kind: MediaKind | None,
         work: Coroutine[object, object, str | None],
         handled_errors: tuple[type[Exception], ...],
+        on_finish: Callable[[MediaJob], None] | None,
     ) -> JobStatus:
         if len(self._jobs) >= MAX_JOBS:
             self._evict_finished(work)
         job = MediaJob(job_id=job_id, kind=kind)
         self._jobs[job_id] = job
         task = asyncio.create_task(
-            job.run(work, handled_errors=handled_errors),
+            job.run(
+                work,
+                handled_errors=handled_errors,
+                on_finish=on_finish,
+            ),
         )
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        self._tasks[job_id] = task
+        task.add_done_callback(
+            lambda _t, jid=job_id: self._tasks.pop(jid, None),
+        )
         return JobStatus(job_id=job_id, status=job.status)
 
     def _evict_finished(
         self,
         work: Coroutine[object, object, str | None],
     ) -> None:
-        finished = {JobState.COMPLETED, JobState.FAILED}
+        finished = {JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED}
         evictable_id = next(
             (
                 existing_id
@@ -226,6 +269,7 @@ class FetchMediaArgs:
     expected_kind: MediaKind | None = None
 
 
+_LOGGER: Final[logging.Logger] = logging.getLogger(__name__)
 _PROCESS_TIMEOUT: Final[float] = 600.0
 _ARTIFACT_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{32}$")
 
@@ -513,17 +557,105 @@ def build_media_handler(
     return serve_media
 
 
+def _job_record_path(store: MediaStore, job_id: str) -> pathlib.Path | None:
+    if not _ARTIFACT_ID_PATTERN.fullmatch(job_id):
+        return None
+    return store.media_dir / "jobs" / f"{job_id}.json"
+
+
+def _prune_old_records(jobs_dir: pathlib.Path) -> None:
+    records = sorted(
+        jobs_dir.glob("*.json"),
+        key=lambda item: item.stat().st_mtime,
+    )
+    for stale in records[: max(0, len(records) - _MAX_JOB_RECORDS)]:
+        stale.unlink(missing_ok=True)
+
+
+def _prune_expired_artifacts(media_dir: pathlib.Path) -> None:
+    cutoff = time.time() - _ARTIFACT_TTL_SECONDS
+    for kind, (extension, _) in MEDIA_TYPES.items():
+        kind_dir = media_dir / kind
+        if not kind_dir.is_dir():
+            continue
+        for artifact in kind_dir.glob(f"*.{extension}"):
+            with contextlib.suppress(OSError):
+                if artifact.stat().st_mtime < cutoff:
+                    artifact.unlink(missing_ok=True)
+
+
+def _save_job_record(store: MediaStore, job: MediaJob) -> None:
+    record_path = _job_record_path(store, job.job_id)
+    if record_path is None:
+        return
+    tmp_path = record_path.with_suffix(".tmp")
+    payload = {
+        "job_id": job.job_id,
+        "kind": job.kind,
+        "status": str(job.status),
+        "text": job.text,
+        "error": job.error,
+    }
+    try:
+        record_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path.write_text(
+            json.dumps(payload, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        tmp_path.replace(record_path)
+        _prune_old_records(record_path.parent)
+        _prune_expired_artifacts(store.media_dir)
+    except OSError:
+        _LOGGER.warning(
+            "Failed to persist job record for %s",
+            job.job_id,
+            exc_info=True,
+        )
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+
+
+def _load_job_record(store: MediaStore, job_id: str) -> MediaJob | None:
+    record_path = _job_record_path(store, job_id)
+    if record_path is None or not record_path.is_file():
+        return None
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        data = json.loads(record_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        kind = data.get("kind")
+        if kind is not None and kind not in MEDIA_TYPES:
+            return None
+        state = JobState(data["status"])
+        if state not in {
+            JobState.COMPLETED,
+            JobState.FAILED,
+            JobState.CANCELLED,
+        }:
+            return None
+        return MediaJob(
+            job_id=job_id,
+            kind=kind,
+            status=state,
+            text=data.get("text"),
+            error=data.get("error"),
+        )
+    return None
+
+
 def _build_persisted_status(
     store: MediaStore,
     ctx: mcpserver.Context[object] | None,
     job_id: str,
 ) -> mcp_types.CallToolResult:
+    if record := _load_job_record(store, job_id):
+        return _build_job_status(store, ctx, record)
     found = find_artifact(store, job_id, ("images", "audio", "videos"))
     if found is None:
         return wrap_resource_link(
             JobStatus(
                 job_id=job_id,
-                status=JobState.FAILED,
+                status=JobState.NOT_FOUND,
                 error=f"Job {job_id} not found.",
             ),
             None,
@@ -581,6 +713,7 @@ async def submit_job(
         spec.kind,
         spec.work,
         handled_errors=spec.handled_errors,
+        on_finish=lambda finished: _save_job_record(store, finished),
     )
     job = store.jobs.get(spec.job_id)
     if job is None:
@@ -617,19 +750,40 @@ def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
     return mcpserver.Image(data=encoded, format="jpeg")
 
 
+async def _cancel_job(
+    store: MediaStore,
+    ctx: mcpserver.Context[object] | None,
+    job_id: str,
+) -> mcp_types.CallToolResult:
+    job = store.jobs.get(job_id)
+    if job is None:
+        return _build_persisted_status(store, ctx, job_id)
+    if store.jobs.cancel(job_id):
+        await job.settle(5.0)
+    return _build_job_status(store, ctx, job)
+
+
 def build_tools(store: MediaStore) -> tuple[tool.Tool, ...]:
-    """Build the shared ``get_job_result`` and ``get_media`` tools."""
+    """Build ``get_job_result``, ``cancel_job``, and ``get_media`` tools."""
 
     async def get_job_result(
         job_id: JobId,
+        wait_seconds: WaitSeconds = POLL_WAIT_SECONDS,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, JobStatus]:
         """Return an async job's status, media URL, or text result."""
         job = store.jobs.get(job_id)
         if job is None:
             return _build_persisted_status(store, ctx, job_id)
-        await job.settle(POLL_WAIT_SECONDS)
+        await job.settle(wait_seconds)
         return _build_job_status(store, ctx, job)
+
+    async def cancel_job(
+        job_id: JobId,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, JobStatus]:
+        """Cancel a running async job if it has not finished yet."""
+        return await _cancel_job(store, ctx, job_id)
 
     async def get_media(
         media_id: JobId,
@@ -645,7 +799,7 @@ def build_tools(store: MediaStore) -> tuple[tool.Tool, ...]:
             return wrap_resource_link(
                 JobStatus(
                     job_id=media_id,
-                    status=JobState.FAILED,
+                    status=JobState.NOT_FOUND,
                     error=f"Media {media_id} not found.",
                 ),
                 None,
@@ -669,4 +823,4 @@ def build_tools(store: MediaStore) -> tuple[tool.Tool, ...]:
             )
         return wrap_resource_link(status, uri, mime_type)
 
-    return (get_job_result, get_media)
+    return (get_job_result, cancel_job, get_media)
