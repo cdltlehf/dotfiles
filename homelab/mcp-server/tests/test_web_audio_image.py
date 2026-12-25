@@ -419,6 +419,97 @@ def test_audio_async_transcription_and_translation(
     asyncio.run(run())
 
 
+def test_audio_verbose_json_preserves_word_timestamps(
+    tmp_path: pathlib.Path,
+) -> None:
+    server = mcpserver.MCPServer("test-whisper-verbose")
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    sample_id = "0123456789abcdef0123456789abcdef"
+    (audio_dir / f"{sample_id}.wav").write_bytes(b"RIFFfakewav")
+    payload = {
+        "task": "transcribe",
+        "language": "korean",
+        "duration": 1.0,
+        "text": " 안녕하세요\n",
+        "segments": [
+            {
+                "id": 0,
+                "text": " 안녕하세요",
+                "start": 0.0,
+                "end": 1.0,
+                "tokens": [2411],
+                "words": [
+                    {
+                        "word": " 안녕하세요",
+                        "start": 0.0,
+                        "end": 0.99,
+                        "t_dtw": -1,
+                        "probability": 0.95,
+                    },
+                ],
+                "temperature": 0.0,
+                "avg_logprob": -0.2,
+                "no_speech_prob": 0.01,
+            },
+        ],
+        "detected_language": "korean",
+        "detected_language_probability": 0.98,
+        "language_probabilities": {"ko": 0.98, "en": 0.02},
+    }
+
+    def transcribe(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/audio/transcriptions"
+        assert b'name="response_format"\r\n\r\nverbose_json\r\n' in (
+            request.content
+        )
+        assert b"token_timestamps" not in request.content
+        assert b"timestamp_granularities" not in request.content
+        return httpx2.Response(200, json=payload)
+
+    store = media.MediaStore(
+        allowed_hosts=frozenset({"localhost"}),
+        public_url="http://localhost:18001",
+        media_dir=tmp_path,
+    )
+    for tool in (
+        *audio.build_tools(
+            _gateway_client(transcribe),
+            store,
+            httpx.AsyncClient(),
+            transcribe_model="whisper",
+        ),
+        *media.build_tools(store),
+    ):
+        server.add_tool(tool)
+
+    async def run() -> None:
+        async with store.jobs.running():
+            res = await _call_structured(
+                server,
+                "start_audio_transcription",
+                {
+                    "audio": sample_id,
+                    "response_format": "verbose_json",
+                    "wait_seconds": 10.0,
+                },
+            )
+            assert res["status"] == "completed"
+            assert "안녕하세요" in res["text"]
+            parsed = json.loads(res["text"])
+            assert parsed["duration"] == pytest.approx(1.0)
+            assert parsed["detected_language"] == "korean"
+            assert parsed["segments"][0]["words"][0] == {
+                "word": " 안녕하세요",
+                "start": 0.0,
+                "end": 0.99,
+                "t_dtw": -1,
+                "probability": 0.95,
+            }
+
+    asyncio.run(run())
+
+
 def test_image_edit_with_strength(tmp_path: pathlib.Path) -> None:
     server = mcpserver.MCPServer("test-image-edit")
     image_dir = tmp_path / "images"

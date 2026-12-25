@@ -29,8 +29,6 @@
         `extra_body={"translate": "true"}`. Optionally expose
         `/v1/audio/translations` at the gateway to keep `audio.py` on the
         standard SDK path.
-*   [ ] **Add word-timestamp output** to `start_audio_transcription`
-        (`srt` and `vtt` are already supported in `audio.py`).
 *   [ ] **Add `start_mix_audio`** (narration + BGM with low default gain,
         sidechain ducking, and fade-out) for richer Shorts audio.
 

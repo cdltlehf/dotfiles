@@ -19,7 +19,13 @@ import pydantic
 from mcp_server import media
 from mcp_server import tool
 
-type AudioResponseFormat = Literal["json", "text", "srt", "vtt"]
+type AudioResponseFormat = Literal[
+    "json",
+    "text",
+    "srt",
+    "vtt",
+    "verbose_json",
+]
 
 _AUDIO_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
     OSError,
@@ -203,7 +209,14 @@ async def _run_whisper(
         language=request.language or openai.omit,
         extra_body=_WHISPER_CPP_TRANSLATE if request.translate else None,
     )
-    return result if isinstance(result, str) else result.text
+    if isinstance(result, str):
+        return result
+    if request.response_format == "verbose_json":
+        return json.dumps(
+            result.model_dump(exclude_none=True),
+            ensure_ascii=False,
+        )
+    return result.text
 
 
 def build_tools(
