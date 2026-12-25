@@ -94,6 +94,10 @@ order-by-type = false
 single-line-exclusions = ["collections.abc", "typing", "typing_extensions"]
 
 [tool.ruff.lint.per-file-ignores]
+# MCP tool definitions keep options flat so tool-calling clients do not drop
+# nested arguments.
+"src/mcp_server/image/tools.py" = ["too-many-parameters"]
+"src/mcp_server/video.py" = ["too-many-parameters"]
 "tests/**/*" = [
   "assert",
   "implicit-namespace-package",

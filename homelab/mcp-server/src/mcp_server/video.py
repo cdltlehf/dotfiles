@@ -437,13 +437,70 @@ def _build_clip_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
 ) -> tuple[tool.Tool, ...]:
+    # Flattened so tool-calling clients do not drop nested options.
     async def start_image_to_video(
         image: Annotated[str, _IMAGE_SOURCE_FIELD],
-        options: ClipOptions,
+        duration: Annotated[
+            float,
+            pydantic.Field(
+                gt=0.0,
+                le=300.0,
+                description="Clip duration in seconds.",
+            ),
+        ],
+        *,
+        width: Annotated[
+            int | None,
+            pydantic.Field(
+                gt=0,
+                le=_MAX_CLIP_DIMENSION,
+                multiple_of=2,
+                description=(
+                    "Output video width in pixels (even, max 1920). "
+                    "Omit with height to use the source image's dimensions."
+                ),
+            ),
+        ] = None,
+        height: Annotated[
+            int | None,
+            pydantic.Field(
+                gt=0,
+                le=_MAX_CLIP_DIMENSION,
+                multiple_of=2,
+                description=(
+                    "Output video height in pixels (even, max 1920). "
+                    "Omit with width to use the source image's dimensions."
+                ),
+            ),
+        ] = None,
+        fps: Annotated[
+            int,
+            pydantic.Field(
+                ge=1,
+                le=60,
+                description="Output video frame rate.",
+            ),
+        ] = _DEFAULT_FPS,
+        fit: FitMode = "contain",
+        background_color: Annotated[
+            str,
+            pydantic.Field(
+                pattern=r"^#[0-9a-fA-F]{6}$",
+                description="Padding color as #RRGGBB hex for 'contain' fit.",
+            ),
+        ] = "#000000",
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
         """Start an async image-to-MP4 job; poll with get_job_result."""
+        options = ClipOptions(
+            duration=duration,
+            width=width,
+            height=height,
+            fps=fps,
+            fit=fit,
+            background_color=background_color,
+        )
         job_id, output_path = media.allocate_artifact(store, "videos")
         work = _render_image_clip(
             store,

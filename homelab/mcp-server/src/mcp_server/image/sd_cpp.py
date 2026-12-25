@@ -42,13 +42,13 @@ class HiresOptions(pydantic.BaseModel):
 
 @dataclasses.dataclass(frozen=True)
 class HiresRequest:
-    """Parameters for a hires fix generation request."""
+    """Parameters for an sdapi /sdapi/v1/txt2img generation request."""
 
     prompt: str
     negative_prompt: str
     width: int
     height: int
-    hires: HiresOptions
+    hires: HiresOptions | None = None
     seed: int | None = None
 
 
@@ -82,20 +82,24 @@ def _snap_dim(value: int, scale: float) -> int:
 
 
 def _build_hires_payload(spec: HiresRequest) -> dict[str, pydantic.JsonValue]:
-    scale = spec.hires.scale
+    hires = spec.hires
+    scale = hires.scale if hires is not None else None
     width = _snap_dim(spec.width, scale) if scale is not None else spec.width
     height = _snap_dim(spec.height, scale) if scale is not None else spec.height
     payload: dict[str, pydantic.JsonValue] = {
         "prompt": spec.prompt,
         "width": width,
         "height": height,
-        "enable_hr": True,
+        "enable_hr": hires is not None,
     }
     optional_fields: tuple[tuple[str, pydantic.JsonValue | None], ...] = (
         ("hr_scale", scale),
-        ("hr_steps", spec.hires.hr_steps),
-        ("denoising_strength", spec.hires.denoising_strength),
-        ("hr_upscaler", spec.hires.upscaler),
+        ("hr_steps", hires.hr_steps if hires is not None else None),
+        (
+            "denoising_strength",
+            hires.denoising_strength if hires is not None else None,
+        ),
+        ("hr_upscaler", hires.upscaler if hires is not None else None),
         ("negative_prompt", spec.negative_prompt or None),
         ("seed", spec.seed),
     )
@@ -118,7 +122,7 @@ async def generate_hires(
         json=_build_hires_payload(spec),
     )
     if response.status_code in {404, 405}:
-        raise ValueError("Backend does not support sdapi hires generation.")
+        raise ValueError("Backend does not support sdapi image extensions.")
     response.raise_for_status()
     data = response.json()
     images = data.get("images") if isinstance(data, dict) else None

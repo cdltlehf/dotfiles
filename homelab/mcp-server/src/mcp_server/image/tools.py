@@ -177,20 +177,18 @@ def _build_generation_spec(
     defaults: tuple[str, str],
 ) -> sd_cpp.HiresRequest | tuple[str, str]:
     default_pos, default_neg = defaults
-    if hires is not None:
+    pos = _append_loras(_combine_prompt(prompt, default_pos), opts.loras)
+    neg = _combine_prompt(opts.negative_prompt, default_neg)
+    if hires is not None or neg or opts.seed is not None:
         return sd_cpp.HiresRequest(
-            prompt=_append_loras(
-                _combine_prompt(prompt, default_pos),
-                opts.loras,
-            ),
-            negative_prompt=_combine_prompt(opts.negative_prompt, default_neg),
+            prompt=pos,
+            negative_prompt=neg,
             width=opts.width,
             height=opts.height,
             hires=hires,
             seed=opts.seed,
         )
-    formatted = _format_prompt(prompt, defaults, opts)
-    return (formatted, f"{opts.width}x{opts.height}")
+    return (pos, f"{opts.width}x{opts.height}")
 
 
 async def _edit_and_save(
@@ -226,16 +224,54 @@ async def _edit_and_save(
 def _build_generation_tools(
     deps: _ImageDeps,
 ) -> tuple[tool.Tool, ...]:
+    # Flattened so tool-calling clients do not drop nested options.
     async def start_image_generation(
         prompt: Annotated[str, _IMAGE_PROMPT_FIELD],
         *,
-        options: ImageOptions | None = None,
+        negative_prompt: Annotated[
+            str,
+            pydantic.Field(
+                description="Visual elements or subjects to exclude or remove.",
+            ),
+        ] = "",
+        width: Annotated[
+            int,
+            pydantic.Field(
+                gt=0,
+                le=4096,
+                multiple_of=8,
+                description="Output width in pixels (multiple of 8, max 4096).",
+            ),
+        ] = 1024,
+        height: Annotated[
+            int,
+            pydantic.Field(
+                gt=0,
+                le=4096,
+                multiple_of=8,
+                description="Output height in pixels (multiple of 8, max 4096).",
+            ),
+        ] = 1024,
+        seed: Annotated[
+            int | None,
+            pydantic.Field(
+                ge=0,
+                description="Optional random seed for reproducible generation.",
+            ),
+        ] = None,
+        loras: list[LoraOption] | None = None,
         hires: sd_cpp.HiresOptions | None = None,
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
         """Start an async image job; poll get_job_result or get_media."""
-        opts = options or ImageOptions()
+        opts = ImageOptions(
+            negative_prompt=negative_prompt,
+            width=width,
+            height=height,
+            seed=seed,
+            loras=loras,
+        )
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         spec = _build_generation_spec(prompt, opts, hires, deps.default_prompts)
         work = _generate_and_save(deps, output_path, spec)
@@ -255,16 +291,63 @@ def _build_generation_tools(
 
 
 def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
+    # Flattened so tool-calling clients do not drop nested options.
     async def start_image_edit(
         prompt: Annotated[str, _EDIT_PROMPT_FIELD],
         image: Annotated[str, _IMAGE_SOURCE_FIELD],
         *,
-        options: ImageEditOptions | None = None,
+        negative_prompt: Annotated[
+            str,
+            pydantic.Field(
+                description="Visual elements or subjects to exclude or remove.",
+            ),
+        ] = "",
+        width: Annotated[
+            int,
+            pydantic.Field(
+                gt=0,
+                le=4096,
+                multiple_of=8,
+                description="Output width in pixels (multiple of 8, max 4096).",
+            ),
+        ] = 1024,
+        height: Annotated[
+            int,
+            pydantic.Field(
+                gt=0,
+                le=4096,
+                multiple_of=8,
+                description="Output height in pixels (multiple of 8, max 4096).",
+            ),
+        ] = 1024,
+        seed: Annotated[
+            int | None,
+            pydantic.Field(
+                ge=0,
+                description="Optional random seed for reproducible generation.",
+            ),
+        ] = None,
+        loras: list[LoraOption] | None = None,
+        strength: Annotated[
+            float | None,
+            pydantic.Field(
+                ge=0.0,
+                le=1.0,
+                description="Edit strength between 0.0 and 1.0.",
+            ),
+        ] = None,
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
         """Start an async edit job; poll get_job_result or get_media."""
-        opts = options or ImageEditOptions()
+        opts = ImageEditOptions(
+            negative_prompt=negative_prompt,
+            width=width,
+            height=height,
+            seed=seed,
+            loras=loras,
+            strength=strength,
+        )
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         formatted = _format_prompt(
             prompt,

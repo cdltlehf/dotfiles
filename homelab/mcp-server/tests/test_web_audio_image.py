@@ -318,6 +318,7 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
         payload = json.loads(request.content)
         assert payload["model"] == "sd"
         assert "cat" in payload["prompt"]
+        assert "<sd_cpp_extra_args>" not in payload["prompt"]
         return httpx2.Response(200, json={"data": [{"b64_json": png_b64}]})
 
     store = media.MediaStore(
@@ -331,7 +332,7 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
             httpx.AsyncClient(),
             store,
             model="sd",
-            default_prompts=("masterpiece", "blurry"),
+            default_prompts=("masterpiece", ""),
         ),
         *media.build_tools(store),
     ):
@@ -454,11 +455,92 @@ def test_image_edit_with_strength(tmp_path: pathlib.Path) -> None:
                 {
                     "prompt": "add sunglasses",
                     "image": src_id,
-                    "options": {"strength": 0.6},
+                    "strength": 0.6,
                     "wait_seconds": 10.0,
                 },
             )
             assert res["status"] == "completed"
             assert res["url"].endswith(f"/{res['job_id']}.png")
+
+    asyncio.run(run())
+
+
+def test_image_generation_sdapi_extensions_and_fail_loud(
+    tmp_path: pathlib.Path,
+) -> None:
+    image_dir = tmp_path / "images"
+    image_dir.mkdir()
+    png_b64 = base64.b64encode(_make_png()).decode("ascii")
+    captured: list[dict[str, Any]] = []
+    status_code = 200
+
+    def sdapi(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/sdapi/v1/txt2img"
+        captured.append(json.loads(request.content))
+        if status_code != 200:
+            return httpx.Response(status_code, json={"detail": "Not Found"})
+        return httpx.Response(200, json={"images": [png_b64]})
+
+    def fail_openai(request: httpx2.Request) -> httpx2.Response:
+        msg = f"Unexpected OpenAI call: {request.url.path}"
+        raise AssertionError(msg)
+
+    store = media.MediaStore(
+        allowed_hosts=frozenset({"localhost"}),
+        public_url="http://localhost:18001",
+        media_dir=tmp_path,
+    )
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(sdapi))
+    server = mcpserver.MCPServer("test-image-sdapi")
+    for tool in (
+        *image_tools.build_tools(
+            _gateway_client(fail_openai),
+            http_client,
+            store,
+            model="sd",
+            default_prompts=("masterpiece", "blurry"),
+        ),
+        *media.build_tools(store),
+    ):
+        server.add_tool(tool)
+
+    async def run() -> None:
+        nonlocal status_code
+        try:
+            async with store.jobs.running():
+                res = await _call_structured(
+                    server,
+                    "start_image_generation",
+                    {
+                        "prompt": "cat",
+                        "negative_prompt": "lowres",
+                        "seed": 42,
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert res["status"] == "completed"
+                assert (image_dir / f"{res['job_id']}.png").is_file()
+                assert captured[0]["enable_hr"] is False
+                assert "lowres" in captured[0]["negative_prompt"]
+                assert "blurry" in captured[0]["negative_prompt"]
+                assert captured[0]["seed"] == 42
+
+                status_code = 404
+                failed = await _call_structured(
+                    server,
+                    "start_image_generation",
+                    {
+                        "prompt": "dog",
+                        "seed": 7,
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert failed["status"] == "failed"
+                assert (
+                    "Backend does not support sdapi image extensions."
+                    in failed["error"]
+                )
+        finally:
+            await http_client.aclose()
 
     asyncio.run(run())
