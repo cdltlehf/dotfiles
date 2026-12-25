@@ -1,11 +1,5 @@
 # TODO
 
-## 4. Repository & tooling backlog
-
-*   [ ] Add `Containerfile` (multi-stage `uv` + `# snapshot:container:` pins),
-        `compose.yaml`, and compose `Makefile` (`up`, `down`, `build`,
-        `rebuild`, `ps`, `logs`, `upgrade`) templates to `xdg-templates-dir/`.
-
 ## 5. User-adaptive tool-profile skill
 
 *   [ ] Design `$PATH` command discovery without hardcoding OS/package-manager

@@ -1,0 +1,15 @@
+# Reference: https://compose-spec.io/
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: local/app:latest
+    container_name: app
+    restart: unless-stopped
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+    ports:
+      - 127.0.0.1:8000:8000
