@@ -233,12 +233,10 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         public_url="http://localhost:18001",
         media_dir=tmp_path,
     )
-    http_client = httpx.AsyncClient()
     for tool in (
         *speech.build_tools(
             _gateway_client(synthesize),
             store,
-            http_client,
             speech_model="qwen-tts",
         ),
         *media.build_tools(store),
@@ -272,37 +270,9 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         assert base64.b64decode(captured[0]["speaker_ref_b64"]) == b"RIFFalice"
         assert captured[0]["speaker_ref_text"] == "Hello from Alice."
 
-        cloned = await _call_structured(
-            server,
-            "start_voice_cloning",
-            {
-                "text": "cloned hello",
-                "reference_audio": job_id,
-                "options": {
-                    "reference_text": "Reference line.",
-                    "language": "en",
-                },
-            },
-        )
-        clone_res = await _call_structured(
-            server,
-            "get_job_result",
-            {"job_id": cloned["job_id"]},
-        )
-        assert clone_res["url"].endswith(f"/{cloned['job_id']}.wav")
-        assert captured[1]["input"] == "cloned hello"
-        assert captured[1]["lang"] == "en"
-        assert (
-            base64.b64decode(captured[1]["speaker_ref_b64"]) == b"RIFFfakewav"
-        )
-        assert captured[1]["speaker_ref_text"] == "Reference line."
-
     async def run_with_jobs() -> None:
-        try:
-            async with store.jobs.running():
-                await run()
-        finally:
-            await http_client.aclose()
+        async with store.jobs.running():
+            await run()
 
     asyncio.run(run_with_jobs())
 

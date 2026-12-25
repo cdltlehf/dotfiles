@@ -1,17 +1,5 @@
 # TODO
 
-## 1. Media MCP & Shorts pipeline (priority 1)
-
-*   [ ] **Split voice cloning into register + synthesize (`homelab/mcp-server/src/mcp_server/speech.py`):**
-        `start_voice_cloning` currently fetches `reference_audio` and sends
-        base64 `speaker_ref_b64` (plus `lang` and `speaker_ref_text`) in
-        `extra_body` on every `/v1/audio/speech` call, and preset voices also
-        re-encode from disk each call. Move to a two-step flow: register a
-        voice once (`POST /voices` returning `voice_id`), then synthesize via
-        standard `POST /v1/audio/speech` with `voice_id`. (Compatible with
-        stateless MCP because `voice_id` is stored persistently like
-        `media_id`.)
-
 ## 4. Repository & tooling backlog
 
 *   [ ] Consider adding [OpenSSF Scorecard](https://github.com/ossf/scorecard)

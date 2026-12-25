@@ -8,7 +8,6 @@ import pathlib
 import re
 from typing import Annotated, Final
 
-import httpx
 from mcp import types as mcp_types
 from mcp.server import mcpserver
 import openai
@@ -19,7 +18,6 @@ from mcp_server import tool
 
 _SPEECH_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
     OSError,
-    httpx.HTTPError,
     openai.OpenAIError,
     ValueError,
 )
@@ -47,17 +45,6 @@ _VOICE_FIELD = pydantic.Field(
 _LANG_FIELD = pydantic.Field(
     description="Optional ISO-639-1 language code (for example, en, ko, ja).",
 )
-_REFERENCE_AUDIO_FIELD = pydantic.Field(
-    description=(
-        "Reference speaker audio: an HTTP/HTTPS URL or a generated audio ID."
-    ),
-)
-_REFERENCE_TEXT_FIELD = pydantic.Field(
-    description=(
-        "Optional verbatim transcript of the reference audio; improves voice"
-        " cloning fidelity when supported by the speech model."
-    ),
-)
 
 
 class SpeechVoice(pydantic.BaseModel):
@@ -73,18 +60,10 @@ class SpeechVoiceList(pydantic.BaseModel):
     voices: list[SpeechVoice]
 
 
-class VoiceCloneOptions(pydantic.BaseModel):
-    """Optional parameters for voice-cloning synthesis."""
-
-    reference_text: str | None = _REFERENCE_TEXT_FIELD
-    language: str | None = _LANG_FIELD
-
-
 @dataclasses.dataclass(frozen=True)
 class _SpeechBackend:
     openai_client: openai.AsyncClient
     store: media.MediaStore
-    http_client: httpx.AsyncClient
     speech_model: str
 
     @property
@@ -206,40 +185,16 @@ async def _synthesize_with_preset(
     await _synthesize_and_save(backend, output_path, req)
 
 
-async def _clone_and_save(
-    backend: _SpeechBackend,
-    output_path: pathlib.Path,
-    reference_audio_url: str,
-    req: _SynthesisRequest,
-) -> None:
-    audio_bytes, _, _ = await media.fetch_media(
-        backend.store,
-        backend.http_client,
-        media.FetchMediaArgs(
-            source=reference_audio_url,
-            max_bytes=media.MAX_AUDIO_BYTES,
-            expected_kind="audio",
-        ),
-    )
-    await _synthesize_and_save(
-        backend,
-        output_path,
-        dataclasses.replace(req, speaker_ref=audio_bytes),
-    )
-
-
 def build_tools(
     openai_client: openai.AsyncClient,
     store: media.MediaStore,
-    http_client: httpx.AsyncClient,
     *,
     speech_model: str = "default",
 ) -> tuple[tool.Tool, ...]:
-    """Build the speech synthesis, voice listing, and voice cloning tools."""
+    """Build speech synthesis and preset voice listing tools."""
     backend = _SpeechBackend(
         openai_client=openai_client,
         store=store,
-        http_client=http_client,
         speech_model=speech_model,
     )
 
@@ -279,44 +234,4 @@ def build_tools(
             ),
         )
 
-    async def start_voice_cloning(
-        text: Annotated[str, _TEXT_FIELD],
-        reference_audio: Annotated[str, _REFERENCE_AUDIO_FIELD],
-        *,
-        options: VoiceCloneOptions | None = None,
-        wait_seconds: media.WaitSeconds = 0.0,
-        ctx: mcpserver.Context[object] | None = None,
-    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
-        """Start an async voice-cloning TTS job; poll with get_job_result."""
-        opts = options or VoiceCloneOptions()
-        job_id, output_path = media.allocate_artifact(store, "audio")
-        transcript = (
-            opts.reference_text.strip() if opts.reference_text else None
-        )
-        work = _clone_and_save(
-            backend,
-            output_path,
-            reference_audio,
-            _SynthesisRequest(
-                text=text,
-                lang=opts.language,
-                speaker_ref_text=transcript,
-            ),
-        )
-        return await media.submit_job(
-            store,
-            ctx,
-            media.JobSpec(
-                job_id=job_id,
-                kind="audio",
-                work=work,
-                handled_errors=_SPEECH_JOB_ERRORS,
-                wait_seconds=wait_seconds,
-            ),
-        )
-
-    return (
-        list_speech_voices,
-        start_speech_generation,
-        start_voice_cloning,
-    )
+    return (list_speech_voices, start_speech_generation)
