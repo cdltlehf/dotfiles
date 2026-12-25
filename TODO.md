@@ -30,12 +30,6 @@
         `/v1/audio/translations` at the gateway to keep `audio.py` on the
         standard SDK path.
 
-## 2. Memory & RAG deep dive (deferred)
-
-*   [ ] Build an MCP memory usage skill defining when to `recall` prior
-        decisions, what cross-project preferences to `remember` vs keep in
-        repo `TODO.md`/`AGENTS.md`, and when to `forget` stale entries.
-
 ## 3. Security hardening (deferred)
 
 *   [ ] **Close DNS-rebinding TOCTOU window in `fetch_web` (`homelab/mcp-server/src/mcp_server/net.py`):**
