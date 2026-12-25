@@ -39,14 +39,6 @@
         videos via `ffmpeg`.
 *   [ ] **Add `start_mix_audio`** (narration + BGM with low default gain,
         sidechain ducking, and fade-out) for richer Shorts audio.
-*   [ ] **Address Podman VM memory pressure during Shorts runs** (~17.3 GB peak
-        on a 15.26 GB VM): raise VM RAM to `18-19 GB` (`podman machine set
-        --memory 18432`) and/or reduce idle residency TTLs
-        (`llama-speech-server --sleep-idle-seconds`, `sd-server
-        --weight-residency-ttl`).
-*   [ ] **Rebuild/restart `mcp-server`** after finishing flattened parameter
-        edits for `start_image_generation`, `start_image_edit`, and
-        `start_image_to_video` (`homelab/mcp-server/`).
 
 ## 2. Memory & RAG deep dive (deferred)
 
