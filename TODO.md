@@ -30,14 +30,6 @@
         `/v1/audio/translations` at the gateway to keep `audio.py` on the
         standard SDK path.
 
-## 3. Security hardening (deferred)
-
-*   [ ] **Close DNS-rebinding TOCTOU window in `fetch_web` (`homelab/mcp-server/src/mcp_server/net.py`):**
-        `validate_public_url` resolves DNS separately before
-        `http_client.stream`, leaving a DNS-rebinding (TOCTOU) window between
-        validation and connection. Pin the resolved IP (or connect through a
-        validated resolver/transport) while preserving TLS SNI/Host validation.
-
 ## 4. Repository & tooling backlog
 
 *   [ ] Consider adding [OpenSSF Scorecard](https://github.com/ossf/scorecard)

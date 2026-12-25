@@ -43,14 +43,15 @@ def resolve_base_url(
     return f"{scheme}://{raw_host}"
 
 
-def _check_public_host(hostname: str) -> None:
-    """Verify that every resolved IP for hostname is globally routable."""
+def _check_public_host(hostname: str) -> str:
+    """Verify every resolved IP is globally routable and return the first."""
     try:
         addr_info = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
     except socket.gaierror as error:
         raise ValueError(f"Could not resolve host: {hostname}") from error
     if not addr_info:
         raise ValueError(f"Could not resolve host: {hostname}")
+    first_ip: str | None = None
     for _, _, _, _, sockaddr in addr_info:
         match sockaddr:
             case (str() as raw_ip, *_):
@@ -59,14 +60,27 @@ def _check_public_host(hostname: str) -> None:
                 raise ValueError(f"Refusing non-IP address for {hostname}")
         if not ip.is_global:
             raise ValueError(f"Refusing non-public IP address: {ip}")
+        if first_ip is None:
+            first_ip = str(ip)
+    if first_ip is None:
+        raise ValueError(f"Could not resolve host: {hostname}")
+    return first_ip
 
 
-async def validate_public_url(url: str) -> None:
-    """Validate that a URL uses HTTP or HTTPS and points to a public host."""
+def _build_host_header(parsed: urllib.parse.SplitResult) -> str:
+    hostname = parsed.hostname or ""
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    if parsed.port is not None:
+        return f"{host}:{parsed.port}"
+    return host
+
+
+async def validate_public_url(url: str) -> str:
+    """Validate an HTTP(S) URL is public and return a pinned IP address."""
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError(f"Invalid HTTP(S) URL: {url}")
-    await asyncio.to_thread(_check_public_host, parsed.hostname)
+    return await asyncio.to_thread(_check_public_host, parsed.hostname)
 
 
 async def _read_limited(
@@ -92,13 +106,17 @@ async def fetch_limited(
     *,
     max_bytes: int,
 ) -> tuple[bytes, str, str, str]:
-    """Fetch a public URL with redirect validation and a byte cap."""
+    """Fetch a public URL with IP pinning, redirect checks, and a byte cap."""
     current_url = url
     for _ in range(_MAX_REDIRECTS):
-        await validate_public_url(current_url)
+        pinned_ip = await validate_public_url(current_url)
+        parsed = urllib.parse.urlsplit(current_url)
+        pinned_url = httpx.URL(current_url).copy_with(host=pinned_ip)
         async with http_client.stream(
             "GET",
-            current_url,
+            pinned_url,
+            headers={"Host": _build_host_header(parsed)},
+            extensions={"sni_hostname": parsed.hostname},
             follow_redirects=False,
         ) as response:
             if response.is_redirect and "location" in response.headers:
