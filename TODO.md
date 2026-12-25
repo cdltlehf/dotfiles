@@ -2,9 +2,6 @@
 
 ## 4. Repository & tooling backlog
 
-*   [ ] Consider adding [OpenSSF Scorecard](https://github.com/ossf/scorecard)
-        (`aqua:ossf/scorecard`) to the mise configuration, to check the
-        Branch-Protection tiers that the `git-setup` skill proposes.
 *   [ ] Decide whether the template `AGENTS.md` still needs its line on
         following the project's branching model.
 *   [ ] Decide whether the global code smell check covers whole changes rather

@@ -5,6 +5,7 @@ disable_backends = ["asdf", "conda"]
 
 [tools]
 "aqua:mattn/efm-langserver" = "0.0.58"
+"aqua:ossf/scorecard" = "5.7.0"
 bat = "0.27.0"
 bats = "1.14.0"
 biome = "2.6.11"
