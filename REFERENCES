@@ -22,6 +22,12 @@ Reference:
  https://www.shellcheck.net/wiki/
  https://yamllint.readthedocs.io/en/stable/configuration.html
 
+Files: xdg-templates-dir/compose/**
+Reference:
+ https://compose-spec.io/
+ https://github.com/kubernetes-sigs/kubebuilder/blob/master/Makefile
+ https://tech.davis-hansson.com/p/make/
+
 Files: xdg-templates-dir/cpp/**
 Reference:
  https://clang.llvm.org/docs/ClangFormatStyleOptions.html
@@ -32,9 +38,12 @@ Reference:
 
 Files: xdg-templates-dir/python/**
 Reference:
+ https://12factor.net/config
  https://docs.astral.sh/ruff/configuration/
  https://docs.astral.sh/ruff/formatter/
  https://docs.astral.sh/ruff/rules/
+ https://docs.astral.sh/uv/guides/integration/docker/
+ https://docs.docker.com/build/concepts/context/
  https://docs.pytest.org/en/stable/explanation/goodpractices.html
  https://docs.pytest.org/en/stable/getting-started.html
  https://docs.python.org/3/howto/logging.html
