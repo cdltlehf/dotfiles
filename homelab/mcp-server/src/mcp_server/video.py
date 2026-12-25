@@ -200,7 +200,8 @@ async def _probe_path(path: pathlib.Path) -> MediaInfo:
     )
 
 
-async def _probe_dimensions(path: pathlib.Path) -> tuple[int, int]:
+async def probe_dimensions(path: pathlib.Path) -> tuple[int, int]:
+    """Return even video or image dimensions clamped to the clip limit."""
     stdout = await media.run_process(
         "ffprobe",
         "-v",
@@ -380,7 +381,7 @@ async def _render_image_clip(
         if options.width is not None and options.height is not None:
             size = (options.width, options.height)
         else:
-            size = await _probe_dimensions(image_path)
+            size = await probe_dimensions(image_path)
         rendered = tmp / "output.mp4"
         cmd = _build_clip_command(image_path, rendered, options, size)
         await media.run_process(*cmd)

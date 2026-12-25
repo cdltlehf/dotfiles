@@ -41,37 +41,43 @@ class SubtitleStyle(pydantic.BaseModel):
     font: str | None = pydantic.Field(
         default=None,
         description=(
-            "Font family name available in /data/fonts or system fonts. "
-            "Omit to use the system default font."
+            "Optional font family name from list_subtitle_fonts. "
+            "Omit to use the server default font."
         ),
     )
     font_size: int = pydantic.Field(
-        default=24,
+        default=44,
         ge=8,
-        le=128,
-        description="Subtitle font size in points.",
+        le=200,
+        description="Subtitle font size in video pixels.",
     )
     margin_v: int = pydantic.Field(
-        default=120,
+        default=180,
         ge=0,
-        le=600,
-        description="Vertical margin in pixels (bottom safe zone for 9:16).",
+        le=800,
+        description="Vertical margin in video pixels (9:16 bottom safe zone).",
+    )
+    margin_h: int = pydantic.Field(
+        default=48,
+        ge=0,
+        le=400,
+        description="Left and right margin in video pixels.",
     )
     bold: bool = pydantic.Field(
         default=True,
         description="Render subtitle text in bold.",
     )
     outline: float = pydantic.Field(
-        default=2.0,
+        default=3.0,
         ge=0.0,
-        le=10.0,
-        description="Outline thickness around glyphs for legibility.",
+        le=20.0,
+        description="Outline thickness in video pixels for legibility.",
     )
     shadow: float = pydantic.Field(
-        default=1.0,
+        default=1.5,
         ge=0.0,
-        le=10.0,
-        description="Drop shadow distance.",
+        le=20.0,
+        description="Drop shadow distance in video pixels.",
     )
     alignment: int = pydantic.Field(
         default=2,
@@ -104,13 +110,13 @@ def _escape_filter_value(value: str) -> str:
     )
 
 
-def _parse_font_families(raw: bytes) -> set[str]:
-    families: set[str] = set()
+def _parse_font_families(raw: bytes) -> dict[str, str]:
+    families: dict[str, str] = {}
     for line in raw.decode(errors="replace").splitlines():
         for part in line.split(","):
-            name = part.strip().casefold()
-            if name:
-                families.add(name)
+            display = part.strip()
+            if display:
+                families.setdefault(display.casefold(), display)
     return families
 
 
@@ -124,15 +130,16 @@ def _list_font_files(fonts_dir: pathlib.Path) -> list[pathlib.Path]:
     )
 
 
-async def _list_font_families(fonts_dir: pathlib.Path) -> set[str]:
-    families: set[str] = set()
+async def _list_font_families(fonts_dir: pathlib.Path) -> dict[str, str]:
+    families: dict[str, str] = {}
     try:
         system_out = await media.run_process("fc-list", ":", "family")
     except (FileNotFoundError, RuntimeError) as error:
         raise ValueError(
             "Font lookup failed because fontconfig (fc-list) is unavailable.",
         ) from error
-    families.update(_parse_font_families(system_out))
+    for key, display in _parse_font_families(system_out).items():
+        families.setdefault(key, display)
 
     font_files = await asyncio.to_thread(_list_font_files, fonts_dir)
     for font_file in font_files:
@@ -144,7 +151,8 @@ async def _list_font_families(fonts_dir: pathlib.Path) -> set[str]:
             )
         except FileNotFoundError, RuntimeError:
             continue
-        families.update(_parse_font_families(query_out))
+        for key, display in _parse_font_families(query_out).items():
+            families.setdefault(key, display)
     return families
 
 
@@ -164,37 +172,57 @@ async def _validate_font(
     available = await _list_font_families(fonts_dir)
     if cleaned.casefold() not in available:
         raise ValueError(
-            f"Font '{cleaned}' was not found in {fonts_dir} or system fonts.",
+            f"Font '{cleaned}' was not found in {fonts_dir} or system fonts. "
+            "Call list_subtitle_fonts to inspect available fonts.",
         )
     return cleaned
 
 
-def _build_force_style(style: SubtitleStyle, font_name: str | None) -> str:
-    parts = [
-        f"FontSize={style.font_size}",
-        f"Bold={-1 if style.bold else 0}",
-        f"Outline={style.outline:g}",
-        f"Shadow={style.shadow:g}",
-        f"MarginV={style.margin_v}",
-        f"Alignment={style.alignment}",
-    ]
-    if font_name is not None:
-        parts.insert(0, f"FontName={font_name}")
-    return ",".join(parts)
+def _build_ass_style_line(style: SubtitleStyle, font_name: str | None) -> str:
+    family = font_name or "sans-serif"
+    bold = -1 if style.bold else 0
+    return (
+        f"Style: Default,{family},{style.font_size},"
+        "&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
+        f"{bold},0,0,0,100,100,0,0,1,"
+        f"{style.outline:g},{style.shadow:g},{style.alignment},"
+        f"{style.margin_h},{style.margin_h},{style.margin_v},1"
+    )
+
+
+def _patch_ass_document(
+    ass_text: str,
+    play_res: tuple[int, int],
+    style: SubtitleStyle,
+    font_name: str | None,
+) -> str:
+    width, height = play_res
+    style_line = _build_ass_style_line(style, font_name)
+    out: list[str] = []
+    for line in ass_text.splitlines():
+        if line.startswith(("PlayResX:", "PlayResY:", "WrapStyle:")):
+            continue
+        if line.startswith("Style: Default,"):
+            out.append(style_line)
+            continue
+        out.append(line)
+        if line.strip() == "[Script Info]":
+            out.extend((
+                f"PlayResX: {width}",
+                f"PlayResY: {height}",
+                "WrapStyle: 0",
+            ))
+    return "\n".join(out) + "\n"
 
 
 def _build_subtitle_filter(
     subtitle_path: pathlib.Path,
     fonts_dir: pathlib.Path,
-    style: SubtitleStyle,
-    font_name: str | None,
 ) -> str:
     options = [f"filename={_escape_filter_value(str(subtitle_path))}"]
     if fonts_dir.is_dir():
         options.append(f"fontsdir={_escape_filter_value(str(fonts_dir))}")
-    force_style = _build_force_style(style, font_name)
-    options.append(f"force_style='{force_style}'")
-    return f"subtitles={':'.join(options)}"
+    return f"ass={':'.join(options)}"
 
 
 def _build_burn_command(
@@ -218,6 +246,33 @@ def _build_burn_command(
         "copy",
         str(rendered_path),
     ]
+
+
+async def _prepare_ass_file(
+    subtitle_path: pathlib.Path,
+    video_path: pathlib.Path,
+    style: SubtitleStyle,
+    font_name: str | None,
+) -> pathlib.Path:
+    play_res = await video.probe_dimensions(video_path)
+    ass_path = subtitle_path.with_suffix(".ass")
+    await media.run_process(
+        "ffmpeg",
+        "-y",
+        "-loglevel",
+        "error",
+        "-i",
+        str(subtitle_path),
+        str(ass_path),
+    )
+    raw_ass = await asyncio.to_thread(ass_path.read_text, encoding="utf-8")
+    patched_ass = _patch_ass_document(raw_ass, play_res, style, font_name)
+    await asyncio.to_thread(
+        ass_path.write_text,
+        patched_ass,
+        encoding="utf-8",
+    )
+    return ass_path
 
 
 async def _burn_subtitles(
@@ -250,24 +305,41 @@ async def _burn_subtitles(
             cleaned_text,
             encoding="utf-8",
         )
-        rendered = tmp / "output.mp4"
-        subtitle_filter = _build_subtitle_filter(
+        ass_path = await _prepare_ass_file(
             subtitle_path,
-            fonts_dir,
+            video_path,
             style,
             font_name,
         )
+        rendered = tmp / "output.mp4"
+        subtitle_filter = _build_subtitle_filter(ass_path, fonts_dir)
         cmd = _build_burn_command(video_path, rendered, subtitle_filter)
         await media.run_process(*cmd)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
+class SubtitleFontList(pydantic.BaseModel):
+    """Represents font families available for subtitle burn-in."""
+
+    fonts: list[str]
+
+
 def build_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
+    *,
+    default_font: str = "",
 ) -> tuple[tool.Tool, ...]:
-    """Build subtitle burn-in tools."""
+    """Build subtitle font listing and burn-in tools."""
     handled_errors = video.MEDIA_JOB_ERRORS
+    fonts_dir = store.media_dir / "fonts"
+
+    async def list_subtitle_fonts() -> SubtitleFontList:
+        """List font families available in /data/fonts and system fonts."""
+        families = await _list_font_families(fonts_dir)
+        return SubtitleFontList(
+            fonts=sorted(families.values(), key=str.casefold),
+        )
 
     async def start_burn_subtitles(
         video: Annotated[str, _VIDEO_SOURCE_FIELD],
@@ -279,6 +351,10 @@ def build_tools(
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
         """Burn SRT/VTT subtitles into a video; poll with get_job_result."""
         resolved_style = style or SubtitleStyle()
+        if resolved_style.font is None and default_font:
+            resolved_style = resolved_style.model_copy(
+                update={"font": default_font},
+            )
         job_id, output_path = media.allocate_artifact(store, "videos")
         work = _burn_subtitles(
             store,
@@ -298,4 +374,4 @@ def build_tools(
             ),
         )
 
-    return (start_burn_subtitles,)
+    return (list_subtitle_fonts, start_burn_subtitles)

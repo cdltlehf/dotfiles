@@ -123,7 +123,11 @@ def _build_tools(
         ),
         *audio.build_concat_tools(media_store, http_client),
         *video.build_tools(media_store, http_client),
-        *subtitles.build_tools(media_store, http_client),
+        *subtitles.build_tools(
+            media_store,
+            http_client,
+            default_font=config.subtitle_default_font,
+        ),
         *media.build_tools(media_store),
     ]
     if gateway_client is not None:

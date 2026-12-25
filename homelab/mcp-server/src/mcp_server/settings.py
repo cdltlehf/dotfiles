@@ -100,6 +100,13 @@ class Settings(pydantic_settings.BaseSettings):
         default="",
         description="Text appended to every negative image prompt.",
     )
+    subtitle_default_font: str = pydantic.Field(
+        default="",
+        description=(
+            "Default font family for burned-in subtitles when style.font is "
+            "omitted."
+        ),
+    )
     transcribe_model: str = pydantic.Field(
         default="",
         description="Transcription model; enables the audio tools.",

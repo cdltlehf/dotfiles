@@ -107,6 +107,20 @@ def test_start_burn_subtitles_rejects_empty_text(
     asyncio.run(run())
 
 
+_SAMPLE_ASS = (
+    "[Script Info]\n"
+    "ScriptType: v4.00+\n"
+    "PlayResX: 384\n"
+    "PlayResY: 288\n"
+    "ScaledBorderAndShadow: yes\n\n"
+    "[V4+ Styles]\n"
+    "Style: Default,Arial,16,&Hffffff,&Hffffff,&H0,&H0,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\n"
+)
+_SAMPLE_PROBE = (
+    b'{"streams":[{"codec_type":"video","width":720,"height":1280}]}'
+)
+
+
 def test_start_burn_subtitles_defaults_and_vtt_detection(
     media_store: media.MediaStore,
     monkeypatch: pytest.MonkeyPatch,
@@ -114,10 +128,23 @@ def test_start_burn_subtitles_defaults_and_vtt_detection(
     video_id = uuid.uuid4().hex
     (media_store.media_dir / "videos" / f"{video_id}.mp4").write_bytes(b"mp4")
     captured: list[tuple[str, ...]] = []
+    ass_written: list[str] = []
 
     async def fake_run_process(*args: str) -> bytes:
         captured.append(args)
+        if args[0] == "ffprobe":
+            return _SAMPLE_PROBE
+        if args[0] == "ffmpeg" and args[-1].endswith(".ass"):
+            await asyncio.to_thread(
+                pathlib.Path(args[-1]).write_text,
+                _SAMPLE_ASS,
+                encoding="utf-8",
+            )
+            return b""
         if args[0] == "ffmpeg":
+            ass_path = pathlib.Path(args[-1]).with_name("subtitles.ass")
+            if ass_path.is_file():
+                ass_written.append(ass_path.read_text(encoding="utf-8"))
             await asyncio.to_thread(
                 pathlib.Path(args[-1]).write_bytes,
                 b"burned-mp4",
@@ -142,8 +169,12 @@ def test_start_burn_subtitles_defaults_and_vtt_detection(
             assert res["url"].startswith("/media/videos/")
 
     asyncio.run(run())
-    assert len(captured) == 1
-    cmd = captured[0]
+    assert len(captured) == 3
+    convert_cmd = captured[1]
+    assert convert_cmd[0] == "ffmpeg"
+    assert convert_cmd[convert_cmd.index("-i") + 1].endswith(".vtt")
+    assert convert_cmd[-1].endswith(".ass")
+    cmd = captured[2]
     assert cmd[0] == "ffmpeg"
     assert "-map" in cmd
     assert "0:v:0" in cmd
@@ -152,12 +183,15 @@ def test_start_burn_subtitles_defaults_and_vtt_detection(
     assert cmd[cmd.index("-c:v") + 1] == "libx264"
     assert cmd[cmd.index("-pix_fmt") + 1] == "yuv420p"
     vf = cmd[cmd.index("-vf") + 1]
-    assert ".vtt" in vf
+    assert vf.startswith("ass=")
+    assert ".ass" in vf
     assert "fontsdir=" not in vf
-    assert "FontSize=24" in vf
-    assert "Bold=-1" in vf
-    assert "MarginV=120" in vf
-    assert "FontName=" not in vf
+    ass_text = ass_written[0]
+    assert "PlayResX: 720" in ass_text
+    assert "PlayResY: 1280" in ass_text
+    assert "WrapStyle: 0" in ass_text
+    assert "Style: Default,sans-serif,44," in ass_text
+    assert ",48,48,180,1" in ass_text
 
 
 def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
@@ -181,13 +215,27 @@ def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
     (special_dir / "videos" / f"{video_id}.mp4").write_bytes(b"mp4")
     captured: list[tuple[str, ...]] = []
 
+    ass_written: list[str] = []
+
     async def fake_run_process(*args: str) -> bytes:
         captured.append(args)
         if args[0] == "fc-list":
             return b"DejaVu Sans\n"
         if args[0] == "fc-query" and args[-1] == str(font_file):
             return b"Pretendard GOV,Pretendard GOV Regular\n"
+        if args[0] == "ffprobe":
+            return _SAMPLE_PROBE
+        if args[0] == "ffmpeg" and args[-1].endswith(".ass"):
+            await asyncio.to_thread(
+                pathlib.Path(args[-1]).write_text,
+                _SAMPLE_ASS,
+                encoding="utf-8",
+            )
+            return b""
         if args[0] == "ffmpeg":
+            ass_path = pathlib.Path(args[-1]).with_name("subtitles.ass")
+            if ass_path.is_file():
+                ass_written.append(ass_path.read_text(encoding="utf-8"))
             await asyncio.to_thread(
                 pathlib.Path(args[-1]).write_bytes,
                 b"burned-mp4",
@@ -216,13 +264,17 @@ def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
             assert res["status"] == "completed"
 
     asyncio.run(run())
-    ffmpeg_cmd = next(cmd for cmd in captured if cmd[0] == "ffmpeg")
+    ffmpeg_cmd = next(
+        cmd for cmd in captured if cmd[0] == "ffmpeg" and "-vf" in cmd
+    )
     vf = ffmpeg_cmd[ffmpeg_cmd.index("-vf") + 1]
     assert r"dir\:with\'quote\,comma/fonts" in vf
-    assert "FontName=Pretendard GOV" in vf
-    assert "FontSize=32" in vf
-    assert "MarginV=160" in vf
-    assert ".srt" in vf
+    assert ".ass" in vf
+    ass_text = ass_written[0]
+    assert "PlayResX: 720" in ass_text
+    assert "PlayResY: 1280" in ass_text
+    assert "Style: Default,Pretendard GOV,32," in ass_text
+    assert ",48,48,160,1" in ass_text
 
 
 def test_start_burn_subtitles_fails_loudly_on_unknown_and_unsafe_font(
@@ -280,11 +332,25 @@ def test_start_burn_subtitles_accepts_system_font_case_insensitively(
     (media_store.media_dir / "videos" / f"{video_id}.mp4").write_bytes(b"mp4")
     captured: list[tuple[str, ...]] = []
 
+    ass_written: list[str] = []
+
     async def fake_run_process(*args: str) -> bytes:
         captured.append(args)
         if args[0] == "fc-list":
             return b"Noto Sans KR,Noto Sans CJK KR\nDejaVu Sans\n"
+        if args[0] == "ffprobe":
+            return _SAMPLE_PROBE
+        if args[0] == "ffmpeg" and args[-1].endswith(".ass"):
+            await asyncio.to_thread(
+                pathlib.Path(args[-1]).write_text,
+                _SAMPLE_ASS,
+                encoding="utf-8",
+            )
+            return b""
         if args[0] == "ffmpeg":
+            ass_path = pathlib.Path(args[-1]).with_name("subtitles.ass")
+            if ass_path.is_file():
+                ass_written.append(ass_path.read_text(encoding="utf-8"))
             await asyncio.to_thread(
                 pathlib.Path(args[-1]).write_bytes,
                 b"burned-mp4",
@@ -309,9 +375,7 @@ def test_start_burn_subtitles_accepts_system_font_case_insensitively(
             assert res["status"] == "completed"
 
     asyncio.run(run())
-    ffmpeg_cmd = next(cmd for cmd in captured if cmd[0] == "ffmpeg")
-    vf = ffmpeg_cmd[ffmpeg_cmd.index("-vf") + 1]
-    assert "FontName=noto sans kr" in vf
+    assert "Style: Default,noto sans kr," in ass_written[0]
 
 
 def test_start_burn_subtitles_end_to_end_real_ffmpeg(
@@ -363,5 +427,68 @@ def test_start_burn_subtitles_end_to_end_real_ffmpeg(
             size = await asyncio.to_thread(lambda: out_path.stat().st_size)
             assert exists
             assert size > 0
+
+    asyncio.run(run())
+
+
+def test_list_subtitle_fonts_and_default_font_hint(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fonts_dir = tmp_path / "fonts"
+    fonts_dir.mkdir()
+    (fonts_dir / "PretendardGOV-Bold.otf").write_bytes(b"fakefont")
+
+    def fake_run_process(*args: str) -> asyncio.Future[bytes]:
+        future: asyncio.Future[bytes] = (
+            asyncio.get_running_loop().create_future()
+        )
+        if args[0] == "fc-list":
+            future.set_result(b"DejaVu Sans\n")
+            return future
+        if args[0] == "fc-query":
+            future.set_result(b"Pretendard GOV\n")
+            return future
+        msg = f"Unexpected command: {args}"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(subtitles.media, "run_process", fake_run_process)
+
+    store = media.MediaStore(
+        allowed_hosts=frozenset({"localhost"}),
+        public_url="http://localhost:18001",
+        media_dir=tmp_path,
+    )
+    server = mcpserver.MCPServer("test-subtitle-fonts")
+    for registered in (
+        *subtitles.build_tools(
+            store,
+            httpx.AsyncClient(),
+            default_font="Pretendard GOV",
+        ),
+        *media.build_tools(store),
+    ):
+        server.add_tool(registered)
+
+    async def run() -> None:
+        async with store.jobs.running():
+            listed = await _call_structured(server, "list_subtitle_fonts", {})
+            assert listed == {"fonts": ["DejaVu Sans", "Pretendard GOV"]}
+
+            failed = await _call_structured(
+                server,
+                "start_burn_subtitles",
+                {
+                    "video": "0123456789abcdef0123456789abcdef",
+                    "subtitles": "1\n00:00:00,000 --> 00:00:01,000\nHi\n",
+                    "style": {"font": "Missing Font"},
+                    "wait_seconds": 10.0,
+                },
+            )
+            assert failed["status"] == "failed"
+            assert (
+                "Call list_subtitle_fonts to inspect available fonts."
+                in failed["error"]
+            )
 
     asyncio.run(run())
