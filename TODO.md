@@ -2,18 +2,6 @@
 
 ## 1. Media MCP & Shorts pipeline (priority 1)
 
-*   [ ] **Consider job `progress` reporting** in
-        `homelab/mcp-server/src/mcp_server/media.py`.
-*   [ ] **Consider raising `POLL_WAIT_SECONDS` beyond `50s`** only alongside
-        higher client timeouts (currently capped under the 60-second MCP SDK
-        default) so `llama-server` does not wake up and compete for RAM
-        mid-render while `sd-server` generates an image (`~125-150s` at
-        `576x1024`).
-*   [ ] **Decide on `<lora:...>` tags in `homelab/mcp-server/src/mcp_server/image/tools.py`:**
-        `negative_prompt`, `strength`, `seed`, and `hires` now route to
-        `/sdapi/v1/txt2img` and `/sdapi/v1/img2img` instead of injecting
-        `<sd_cpp_extra_args>`. Only `_append_loras` still appends
-        `<lora:...>` tags directly to prompts.
 *   [ ] **Split voice cloning into register + synthesize (`homelab/mcp-server/src/mcp_server/speech.py`):**
         `start_voice_cloning` currently fetches `reference_audio` and sends
         base64 `speaker_ref_b64` (plus `lang` and `speaker_ref_text`) in
@@ -23,12 +11,6 @@
         standard `POST /v1/audio/speech` with `voice_id`. (Compatible with
         stateless MCP because `voice_id` is stored persistently like
         `media_id`.)
-*   [ ] **Decide on `whisper.cpp` translate routing (`audio.py`, `Caddyfile`):**
-        `Caddyfile` intentionally rewrites `/v1/audio/transcriptions` to
-        `whisper-server`'s `/inference`, and `audio.py` sends
-        `extra_body={"translate": "true"}`. Optionally expose
-        `/v1/audio/translations` at the gateway to keep `audio.py` on the
-        standard SDK path.
 
 ## 4. Repository & tooling backlog
 
