@@ -9,13 +9,11 @@
         default) so `llama-server` does not wake up and compete for RAM
         mid-render while `sd-server` generates an image (`~125-150s` at
         `576x1024`).
-*   [ ] **Isolate non-OpenAI image parameters (`homelab/mcp-server/src/mcp_server/image/`):**
-        `image/sd_cpp.py` injects `<sd_cpp_extra_args>` XML tags
-        (`negative_prompt`, `strength`, `seed`) and `<lora:...>` tags into
-        OpenAI image payloads and falls back to `/sdapi/v1/txt2img` for hires
-        fix. Keep standard `/v1/images/generations` and `/v1/images/edits`
-        payloads clean, and isolate backend-specific extensions behind a
-        dedicated adapter or custom endpoint.
+*   [ ] **Decide on `<lora:...>` tags in `homelab/mcp-server/src/mcp_server/image/tools.py`:**
+        `negative_prompt`, `strength`, `seed`, and `hires` now route to
+        `/sdapi/v1/txt2img` and `/sdapi/v1/img2img` instead of injecting
+        `<sd_cpp_extra_args>`. Only `_append_loras` still appends
+        `<lora:...>` tags directly to prompts.
 *   [ ] **Split voice cloning into register + synthesize (`homelab/mcp-server/src/mcp_server/speech.py`):**
         `start_voice_cloning` currently fetches `reference_audio` and sends
         base64 `speaker_ref_b64` (plus `lang` and `speaker_ref_text`) in

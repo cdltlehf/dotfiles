@@ -3,7 +3,6 @@
 
 import base64
 import dataclasses
-import json
 
 import httpx
 import openai
@@ -52,25 +51,16 @@ class HiresRequest:
     seed: int | None = None
 
 
-def inject_extra_args(
-    prompt: str,
-    *,
-    negative_prompt: str = "",
-    strength: float | None = None,
-    seed: int | None = None,
-) -> str:
-    """Append stable-diffusion.cpp inline extra args to prompt when set."""
-    candidates: tuple[tuple[str, pydantic.JsonValue | None], ...] = (
-        ("negative_prompt", negative_prompt or None),
-        ("strength", strength),
-        ("seed", seed),
-    )
-    extra = {key: value for key, value in candidates if value is not None}
-    if not extra:
-        return prompt
-    return (
-        f"{prompt} <sd_cpp_extra_args>{json.dumps(extra)}</sd_cpp_extra_args>"
-    )
+@dataclasses.dataclass(frozen=True)
+class EditRequest:
+    """Parameters for an sdapi /sdapi/v1/img2img edit request."""
+
+    prompt: str
+    negative_prompt: str
+    width: int
+    height: int
+    strength: float | None = None
+    seed: int | None = None
 
 
 def _build_sdapi_base_url(openai_base_url: str) -> str:
@@ -109,17 +99,38 @@ def _build_hires_payload(spec: HiresRequest) -> dict[str, pydantic.JsonValue]:
     return payload
 
 
-async def generate_hires(
+def _build_edit_payload(
+    source_bytes: bytes,
+    spec: EditRequest,
+) -> dict[str, pydantic.JsonValue]:
+    payload: dict[str, pydantic.JsonValue] = {
+        "prompt": spec.prompt,
+        "init_images": [base64.b64encode(source_bytes).decode("ascii")],
+        "width": spec.width,
+        "height": spec.height,
+    }
+    optional_fields: tuple[tuple[str, pydantic.JsonValue | None], ...] = (
+        ("denoising_strength", spec.strength),
+        ("negative_prompt", spec.negative_prompt or None),
+        ("seed", spec.seed),
+    )
+    payload.update({
+        key: value for key, value in optional_fields if value is not None
+    })
+    return payload
+
+
+async def _post_sdapi_image(
     image_client: openai.AsyncClient,
     http_client: httpx.AsyncClient,
-    spec: HiresRequest,
+    endpoint: str,
+    payload: dict[str, pydantic.JsonValue],
 ) -> bytes:
-    """Generate an image via sd-server's /sdapi/v1/txt2img hires fix."""
     base_url = _build_sdapi_base_url(str(image_client.base_url))
     response = await http_client.post(
-        f"{base_url}/sdapi/v1/txt2img",
+        f"{base_url}{endpoint}",
         headers={"Authorization": f"Bearer {image_client.api_key}"},
-        json=_build_hires_payload(spec),
+        json=payload,
     )
     if response.status_code in {404, 405}:
         raise ValueError("Backend does not support sdapi image extensions.")
@@ -133,3 +144,32 @@ async def generate_hires(
     ):
         raise ValueError("Missing image data in sdapi response.")
     return base64.b64decode(images[0])
+
+
+async def generate_hires(
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+    spec: HiresRequest,
+) -> bytes:
+    """Generate an image via sd-server's /sdapi/v1/txt2img hires fix."""
+    return await _post_sdapi_image(
+        image_client,
+        http_client,
+        "/sdapi/v1/txt2img",
+        _build_hires_payload(spec),
+    )
+
+
+async def edit_image(
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+    source_bytes: bytes,
+    spec: EditRequest,
+) -> bytes:
+    """Edit an image via sd-server's /sdapi/v1/img2img endpoint."""
+    return await _post_sdapi_image(
+        image_client,
+        http_client,
+        "/sdapi/v1/img2img",
+        _build_edit_payload(source_bytes, spec),
+    )

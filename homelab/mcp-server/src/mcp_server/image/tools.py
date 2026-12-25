@@ -112,24 +112,6 @@ def _append_loras(
     return f"{prompt}, {tags}" if prompt else tags
 
 
-def _format_prompt(
-    prompt: str,
-    defaults: tuple[str, str],
-    opts: ImageOptions,
-    *,
-    strength: float | None = None,
-) -> str:
-    default_pos, default_neg = defaults
-    pos = _append_loras(_combine_prompt(prompt, default_pos), opts.loras)
-    neg = _combine_prompt(opts.negative_prompt, default_neg)
-    return sd_cpp.inject_extra_args(
-        pos,
-        negative_prompt=neg,
-        strength=strength,
-        seed=opts.seed,
-    )
-
-
 def _decode_image_response(response: openai.types.ImagesResponse) -> bytes:
     if not response.data or not response.data[0].b64_json:
         raise ValueError("Missing image data in generation response.")
@@ -191,13 +173,32 @@ def _build_generation_spec(
     return (pos, f"{opts.width}x{opts.height}")
 
 
+def _build_edit_spec(
+    prompt: str,
+    opts: ImageEditOptions,
+    defaults: tuple[str, str],
+) -> sd_cpp.EditRequest | tuple[str, str]:
+    default_pos, default_neg = defaults
+    pos = _append_loras(_combine_prompt(prompt, default_pos), opts.loras)
+    neg = _combine_prompt(opts.negative_prompt, default_neg)
+    if opts.strength is not None or neg or opts.seed is not None:
+        return sd_cpp.EditRequest(
+            prompt=pos,
+            negative_prompt=neg,
+            width=opts.width,
+            height=opts.height,
+            strength=opts.strength,
+            seed=opts.seed,
+        )
+    return (pos, f"{opts.width}x{opts.height}")
+
+
 async def _edit_and_save(
     deps: _ImageDeps,
     output_path: pathlib.Path,
     source: str,
-    edit_spec: tuple[str, str],
+    edit_spec: sd_cpp.EditRequest | tuple[str, str],
 ) -> None:
-    prompt, size = edit_spec
     source_bytes, _, _ = await media.fetch_media(
         deps.store,
         deps.http_client,
@@ -208,17 +209,24 @@ async def _edit_and_save(
         ),
     )
     async with deps.lock:
-        response = await deps.openai_client.images.edit(
-            model=deps.model,
-            image=source_bytes,
-            prompt=prompt,
-            size=size,
-            response_format="b64_json",
-        )
-    await asyncio.to_thread(
-        output_path.write_bytes,
-        _decode_image_response(response),
-    )
+        if isinstance(edit_spec, sd_cpp.EditRequest):
+            image_bytes = await sd_cpp.edit_image(
+                deps.openai_client,
+                deps.http_client,
+                source_bytes,
+                edit_spec,
+            )
+        else:
+            prompt, size = edit_spec
+            response = await deps.openai_client.images.edit(
+                model=deps.model,
+                image=source_bytes,
+                prompt=prompt,
+                size=size,
+                response_format="b64_json",
+            )
+            image_bytes = _decode_image_response(response)
+    await asyncio.to_thread(output_path.write_bytes, image_bytes)
 
 
 def _build_generation_tools(
@@ -349,18 +357,8 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
             strength=strength,
         )
         job_id, output_path = media.allocate_artifact(deps.store, "images")
-        formatted = _format_prompt(
-            prompt,
-            deps.default_prompts,
-            opts,
-            strength=opts.strength,
-        )
-        work = _edit_and_save(
-            deps,
-            output_path,
-            image,
-            (formatted, f"{opts.width}x{opts.height}"),
-        )
+        edit_spec = _build_edit_spec(prompt, opts, deps.default_prompts)
+        work = _edit_and_save(deps, output_path, image, edit_spec)
         return await media.submit_job(
             deps.store,
             ctx,

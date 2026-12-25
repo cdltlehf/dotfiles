@@ -424,22 +424,34 @@ def test_image_edit_with_strength(tmp_path: pathlib.Path) -> None:
     image_dir = tmp_path / "images"
     image_dir.mkdir()
     src_id = "0123456789abcdef0123456789abcdef"
-    (image_dir / f"{src_id}.png").write_bytes(_make_png())
-    png_b64 = base64.b64encode(_make_png()).decode("ascii")
+    source_png = _make_png()
+    (image_dir / f"{src_id}.png").write_bytes(source_png)
+    png_b64 = base64.b64encode(source_png).decode("ascii")
+    captured_sdapi: list[dict[str, Any]] = []
+    status_code = 200
 
-    def edit(request: httpx2.Request) -> httpx2.Response:
+    def edit_openai(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/v1/images/edits"
+        assert b"<sd_cpp_extra_args>" not in request.content
         return httpx2.Response(200, json={"data": [{"b64_json": png_b64}]})
+
+    def edit_sdapi(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/sdapi/v1/img2img"
+        captured_sdapi.append(json.loads(request.content))
+        if status_code != 200:
+            return httpx.Response(status_code, json={"detail": "Not Found"})
+        return httpx.Response(200, json={"images": [png_b64]})
 
     store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),
         public_url="http://localhost:18001",
         media_dir=tmp_path,
     )
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(edit_sdapi))
     for tool in (
         *image_tools.build_tools(
-            _gateway_client(edit),
-            httpx.AsyncClient(),
+            _gateway_client(edit_openai),
+            http_client,
             store,
             model="sd",
         ),
@@ -448,19 +460,61 @@ def test_image_edit_with_strength(tmp_path: pathlib.Path) -> None:
         server.add_tool(tool)
 
     async def run() -> None:
-        async with store.jobs.running():
-            res = await _call_structured(
-                server,
-                "start_image_edit",
-                {
-                    "prompt": "add sunglasses",
-                    "image": src_id,
-                    "strength": 0.6,
-                    "wait_seconds": 10.0,
-                },
-            )
-            assert res["status"] == "completed"
-            assert res["url"].endswith(f"/{res['job_id']}.png")
+        nonlocal status_code
+        try:
+            async with store.jobs.running():
+                plain = await _call_structured(
+                    server,
+                    "start_image_edit",
+                    {
+                        "prompt": "brighter lighting",
+                        "image": src_id,
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert plain["status"] == "completed"
+                assert plain["url"].endswith(f"/{plain['job_id']}.png")
+                assert not captured_sdapi
+
+                res = await _call_structured(
+                    server,
+                    "start_image_edit",
+                    {
+                        "prompt": "add sunglasses",
+                        "image": src_id,
+                        "negative_prompt": "blurry",
+                        "seed": 12,
+                        "strength": 0.6,
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert res["status"] == "completed"
+                assert res["url"].endswith(f"/{res['job_id']}.png")
+                assert captured_sdapi[0]["init_images"] == [png_b64]
+                assert captured_sdapi[0]["denoising_strength"] == pytest.approx(
+                    0.6,
+                )
+                assert captured_sdapi[0]["negative_prompt"] == "blurry"
+                assert captured_sdapi[0]["seed"] == 12
+
+                status_code = 404
+                failed = await _call_structured(
+                    server,
+                    "start_image_edit",
+                    {
+                        "prompt": "add hat",
+                        "image": src_id,
+                        "strength": 0.5,
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert failed["status"] == "failed"
+                assert (
+                    "Backend does not support sdapi image extensions."
+                    in failed["error"]
+                )
+        finally:
+            await http_client.aclose()
 
     asyncio.run(run())
 
