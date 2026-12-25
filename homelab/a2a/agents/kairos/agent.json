@@ -1,6 +1,6 @@
 {
   "name": "kairos",
-  "description": "Action-oriented local assistant integrated with gateway LLM and MCP server.",
+  "description": "Action-oriented assistant with MCP tool integration.",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
@@ -18,7 +18,7 @@
     {
       "id": "kairos",
       "name": "kairos",
-      "description": "Action-oriented assistant with local LLM and full MCP tools.",
+      "description": "Action-oriented assistant using declared MCP tools.",
       "tags": ["kairos", "assistant", "mcp"]
     }
   ]
