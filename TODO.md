@@ -29,8 +29,6 @@
         `extra_body={"translate": "true"}`. Optionally expose
         `/v1/audio/translations` at the gateway to keep `audio.py` on the
         standard SDK path.
-*   [ ] **Add `start_mix_audio`** (narration + BGM with low default gain,
-        sidechain ducking, and fade-out) for richer Shorts audio.
 
 ## 2. Memory & RAG deep dive (deferred)
 

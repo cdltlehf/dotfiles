@@ -691,3 +691,94 @@ def test_image_generation_sdapi_extensions_and_fail_loud(
             await http_client.aclose()
 
     asyncio.run(run())
+
+
+def test_start_mix_audio_ducking_and_plain(tmp_path: pathlib.Path) -> None:
+    server = mcpserver.MCPServer("test-mix-audio")
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    narr_id = "0123456789abcdef0123456789abcdef"
+    bgm_id = "fedcba9876543210fedcba9876543210"
+    narr_path = audio_dir / f"{narr_id}.wav"
+    bgm_path = audio_dir / f"{bgm_id}.wav"
+
+    store = media.MediaStore(
+        allowed_hosts=frozenset({"localhost"}),
+        public_url="http://localhost:18001",
+        media_dir=tmp_path,
+    )
+    http_client = httpx.AsyncClient()
+    for tool in (
+        *audio.build_concat_tools(store, http_client),
+        *media.build_tools(store),
+    ):
+        server.add_tool(tool)
+
+    async def run() -> None:
+        try:
+            await media.run_process(
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1.0",
+                str(narr_path),
+            )
+            await media.run_process(
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=220:duration=0.4",
+                str(bgm_path),
+            )
+            async with store.jobs.running():
+                ducked = await _call_structured(
+                    server,
+                    "start_mix_audio",
+                    {
+                        "narration": narr_id,
+                        "bgm": bgm_id,
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert ducked["status"] == "completed"
+                out_path = audio_dir / f"{ducked['job_id']}.wav"
+                assert out_path.is_file()
+                dur_out = await media.run_process(
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "default=noprint_wrappers=1:nokey=1",
+                    str(out_path),
+                )
+                assert float(dur_out.decode().strip()) == pytest.approx(
+                    1.0,
+                    abs=0.05,
+                )
+
+                plain = await _call_structured(
+                    server,
+                    "start_mix_audio",
+                    {
+                        "narration": narr_id,
+                        "bgm": bgm_id,
+                        "options": {
+                            "bgm_volume": 0.2,
+                            "ducking": False,
+                            "fade_out_seconds": 0.0,
+                        },
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert plain["status"] == "completed"
+                assert (audio_dir / f"{plain['job_id']}.wav").is_file()
+        finally:
+            await http_client.aclose()
+
+    asyncio.run(run())

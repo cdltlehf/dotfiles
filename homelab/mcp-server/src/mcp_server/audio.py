@@ -57,6 +57,36 @@ _GAP_SECONDS_FIELD = pydantic.Field(
     le=10.0,
     description="Silence gap in seconds inserted between audio clips.",
 )
+_NARRATION_FIELD = pydantic.Field(
+    description="Primary narration audio URL or completed audio ID.",
+)
+_BGM_FIELD = pydantic.Field(
+    description="Background music audio URL or completed audio ID.",
+)
+
+
+class MixAudioOptions(pydantic.BaseModel):
+    """Options for mixing narration audio with background music."""
+
+    bgm_volume: float = pydantic.Field(
+        default=0.15,
+        gt=0.0,
+        le=2.0,
+        description="Linear gain applied to background music before ducking.",
+    )
+    ducking: bool = pydantic.Field(
+        default=True,
+        description=(
+            "Lower BGM automatically while narration plays via sidechain "
+            "compression."
+        ),
+    )
+    fade_out_seconds: float = pydantic.Field(
+        default=1.5,
+        ge=0.0,
+        le=30.0,
+        description="Fade-out duration in seconds at the end of the BGM track.",
+    )
 
 
 async def _fetch_audio_upload(
@@ -116,6 +146,134 @@ async def _probe_audio_format(path: pathlib.Path) -> tuple[int, str]:
     if isinstance(channels, int) and channels > 0:
         return sample_rate, _CHANNEL_LAYOUTS.get(channels, f"{channels}c")
     raise ValueError("Audio channel layout unavailable.")
+
+
+async def _probe_audio_duration(path: pathlib.Path) -> float:
+    stdout = await media.run_process(
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(path),
+    )
+    raw = stdout.decode().strip()
+    try:
+        duration = float(raw)
+    except ValueError as error:
+        raise ValueError(
+            f"Audio duration unavailable ({raw or 'empty'}).",
+        ) from error
+    if duration <= 0:
+        raise ValueError("Audio duration must be positive.")
+    return duration
+
+
+def _build_mix_audio_command(
+    narration_path: pathlib.Path,
+    bgm_path: pathlib.Path,
+    rendered: pathlib.Path,
+    fmt: tuple[int, str, float],
+    options: MixAudioOptions,
+) -> list[str]:
+    sample_rate, channel_layout, duration = fmt
+    fade = min(options.fade_out_seconds, duration)
+    fade_filter = (
+        f",afade=t=out:st={max(0.0, duration - fade):.6f}:d={fade:.6f}"
+        if fade > 0.0
+        else ""
+    )
+    bgm_chain = (
+        f"[1:a]aresample={sample_rate},"
+        f"aformat=channel_layouts={channel_layout},"
+        f"volume={options.bgm_volume:.6f},"
+        f"atrim=0:{duration:.6f},asetpts=PTS-STARTPTS{fade_filter}[bgm_base]"
+    )
+    narr_base = (
+        f"[0:a]aresample={sample_rate},aformat=channel_layouts={channel_layout}"
+    )
+    if options.ducking:
+        duck_filter = (
+            "[bgm_base][sc]sidechaincompress="
+            "threshold=0.03:ratio=6:attack=20:release=250[bgm]"
+        )
+        amix = (
+            "[narr][bgm]amix=inputs=2:duration=first:"
+            "dropout_transition=0:normalize=0[aout]"
+        )
+        filters = [
+            f"{narr_base},asplit=2[narr][sc]",
+            bgm_chain,
+            duck_filter,
+            amix,
+        ]
+    else:
+        amix = (
+            "[narr][bgm_base]amix=inputs=2:duration=first:"
+            "dropout_transition=0:normalize=0[aout]"
+        )
+        filters = [f"{narr_base}[narr]", bgm_chain, amix]
+    return [
+        "ffmpeg",
+        "-y",
+        "-i",
+        str(narration_path),
+        "-stream_loop",
+        "-1",
+        "-i",
+        str(bgm_path),
+        "-filter_complex",
+        ";".join(filters),
+        "-map",
+        "[aout]",
+        str(rendered),
+    ]
+
+
+async def _mix_audio_files(
+    store: media.MediaStore,
+    http_client: httpx.AsyncClient,
+    output_path: pathlib.Path,
+    sources: tuple[str, str],
+    options: MixAudioOptions,
+) -> None:
+    narration, bgm = sources
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        narration_path = await media.fetch_media_file(
+            store,
+            http_client,
+            media.FetchMediaArgs(
+                source=narration,
+                expected_kind="audio",
+                max_bytes=media.MAX_AUDIO_BYTES,
+            ),
+            tmp,
+        )
+        bgm_path = await media.fetch_media_file(
+            store,
+            http_client,
+            media.FetchMediaArgs(
+                source=bgm,
+                expected_kind="audio",
+                max_bytes=media.MAX_AUDIO_BYTES,
+            ),
+            tmp,
+        )
+        sample_rate, channel_layout = await _probe_audio_format(narration_path)
+        duration = await _probe_audio_duration(narration_path)
+        rendered = tmp / "output.wav"
+        cmd = _build_mix_audio_command(
+            narration_path,
+            bgm_path,
+            rendered,
+            (sample_rate, channel_layout, duration),
+            options,
+        )
+        await media.run_process(*cmd)
+        await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
 def _build_audio_concat_command(
@@ -338,4 +496,34 @@ def build_concat_tools(
             ),
         )
 
-    return (start_concat_audio,)
+    async def start_mix_audio(
+        narration: Annotated[str, _NARRATION_FIELD],
+        bgm: Annotated[str, _BGM_FIELD],
+        *,
+        options: MixAudioOptions | None = None,
+        wait_seconds: media.WaitSeconds = 0.0,
+        ctx: mcpserver.Context[object] | None = None,
+    ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
+        """Mix narration with looping BGM (ducking and fade-out)."""
+        opts = options or MixAudioOptions()
+        job_id, output_path = media.allocate_artifact(store, "audio")
+        work = _mix_audio_files(
+            store,
+            http_client,
+            output_path,
+            (narration, bgm),
+            opts,
+        )
+        return await media.submit_job(
+            store,
+            ctx,
+            media.JobSpec(
+                job_id=job_id,
+                kind="audio",
+                work=work,
+                handled_errors=_AUDIO_JOB_ERRORS,
+                wait_seconds=wait_seconds,
+            ),
+        )
+
+    return (start_concat_audio, start_mix_audio)
