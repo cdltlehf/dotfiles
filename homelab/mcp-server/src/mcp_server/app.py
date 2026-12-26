@@ -122,7 +122,11 @@ def _build_tools(
             openai_client=gateway_client if config.embedding_model else None,
             embedding_model=config.embedding_model,
         ),
-        *audio.build_concat_tools(media_store, http_client),
+        *audio.build_concat_tools(
+            media_store,
+            http_client,
+            bgm_dir=config.bgm_dir,
+        ),
         *video.build_tools(media_store, http_client),
         *subtitles.build_tools(
             media_store,

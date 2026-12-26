@@ -5,6 +5,7 @@ import asyncio
 import dataclasses
 import json
 import pathlib
+import re
 import shutil
 import tempfile
 from typing import Annotated, Final, Literal
@@ -61,8 +62,58 @@ _NARRATION_FIELD = pydantic.Field(
     description="Primary narration audio URL or completed audio ID.",
 )
 _BGM_FIELD = pydantic.Field(
-    description="Background music audio URL or completed audio ID.",
+    description=(
+        "Background music: preset name from list_bgm_tracks, HTTP/HTTPS URL, "
+        "or completed audio ID."
+    ),
 )
+_BGM_EXTENSIONS: Final[tuple[str, ...]] = (
+    ".wav",
+    ".mp3",
+    ".ogg",
+    ".flac",
+    ".m4a",
+)
+_BGM_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+)
+
+
+class BgmTrackList(pydantic.BaseModel):
+    """Represents preset background music tracks available for mixing."""
+
+    tracks: list[str]
+
+
+def _list_bgm_tracks(bgm_dir: pathlib.Path | None) -> list[str]:
+    if bgm_dir is None or not bgm_dir.is_dir():
+        return []
+    names = {
+        path.stem
+        for path in bgm_dir.iterdir()
+        if path.is_file()
+        and path.suffix.lower() in _BGM_EXTENSIONS
+        and _BGM_NAME_PATTERN.match(path.stem)
+    }
+    return sorted(names, key=str.casefold)
+
+
+def _find_bgm_track(
+    bgm_dir: pathlib.Path | None,
+    name: str,
+) -> pathlib.Path | None:
+    if (
+        bgm_dir is None
+        or not _BGM_NAME_PATTERN.match(name)
+        or not bgm_dir.is_dir()
+    ):
+        return None
+    root = bgm_dir.resolve()
+    for ext in _BGM_EXTENSIONS:
+        candidate = (bgm_dir / f"{name}{ext}").resolve()
+        if candidate.parent == root and candidate.is_file():
+            return candidate
+    return None
 
 
 class MixAudioOptions(pydantic.BaseModel):
@@ -232,14 +283,20 @@ def _build_mix_audio_command(
     ]
 
 
+@dataclasses.dataclass(frozen=True)
+class _MixAudioArgs:
+    sources: tuple[str, str]
+    options: MixAudioOptions
+    bgm_dir: pathlib.Path | None = None
+
+
 async def _mix_audio_files(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
     output_path: pathlib.Path,
-    sources: tuple[str, str],
-    options: MixAudioOptions,
+    args: _MixAudioArgs,
 ) -> None:
-    narration, bgm = sources
+    narration, bgm = args.sources
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         narration_path = await media.fetch_media_file(
@@ -252,16 +309,20 @@ async def _mix_audio_files(
             ),
             tmp,
         )
-        bgm_path = await media.fetch_media_file(
-            store,
-            http_client,
-            media.FetchMediaArgs(
-                source=bgm,
-                expected_kind="audio",
-                max_bytes=media.MAX_AUDIO_BYTES,
-            ),
-            tmp,
-        )
+        preset_bgm = _find_bgm_track(args.bgm_dir, bgm)
+        if preset_bgm is not None:
+            bgm_path = preset_bgm
+        else:
+            bgm_path = await media.fetch_media_file(
+                store,
+                http_client,
+                media.FetchMediaArgs(
+                    source=bgm,
+                    expected_kind="audio",
+                    max_bytes=media.MAX_AUDIO_BYTES,
+                ),
+                tmp,
+            )
         sample_rate, channel_layout = await _probe_audio_format(narration_path)
         duration = await _probe_audio_duration(narration_path)
         rendered = tmp / "output.wav"
@@ -270,7 +331,7 @@ async def _mix_audio_files(
             bgm_path,
             rendered,
             (sample_rate, channel_layout, duration),
-            options,
+            args.options,
         )
         await media.run_process(*cmd)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
@@ -465,8 +526,15 @@ def build_tools(
 def build_concat_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
+    *,
+    bgm_dir: pathlib.Path | None = None,
 ) -> tuple[tool.Tool, ...]:
-    """Build local FFmpeg audio concatenation tools."""
+    """Build local FFmpeg audio concatenation, BGM listing, and mixing tools."""
+
+    async def list_bgm_tracks() -> BgmTrackList:
+        """List preset background music track names available for mixing."""
+        tracks = await asyncio.to_thread(_list_bgm_tracks, bgm_dir)
+        return BgmTrackList(tracks=tracks)
 
     async def start_concat_audio(
         audios: Annotated[list[str], _AUDIO_LIST_FIELD],
@@ -511,8 +579,11 @@ def build_concat_tools(
             store,
             http_client,
             output_path,
-            (narration, bgm),
-            opts,
+            _MixAudioArgs(
+                sources=(narration, bgm),
+                options=opts,
+                bgm_dir=bgm_dir,
+            ),
         )
         return await media.submit_job(
             store,
@@ -526,4 +597,4 @@ def build_concat_tools(
             ),
         )
 
-    return (start_concat_audio, start_mix_audio)
+    return (list_bgm_tracks, start_concat_audio, start_mix_audio)

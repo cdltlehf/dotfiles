@@ -752,3 +752,88 @@ def test_start_mix_audio_ducking_and_plain(tmp_path: pathlib.Path) -> None:
             await http_client.aclose()
 
     asyncio.run(run())
+
+
+def test_list_bgm_tracks_and_mix_preset(tmp_path: pathlib.Path) -> None:
+    store = media.MediaStore(
+        media_dir=tmp_path,
+        public_url="https://mcp.example.test",
+        allowed_hosts=frozenset({"mcp.example.test"}),
+    )
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    bgm_dir = tmp_path / "bgm"
+    bgm_dir.mkdir()
+    narr_id = "0123456789abcdef0123456789abcdef"
+    secret_file = tmp_path / "secret.wav"
+    server = mcpserver.MCPServer("test-bgm")
+
+    async def run() -> None:
+        await media.run_process(
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.6",
+            str(audio_dir / f"{narr_id}.wav"),
+        )
+        await media.run_process(
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=220:duration=0.4",
+            str(bgm_dir / "upbeat.wav"),
+        )
+        await media.run_process(
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=330:duration=0.4",
+            str(secret_file),
+        )
+        (bgm_dir / "ATTRIBUTION.md").write_text("notes\n", encoding="utf-8")
+        (bgm_dir / "bad name.wav").write_bytes(b"ignored")
+
+        http_client = httpx.AsyncClient()
+        try:
+            for tool_fn in audio.build_concat_tools(
+                store,
+                http_client,
+                bgm_dir=bgm_dir,
+            ):
+                server.add_tool(tool_fn)
+            async with store.jobs.running():
+                listed = await _call_structured(server, "list_bgm_tracks", {})
+                assert listed == {"tracks": ["upbeat"]}
+
+                mixed = await _call_structured(
+                    server,
+                    "start_mix_audio",
+                    {
+                        "narration": narr_id,
+                        "bgm": "upbeat",
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert mixed["status"] == "completed"
+                assert (audio_dir / f"{mixed['job_id']}.wav").is_file()
+
+                traversal = await _call_structured(
+                    server,
+                    "start_mix_audio",
+                    {
+                        "narration": narr_id,
+                        "bgm": "../secret",
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert traversal["status"] == "failed"
+        finally:
+            await http_client.aclose()
+
+    asyncio.run(run())
