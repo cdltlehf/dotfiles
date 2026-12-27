@@ -1,0 +1,25 @@
+{
+  "name": "mythos",
+  "description": "Short-form video planner and scriptwriter that researches current topics and drafts concise production briefs.",
+  "version": "0.1.0",
+  "supportedInterfaces": [
+    {
+      "url": "${PUBLIC_URL}/a2a/mythos",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": true
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [
+    {
+      "id": "mythos",
+      "name": "mythos",
+      "description": "Researches timely topics and produces verified scripts and scene briefs for short-form video production.",
+      "tags": ["mythos", "shorts", "planner", "script", "research"]
+    }
+  ]
+}
