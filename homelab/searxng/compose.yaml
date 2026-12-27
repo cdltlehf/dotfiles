@@ -1,7 +1,7 @@
 services:
   searxng:
     # snapshot:container:docker.io/searxng/searxng:latest
-    image: "docker.io/searxng/searxng:latest@sha256:bade17a7edf206091d44fa6230705e3710a99c72c8a050bfa6d9e9c3abbb14a5"
+    image: "docker.io/searxng/searxng:latest@sha256:27a13eaba790db540066cde2a9de11fb2fe1b57dccea0c18da84dea054d989e6"
     container_name: searxng
     restart: unless-stopped
     environment:
