@@ -273,7 +273,9 @@ def _build_scale_filter(options: ClipOptions, size: tuple[int, int]) -> str:
 
 def _build_motion_filter(options: ClipOptions, size: tuple[int, int]) -> str:
     w, h = size
-    fit_chain = _build_fit_chain(options, (w * 2, h * 2))
+    # Supersample 4x before zoompan so slow Ken Burns moves step cleanly
+    # at quarter-pixel precision instead of snapping visibly per frame.
+    fit_chain = _build_fit_chain(options, (w * 4, h * 4))
     total_frames = max(1, round(options.duration * options.fps))
     denom = max(1, total_frames - 1)
     progress = f"min(on/{denom},1)"
@@ -319,7 +321,8 @@ def _build_motion_filter(options: ClipOptions, size: tuple[int, int]) -> str:
     return (
         f"{fit_chain},"
         f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':"
-        f"d={total_frames}:s={w}x{h}:fps={options.fps},"
+        f"d={total_frames}:s={w * 2}x{h * 2}:fps={options.fps},"
+        f"scale={w}:{h}:flags=lanczos,"
         "setsar=1,format=yuv420p"
     )
 
@@ -489,10 +492,12 @@ async def _render_concat(
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
-def _build_probe_tools(
+def build_probe_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
 ) -> tuple[tool.Tool, ...]:
+    """Build media probing tools for images, audio, and video."""
+
     async def probe_media(
         source: Annotated[str, _ANY_MEDIA_SOURCE_FIELD],
     ) -> MediaInfo:
@@ -721,7 +726,7 @@ def build_tools(
 ) -> tuple[tool.Tool, ...]:
     """Build atomic video tools."""
     return (
-        *_build_probe_tools(store, http_client),
+        *build_probe_tools(store, http_client),
         *_build_clip_tools(store, http_client),
         *_build_audio_merge_tools(store, http_client),
     )

@@ -6,6 +6,8 @@ import base64
 import dataclasses
 import pathlib
 import re
+import shutil
+import tempfile
 from typing import Annotated, Final
 
 from mcp import types as mcp_types
@@ -13,6 +15,7 @@ from mcp.server import mcpserver
 import openai
 import pydantic
 
+from mcp_server import audio
 from mcp_server import media
 from mcp_server import tool
 
@@ -21,6 +24,11 @@ _SPEECH_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
     openai.OpenAIError,
     ValueError,
 )
+_SENTENCE_SPLIT_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"(?<=[.!?。\uff01\uff1f])\s+|\n+",
+)
+_MAX_CHUNK_CHARS: Final[int] = 240
+_CHUNK_GAP_SECONDS: Final[float] = 0.2
 _VOICE_EXTENSIONS: Final[tuple[str, ...]] = (
     ".wav",
     ".mp3",
@@ -131,7 +139,124 @@ def _read_preset_voice(
     return audio_bytes, transcript
 
 
+def _split_sentences(text: str) -> list[str]:
+    stripped = text.strip()
+    if not stripped:
+        return []
+    parts = [
+        p.strip() for p in _SENTENCE_SPLIT_PATTERN.split(stripped) if p.strip()
+    ]
+    return parts or [stripped]
+
+
+def _format_srt_timestamp(seconds: float) -> str:
+    total_ms = max(0, round(seconds * 1000))
+    hours, rem = divmod(total_ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    secs, ms = divmod(rem, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{ms:03d}"
+
+
+def _build_chunk_srt(
+    segments: list[tuple[str, float]],
+    *,
+    gap_seconds: float,
+) -> str:
+    cues: list[str] = []
+    offset = 0.0
+    cue_idx = 1
+    for text, duration in segments:
+        sentences = _split_sentences(text)
+        if not sentences or duration <= 0.0:
+            offset += max(0.0, duration) + gap_seconds
+            continue
+        weights = [max(1, len(s)) for s in sentences]
+        total_weight = sum(weights)
+        cursor = offset
+        end_of_chunk = offset + duration
+        for i, (sentence, weight) in enumerate(
+            zip(sentences, weights, strict=True),
+        ):
+            cue_end = (
+                end_of_chunk
+                if i == len(sentences) - 1
+                else cursor + duration * (weight / total_weight)
+            )
+            cues.append(
+                f"{cue_idx}\n"
+                f"{_format_srt_timestamp(cursor)} --> "
+                f"{_format_srt_timestamp(cue_end)}\n"
+                f"{sentence}",
+            )
+            cue_idx += 1
+            cursor = cue_end
+        offset = end_of_chunk + gap_seconds
+    return "\n\n".join(cues) + ("\n" if cues else "")
+
+
+def _split_speech_chunks(
+    text: str,
+    max_chars: int = _MAX_CHUNK_CHARS,
+) -> list[str]:
+    stripped = text.strip()
+    if len(stripped) <= max_chars:
+        return [stripped]
+    parts = _split_sentences(stripped)
+    if not parts:
+        return [stripped]
+    chunks: list[str] = []
+    current = ""
+    for part in parts:
+        if not current:
+            current = part
+        elif len(current) + 1 + len(part) <= max_chars:
+            current = f"{current} {part}"
+        else:
+            chunks.append(current)
+            current = part
+    if current:
+        chunks.append(current)
+    return chunks
+
+
 async def _synthesize_and_save(
+    backend: _SpeechBackend,
+    output_path: pathlib.Path,
+    req: _SynthesisRequest,
+) -> str:
+    chunks = _split_speech_chunks(req.text)
+    if len(chunks) == 1:
+        await _synthesize_single(backend, output_path, req)
+        duration = await audio.probe_audio_duration(output_path)
+        return _build_chunk_srt(
+            [(chunks[0], duration)],
+            gap_seconds=_CHUNK_GAP_SECONDS,
+        )
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        chunk_paths: list[pathlib.Path] = []
+        segments: list[tuple[str, float]] = []
+        for idx, chunk in enumerate(chunks):
+            chunk_path = tmp / f"chunk_{idx}.wav"
+            await _synthesize_single(
+                backend,
+                chunk_path,
+                dataclasses.replace(req, text=chunk),
+            )
+            duration = await audio.probe_audio_duration(chunk_path)
+            chunk_paths.append(chunk_path)
+            segments.append((chunk, duration))
+        rendered = tmp / "output.wav"
+        await audio.concat_local_audio_files(
+            chunk_paths,
+            rendered,
+            gap_seconds=_CHUNK_GAP_SECONDS,
+        )
+        await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
+        return _build_chunk_srt(segments, gap_seconds=_CHUNK_GAP_SECONDS)
+
+
+async def _synthesize_single(
     backend: _SpeechBackend,
     output_path: pathlib.Path,
     req: _SynthesisRequest,
@@ -162,7 +287,7 @@ async def _synthesize_with_preset(
     *,
     voice: str | None,
     lang: str | None,
-) -> None:
+) -> str:
     lookup = voice or _DEFAULT_VOICE
     preset = await asyncio.to_thread(
         _read_preset_voice,
@@ -179,7 +304,7 @@ async def _synthesize_with_preset(
         )
     else:
         req = _SynthesisRequest(text=text, voice=voice, lang=lang)
-    await _synthesize_and_save(backend, output_path, req)
+    return await _synthesize_and_save(backend, output_path, req)
 
 
 def build_tools(
@@ -212,7 +337,7 @@ def build_tools(
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
-        """Start an async TTS job; poll with get_job_result."""
+        """Start an async TTS job; returns audio URL and timed SRT in text."""
         job_id, output_path = media.allocate_artifact(store, "audio")
         work = _synthesize_with_preset(
             backend,

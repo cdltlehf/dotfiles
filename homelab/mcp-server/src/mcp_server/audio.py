@@ -199,7 +199,8 @@ async def _probe_audio_format(path: pathlib.Path) -> tuple[int, str]:
     raise ValueError("Audio channel layout unavailable.")
 
 
-async def _probe_audio_duration(path: pathlib.Path) -> float:
+async def probe_audio_duration(path: pathlib.Path) -> float:
+    """Return the duration in seconds of the audio file at ``path``."""
     stdout = await media.run_process(
         "ffprobe",
         "-v",
@@ -324,7 +325,7 @@ async def _mix_audio_files(
                 tmp,
             )
         sample_rate, channel_layout = await _probe_audio_format(narration_path)
-        duration = await _probe_audio_duration(narration_path)
+        duration = await probe_audio_duration(narration_path)
         rendered = tmp / "output.wav"
         cmd = _build_mix_audio_command(
             narration_path,
@@ -366,6 +367,24 @@ def _build_audio_concat_command(
     return cmd
 
 
+async def concat_local_audio_files(
+    clip_paths: list[pathlib.Path],
+    output_path: pathlib.Path,
+    *,
+    gap_seconds: float = 0.0,
+) -> None:
+    """Concatenate local audio files into a single WAV at ``output_path``."""
+    sample_rate, channel_layout = await _probe_audio_format(clip_paths[0])
+    cmd = _build_audio_concat_command(
+        clip_paths,
+        output_path,
+        gap_seconds,
+        sample_rate,
+        channel_layout,
+    )
+    await media.run_process(*cmd)
+
+
 async def _concat_audio_files(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
@@ -388,16 +407,12 @@ async def _concat_audio_files(
             )
             for source in audio_list
         ]
-        sample_rate, channel_layout = await _probe_audio_format(clip_paths[0])
         rendered = tmp / "output.wav"
-        cmd = _build_audio_concat_command(
+        await concat_local_audio_files(
             clip_paths,
             rendered,
-            gap_seconds,
-            sample_rate,
-            channel_layout,
+            gap_seconds=gap_seconds,
         )
-        await media.run_process(*cmd)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 

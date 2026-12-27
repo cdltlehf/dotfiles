@@ -8,6 +8,7 @@ import io
 import json
 import pathlib
 from typing import Any
+import wave
 
 import httpx
 import httpx2
@@ -23,6 +24,17 @@ from mcp_server import media
 from mcp_server import speech
 from mcp_server import web
 from mcp_server.image import tools as image_tools
+
+
+def _make_wav_bytes(duration_seconds: float, sample_rate: int = 8000) -> bytes:
+    buf = io.BytesIO()
+    frames = int(duration_seconds * sample_rate)
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(b"\x00\x00" * frames)
+    return buf.getvalue()
 
 
 def _resolved[T](value: T) -> asyncio.Future[T]:
@@ -220,13 +232,14 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         encoding="utf-8",
     )
     (voices_dir / "bob.mp3").write_bytes(b"ID3bob")
+    fake_wav = _make_wav_bytes(duration_seconds=0.5)
 
     captured: list[dict[str, Any]] = []
 
     def synthesize(request: httpx2.Request) -> httpx2.Response:
         assert request.url.path == "/v1/audio/speech"
         captured.append(json.loads(request.content))
-        return httpx2.Response(200, content=b"RIFFfakewav")
+        return httpx2.Response(200, content=fake_wav)
 
     store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),
@@ -264,7 +277,9 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
             {"job_id": job_id},
         )
         assert res["url"] == f"http://localhost:18001/media/audio/{job_id}.wav"
-        assert (audio_dir / f"{job_id}.wav").read_bytes() == b"RIFFfakewav"
+        assert (audio_dir / f"{job_id}.wav").read_bytes() == fake_wav
+        assert "00:00:00,000 --> 00:00:00,500" in res["text"]
+        assert "hello" in res["text"]
         assert captured[0]["input"] == "hello"
         assert captured[0]["lang"] == "ko"
         assert base64.b64decode(captured[0]["speaker_ref_b64"]) == b"RIFFalice"
@@ -275,6 +290,19 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
             await run()
 
     asyncio.run(run_with_jobs())
+
+
+def test_build_chunk_srt_syncs_chunk_boundaries() -> None:
+    srt = speech._build_chunk_srt(  # ruff: ignore[private-member-access]
+        [("First line. Second line.", 4.0), ("Third line.", 2.5)],
+        gap_seconds=0.2,
+    )
+    blocks = srt.strip().split("\n\n")
+    assert len(blocks) == 3
+    assert blocks[0].startswith("1\n00:00:00,000 --> ")
+    assert "First line." in blocks[0]
+    assert " --> 00:00:04,000\nSecond line." in blocks[1]
+    assert blocks[2] == "3\n00:00:04,200 --> 00:00:06,700\nThird line."
 
 
 def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
