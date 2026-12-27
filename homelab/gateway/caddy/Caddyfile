@@ -33,7 +33,7 @@
 :8000 {
 	@mcp expression {http.request.host}.lowerAscii() in ["mcp.localhost", "mcp.{$GATEWAY_DOMAIN}"]
 	handle @mcp {
-		handle /mcp {
+		handle /mcp* {
 			import allow-mcp-cors
 			import protect
 			reverse_proxy mcp-server:8000

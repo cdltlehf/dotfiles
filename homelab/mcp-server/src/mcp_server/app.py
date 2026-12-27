@@ -5,6 +5,7 @@ import argparse
 import asyncio
 from collections.abc import AsyncGenerator, Sequence
 import contextlib
+import dataclasses
 import logging
 import sys
 from typing import Final
@@ -13,6 +14,9 @@ import urllib.parse
 import httpx
 from mcp.server import mcpserver
 import openai
+from starlette import applications
+from starlette import routing
+import uvicorn
 
 from mcp_server import audio
 from mcp_server import clock
@@ -27,6 +31,65 @@ from mcp_server.image import tools as image_tools
 from mcp_server.memory import tools as memory_tools
 
 _CLIENT_TIMEOUT: Final[float] = 1800.0
+_DEFAULT_PORT: Final[int] = 8000
+
+
+@dataclasses.dataclass(frozen=True)
+class _ToolGroups:
+    research: tuple[tool.Tool, ...]
+    audio: tuple[tool.Tool, ...]
+    image: tuple[tool.Tool, ...]
+    video: tuple[tool.Tool, ...]
+    memory: tuple[tool.Tool, ...]
+    shared_media: tuple[tool.Tool, ...]
+
+    def all_tools(self) -> list[tool.Tool]:
+        seen: set[int] = set()
+        merged: list[tool.Tool] = []
+        for group in (
+            self.research,
+            self.audio,
+            self.image,
+            self.video,
+            self.memory,
+            self.shared_media,
+        ):
+            for fn in group:
+                key = id(fn)
+                if key not in seen:
+                    seen.add(key)
+                    merged.append(fn)
+        return merged
+
+    def endpoints(self) -> list[tuple[str, str, list[tool.Tool]]]:
+        return [
+            ("/mcp", "local-ai-tools", self.all_tools()),
+            (
+                "/mcp/research",
+                "local-ai-research",
+                [*self.research],
+            ),
+            (
+                "/mcp/media",
+                "local-ai-media",
+                [*self.shared_media],
+            ),
+            (
+                "/mcp/audio",
+                "local-ai-audio",
+                [*self.audio, *self.shared_media],
+            ),
+            (
+                "/mcp/image",
+                "local-ai-image",
+                [*self.image, *self.shared_media],
+            ),
+            (
+                "/mcp/video",
+                "local-ai-video",
+                [*self.video, *self.shared_media],
+            ),
+        ]
 
 
 def _collect_allowed_hosts(config: settings.Settings) -> frozenset[str]:
@@ -56,64 +119,14 @@ def _create_gateway_client(
     )
 
 
-def _build_model_tools(
-    config: settings.Settings,
-    *,
-    gateway_client: openai.AsyncClient,
-    http_client: httpx.AsyncClient,
-    media_store: media.MediaStore,
-) -> list[tool.Tool]:
-    collected: list[tool.Tool] = []
-    if config.image_model:
-        collected.extend(
-            image_tools.build_tools(
-                gateway_client,
-                http_client,
-                media_store,
-                model=config.image_model,
-                default_prompts=(
-                    config.image_default_positive_prompt,
-                    config.image_default_negative_prompt,
-                ),
-            ),
-        )
-    if config.transcribe_model:
-        collected.extend(
-            audio.build_tools(
-                gateway_client,
-                media_store,
-                http_client,
-                transcribe_model=config.transcribe_model,
-            ),
-        )
-    if config.speech_model:
-        collected.extend(
-            speech.build_tools(
-                gateway_client,
-                media_store,
-                speech_model=config.speech_model,
-                voices_dir=config.voices_dir,
-            ),
-        )
-    if config.embedding_model:
-        collected.extend(
-            memory_tools.build_tools(
-                gateway_client,
-                database_path=config.memory_database_path,
-                embedding_model=config.embedding_model,
-            ),
-        )
-    return collected
-
-
-def _build_tools(
+def _build_tool_groups(
     config: settings.Settings,
     *,
     gateway_client: openai.AsyncClient | None,
     http_client: httpx.AsyncClient,
     media_store: media.MediaStore,
-) -> list[tool.Tool]:
-    tools: list[tool.Tool] = [
+) -> _ToolGroups:
+    research_tools = (
         *clock.build_tools(),
         *web.build_tools(
             http_client,
@@ -122,11 +135,56 @@ def _build_tools(
             openai_client=gateway_client if config.embedding_model else None,
             embedding_model=config.embedding_model,
         ),
-        *audio.build_concat_tools(
-            media_store,
-            http_client,
-            bgm_dir=config.bgm_dir,
-        ),
+    )
+    concat_tools = audio.build_concat_tools(
+        media_store,
+        http_client,
+        bgm_dir=config.bgm_dir,
+    )
+    audio_tools: list[tool.Tool] = [*concat_tools]
+    image_list: list[tool.Tool] = []
+    memory_list: list[tool.Tool] = []
+    if gateway_client is not None:
+        if config.image_model:
+            image_list.extend(
+                image_tools.build_tools(
+                    gateway_client,
+                    http_client,
+                    media_store,
+                    model=config.image_model,
+                    default_prompts=(
+                        config.image_default_positive_prompt,
+                        config.image_default_negative_prompt,
+                    ),
+                ),
+            )
+        if config.transcribe_model:
+            audio_tools.extend(
+                audio.build_tools(
+                    gateway_client,
+                    media_store,
+                    http_client,
+                    transcribe_model=config.transcribe_model,
+                ),
+            )
+        if config.speech_model:
+            audio_tools.extend(
+                speech.build_tools(
+                    gateway_client,
+                    media_store,
+                    speech_model=config.speech_model,
+                    voices_dir=config.voices_dir,
+                ),
+            )
+        if config.embedding_model:
+            memory_list.extend(
+                memory_tools.build_tools(
+                    gateway_client,
+                    database_path=config.memory_database_path,
+                    embedding_model=config.embedding_model,
+                ),
+            )
+    video_tools = (
         *video.build_tools(media_store, http_client),
         *subtitles.build_tools(
             media_store,
@@ -134,22 +192,79 @@ def _build_tools(
             default_font=config.subtitle_default_font,
             fonts_dir=config.fonts_dir,
         ),
-        *media.build_tools(media_store),
+        *concat_tools,
+    )
+    return _ToolGroups(
+        research=research_tools,
+        audio=tuple(audio_tools),
+        image=tuple(image_list),
+        video=video_tools,
+        memory=tuple(memory_list),
+        shared_media=(
+            *media.build_tools(media_store),
+            *video.build_probe_tools(media_store, http_client),
+        ),
+    )
+
+
+def create_app(
+    config: settings.Settings,
+    *,
+    host: str = "127.0.0.1",
+) -> applications.Starlette:
+    """Create the ASGI app serving full and role-scoped MCP endpoints."""
+    gateway_client = _create_gateway_client(config)
+    http_client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT)
+    media_store = _build_media_store(config)
+    groups = _build_tool_groups(
+        config,
+        gateway_client=gateway_client,
+        http_client=http_client,
+        media_store=media_store,
+    )
+    servers: list[mcpserver.MCPServer[object]] = []
+    routes: list[routing.BaseRoute] = [
+        routing.Route(
+            "/media/{kind}/{filename}",
+            media.build_media_handler(media_store),
+            methods=["GET"],
+        ),
     ]
-    if gateway_client is not None:
-        tools.extend(
-            _build_model_tools(
-                config,
-                gateway_client=gateway_client,
-                http_client=http_client,
-                media_store=media_store,
-            ),
+    for path, server_name, tools in groups.endpoints():
+        mcp: mcpserver.MCPServer[object] = mcpserver.MCPServer(server_name)
+        for tool_fn in tools:
+            mcp.add_tool(tool_fn)
+        sub_app = mcp.streamable_http_app(
+            streamable_http_path=path,
+            json_response=True,
+            stateless_http=True,
+            host=host,
         )
-    return tools
+        routes.extend(sub_app.routes)
+        servers.append(mcp)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(
+        app: applications.Starlette,
+    ) -> AsyncGenerator[None]:
+        del app
+        await asyncio.to_thread(media_store.ensure_dirs)
+        try:
+            async with contextlib.AsyncExitStack() as stack:
+                await stack.enter_async_context(media_store.jobs.running())
+                for mcp in servers:
+                    await stack.enter_async_context(mcp.session_manager.run())
+                yield
+        finally:
+            await http_client.aclose()
+            if gateway_client is not None:
+                await gateway_client.close()
+
+    return applications.Starlette(routes=routes, lifespan=lifespan)
 
 
 def create_mcp(config: settings.Settings) -> mcpserver.MCPServer[object]:
-    """Create and configure the MCP server with all enabled tools."""
+    """Create a standalone MCP server with all enabled tools."""
     gateway_client = _create_gateway_client(config)
     http_client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT)
     media_store = _build_media_store(config)
@@ -175,12 +290,13 @@ def create_mcp(config: settings.Settings) -> mcpserver.MCPServer[object]:
     mcp.custom_route("/media/{kind}/{filename}", methods=["GET"])(
         media.build_media_handler(media_store),
     )
-    for tool_fn in _build_tools(
+    groups = _build_tool_groups(
         config,
         gateway_client=gateway_client,
         http_client=http_client,
         media_store=media_store,
-    ):
+    )
+    for tool_fn in groups.all_tools():
         mcp.add_tool(tool_fn)
     return mcp
 
@@ -189,19 +305,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the MCP server over streamable HTTP."""
     parser = argparse.ArgumentParser(description="mcp-server")
     parser.add_argument("--host", type=str, default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=_DEFAULT_PORT)
     args = parser.parse_args(argv)
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
         stream=sys.stderr,
     )
-    mcp = create_mcp(settings.Settings())
-    mcp.run(
-        transport="streamable-http",
-        host=args.host,
-        json_response=True,
-        stateless_http=True,
-    )
+    app = create_app(settings.Settings(), host=args.host)
+    uvicorn.run(app, host=args.host, port=args.port)
     return 0
 
 
