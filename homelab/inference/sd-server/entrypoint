@@ -25,6 +25,7 @@ set -- \
   --vae-tile-size 512 \
   --seed -1 \
   --listen-ip 0.0.0.0 \
+  --listen-port 1234 \
   --serve-html-path /usr/local/share/sd-server/index.html \
   "$@"
 
