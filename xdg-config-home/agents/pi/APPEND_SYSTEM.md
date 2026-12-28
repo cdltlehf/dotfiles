@@ -16,5 +16,5 @@ default timeout. You MUST NOT background a job with `&`. Use tmux instead:
 For a fresh-context agent, you MUST run:
 
 ```sh
-pi --print --no-session --provider "$PI_PROVIDER" --model "$PI_MODEL" "<prompt>"
+pi --print --no-session "<prompt>"
 ```

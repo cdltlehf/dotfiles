@@ -45,9 +45,9 @@ where its condition does not hold.
 
 ## Review criteria
 
-*   Before finalizing non-trivial work, agents SHOULD evaluate it with the
-    `quality-attributes` skill, fixing major findings and re-evaluating
-    until no major issues remain.
+*   Before finalizing complex or high-impact work, agents MAY evaluate it
+    with the `quality-attributes` skill, fixing major findings and
+    re-evaluating until no major issues remain.
 *   When writing or revising a decision record, agents SHOULD follow the
     `decision-records` skill.
 *   Before writing a test or verification script, agents SHOULD follow the

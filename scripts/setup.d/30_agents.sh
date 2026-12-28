@@ -55,7 +55,7 @@ if [ -n "${AGENT_MCP_URL:-}" ] && [ -n "${AGENT_MCP_API_KEY:-}" ]; then
     claude mcp add --scope user --transport http remote-tools "${AGENT_MCP_URL}" --header "Authorization: Bearer \${AGENT_MCP_API_KEY}"
   fi
 
-  # agy 1.5.5 neither takes the key by name nor expands ${VAR} in headers.
+  # agy 1.6.0 neither takes the key by name nor expands ${VAR} in headers.
   if command -v agy >/dev/null; then
     agy mcp add --header "Authorization: Bearer ${AGENT_MCP_API_KEY}" remote-tools "${AGENT_MCP_URL}"
   fi
