@@ -72,7 +72,7 @@ def test_role_scoped_endpoints_expose_only_expected_tools(
     assert "start_concat_videos" in video
     assert "start_merge_video_audio" in video
     assert "start_burn_subtitles" in video
-    assert "list_bgm_tracks" in video
+    assert "list_background_music_tracks" in video
     assert media_tools <= video
     assert "start_image_generation" not in video
     assert "start_speech_generation" not in video

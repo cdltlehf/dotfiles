@@ -74,9 +74,9 @@ class Settings(pydantic_settings.BaseSettings):
         ),
         description="Read-only directory containing preset speech voices.",
     )
-    bgm_dir: pathlib.Path = pydantic.Field(
+    background_music_dir: pathlib.Path = pydantic.Field(
         default_factory=lambda data: (
-            data["xdg_data_home"] / "mcp-server" / "bgm"
+            data["xdg_data_home"] / "mcp-server" / "background-music"
         ),
         description="Read-only directory containing preset background music.",
     )

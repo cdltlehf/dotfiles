@@ -753,9 +753,9 @@ def test_start_mix_audio_ducking_and_plain(tmp_path: pathlib.Path) -> None:
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
     narr_id = "0123456789abcdef0123456789abcdef"
-    bgm_id = "fedcba9876543210fedcba9876543210"
+    background_music_id = "fedcba9876543210fedcba9876543210"
     narr_path = audio_dir / f"{narr_id}.wav"
-    bgm_path = audio_dir / f"{bgm_id}.wav"
+    background_music_path = audio_dir / f"{background_music_id}.wav"
 
     store = media.MediaStore(
         allowed_hosts=frozenset({"localhost"}),
@@ -787,7 +787,7 @@ def test_start_mix_audio_ducking_and_plain(tmp_path: pathlib.Path) -> None:
                 "lavfi",
                 "-i",
                 "sine=frequency=220:duration=0.4",
-                str(bgm_path),
+                str(background_music_path),
             )
             async with store.jobs.running():
                 ducked = await _call_structured(
@@ -795,7 +795,7 @@ def test_start_mix_audio_ducking_and_plain(tmp_path: pathlib.Path) -> None:
                     "start_mix_audio",
                     {
                         "narration": narr_id,
-                        "bgm": bgm_id,
+                        "background_music": background_music_id,
                         "wait_seconds": 10.0,
                     },
                 )
@@ -822,9 +822,9 @@ def test_start_mix_audio_ducking_and_plain(tmp_path: pathlib.Path) -> None:
                     "start_mix_audio",
                     {
                         "narration": narr_id,
-                        "bgm": bgm_id,
+                        "background_music": background_music_id,
                         "options": {
-                            "bgm_volume": 0.2,
+                            "background_music_volume": 0.2,
                             "ducking": False,
                             "fade_out_seconds": 0.0,
                         },
@@ -839,7 +839,9 @@ def test_start_mix_audio_ducking_and_plain(tmp_path: pathlib.Path) -> None:
     asyncio.run(run())
 
 
-def test_list_bgm_tracks_and_mix_preset(tmp_path: pathlib.Path) -> None:
+def test_list_background_music_tracks_and_mix_preset(
+    tmp_path: pathlib.Path,
+) -> None:
     store = media.MediaStore(
         media_dir=tmp_path,
         public_url="https://mcp.example.test",
@@ -847,11 +849,11 @@ def test_list_bgm_tracks_and_mix_preset(tmp_path: pathlib.Path) -> None:
     )
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
-    bgm_dir = tmp_path / "bgm"
-    bgm_dir.mkdir()
+    background_music_dir = tmp_path / "background_music"
+    background_music_dir.mkdir()
     narr_id = "0123456789abcdef0123456789abcdef"
     secret_file = tmp_path / "secret.wav"
-    server = mcpserver.MCPServer("test-bgm")
+    server = mcpserver.MCPServer("test-background_music")
 
     async def run() -> None:
         await media.run_process(
@@ -870,7 +872,7 @@ def test_list_bgm_tracks_and_mix_preset(tmp_path: pathlib.Path) -> None:
             "lavfi",
             "-i",
             "sine=frequency=220:duration=0.4",
-            str(bgm_dir / "upbeat.wav"),
+            str(background_music_dir / "upbeat.wav"),
         )
         await media.run_process(
             "ffmpeg",
@@ -881,19 +883,26 @@ def test_list_bgm_tracks_and_mix_preset(tmp_path: pathlib.Path) -> None:
             "sine=frequency=330:duration=0.4",
             str(secret_file),
         )
-        (bgm_dir / "ATTRIBUTION.md").write_text("notes\n", encoding="utf-8")
-        (bgm_dir / "bad name.wav").write_bytes(b"ignored")
+        (background_music_dir / "ATTRIBUTION.md").write_text(
+            "notes\n",
+            encoding="utf-8",
+        )
+        (background_music_dir / "bad name.wav").write_bytes(b"ignored")
 
         http_client = httpx.AsyncClient()
         try:
             for tool_fn in audio.build_concat_tools(
                 store,
                 http_client,
-                bgm_dir=bgm_dir,
+                background_music_dir=background_music_dir,
             ):
                 server.add_tool(tool_fn)
             async with store.jobs.running():
-                listed = await _call_structured(server, "list_bgm_tracks", {})
+                listed = await _call_structured(
+                    server,
+                    "list_background_music_tracks",
+                    {},
+                )
                 assert listed == {"tracks": ["upbeat"]}
 
                 mixed = await _call_structured(
@@ -901,7 +910,7 @@ def test_list_bgm_tracks_and_mix_preset(tmp_path: pathlib.Path) -> None:
                     "start_mix_audio",
                     {
                         "narration": narr_id,
-                        "bgm": "upbeat",
+                        "background_music": "upbeat",
                         "wait_seconds": 10.0,
                     },
                 )
@@ -913,7 +922,7 @@ def test_list_bgm_tracks_and_mix_preset(tmp_path: pathlib.Path) -> None:
                     "start_mix_audio",
                     {
                         "narration": narr_id,
-                        "bgm": "../secret",
+                        "background_music": "../secret",
                         "wait_seconds": 10.0,
                     },
                 )

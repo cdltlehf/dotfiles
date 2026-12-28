@@ -139,7 +139,7 @@ def _build_tool_groups(
     concat_tools = audio.build_concat_tools(
         media_store,
         http_client,
-        bgm_dir=config.bgm_dir,
+        background_music_dir=config.background_music_dir,
     )
     audio_tools: list[tool.Tool] = [*concat_tools]
     image_list: list[tool.Tool] = []

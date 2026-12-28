@@ -61,56 +61,58 @@ _GAP_SECONDS_FIELD = pydantic.Field(
 _NARRATION_FIELD = pydantic.Field(
     description="Primary narration audio URL or completed audio ID.",
 )
-_BGM_FIELD = pydantic.Field(
+_BACKGROUND_MUSIC_FIELD = pydantic.Field(
     description=(
-        "Background music: preset name from list_bgm_tracks, HTTP/HTTPS URL, "
+        "Background music: preset name from list_background_music_tracks, HTTP/HTTPS URL, "
         "or completed audio ID."
     ),
 )
-_BGM_EXTENSIONS: Final[tuple[str, ...]] = (
+_BACKGROUND_MUSIC_EXTENSIONS: Final[tuple[str, ...]] = (
     ".wav",
     ".mp3",
     ".ogg",
     ".flac",
     ".m4a",
 )
-_BGM_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(
+_BACKGROUND_MUSIC_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
 )
 
 
-class BgmTrackList(pydantic.BaseModel):
+class BackgroundMusicTrackList(pydantic.BaseModel):
     """Represents preset background music tracks available for mixing."""
 
     tracks: list[str]
 
 
-def _list_bgm_tracks(bgm_dir: pathlib.Path | None) -> list[str]:
-    if bgm_dir is None or not bgm_dir.is_dir():
+def _list_background_music_tracks(
+    background_music_dir: pathlib.Path | None,
+) -> list[str]:
+    if background_music_dir is None or not background_music_dir.is_dir():
         return []
     names = {
         path.stem
-        for path in bgm_dir.iterdir()
+        for path in background_music_dir.iterdir()
         if path.is_file()
-        and path.suffix.lower() in _BGM_EXTENSIONS
-        and _BGM_NAME_PATTERN.match(path.stem)
+        and path.suffix.lower() in _BACKGROUND_MUSIC_EXTENSIONS
+        and _BACKGROUND_MUSIC_NAME_PATTERN.match(path.stem)
     }
     return sorted(names, key=str.casefold)
 
 
-def _find_bgm_track(
-    bgm_dir: pathlib.Path | None,
+def _find_background_music_track(
+    background_music_dir: pathlib.Path | None,
     name: str,
 ) -> pathlib.Path | None:
     if (
-        bgm_dir is None
-        or not _BGM_NAME_PATTERN.match(name)
-        or not bgm_dir.is_dir()
+        background_music_dir is None
+        or not _BACKGROUND_MUSIC_NAME_PATTERN.match(name)
+        or not background_music_dir.is_dir()
     ):
         return None
-    root = bgm_dir.resolve()
-    for ext in _BGM_EXTENSIONS:
-        candidate = (bgm_dir / f"{name}{ext}").resolve()
+    root = background_music_dir.resolve()
+    for ext in _BACKGROUND_MUSIC_EXTENSIONS:
+        candidate = (background_music_dir / f"{name}{ext}").resolve()
         if candidate.parent == root and candidate.is_file():
             return candidate
     return None
@@ -119,7 +121,7 @@ def _find_bgm_track(
 class MixAudioOptions(pydantic.BaseModel):
     """Options for mixing narration audio with background music."""
 
-    bgm_volume: float = pydantic.Field(
+    background_music_volume: float = pydantic.Field(
         default=0.15,
         gt=0.0,
         le=2.0,
@@ -128,7 +130,7 @@ class MixAudioOptions(pydantic.BaseModel):
     ducking: bool = pydantic.Field(
         default=True,
         description=(
-            "Lower BGM automatically while narration plays via sidechain "
+            "Lower background music automatically while narration plays via sidechain "
             "compression."
         ),
     )
@@ -136,7 +138,7 @@ class MixAudioOptions(pydantic.BaseModel):
         default=1.5,
         ge=0.0,
         le=30.0,
-        description="Fade-out duration in seconds at the end of the BGM track.",
+        description="Fade-out duration in seconds at the end of the background music track.",
     )
 
 
@@ -225,7 +227,7 @@ async def probe_audio_duration(path: pathlib.Path) -> float:
 
 def _build_mix_audio_command(
     narration_path: pathlib.Path,
-    bgm_path: pathlib.Path,
+    background_music_path: pathlib.Path,
     rendered: pathlib.Path,
     fmt: tuple[int, str, float],
     options: MixAudioOptions,
@@ -237,36 +239,36 @@ def _build_mix_audio_command(
         if fade > 0.0
         else ""
     )
-    bgm_chain = (
+    background_music_chain = (
         f"[1:a]aresample={sample_rate},"
         f"aformat=channel_layouts={channel_layout},"
-        f"volume={options.bgm_volume:.6f},"
-        f"atrim=0:{duration:.6f},asetpts=PTS-STARTPTS{fade_filter}[bgm_base]"
+        f"volume={options.background_music_volume:.6f},"
+        f"atrim=0:{duration:.6f},asetpts=PTS-STARTPTS{fade_filter}[background_music_base]"
     )
     narr_base = (
         f"[0:a]aresample={sample_rate},aformat=channel_layouts={channel_layout}"
     )
     if options.ducking:
         duck_filter = (
-            "[bgm_base][sc]sidechaincompress="
-            "threshold=0.03:ratio=6:attack=20:release=250[bgm]"
+            "[background_music_base][sc]sidechaincompress="
+            "threshold=0.03:ratio=6:attack=20:release=250[background_music]"
         )
         amix = (
-            "[narr][bgm]amix=inputs=2:duration=first:"
+            "[narr][background_music]amix=inputs=2:duration=first:"
             "dropout_transition=0:normalize=0[aout]"
         )
         filters = [
             f"{narr_base},asplit=2[narr][sc]",
-            bgm_chain,
+            background_music_chain,
             duck_filter,
             amix,
         ]
     else:
         amix = (
-            "[narr][bgm_base]amix=inputs=2:duration=first:"
+            "[narr][background_music_base]amix=inputs=2:duration=first:"
             "dropout_transition=0:normalize=0[aout]"
         )
-        filters = [f"{narr_base}[narr]", bgm_chain, amix]
+        filters = [f"{narr_base}[narr]", background_music_chain, amix]
     return [
         "ffmpeg",
         "-y",
@@ -275,7 +277,7 @@ def _build_mix_audio_command(
         "-stream_loop",
         "-1",
         "-i",
-        str(bgm_path),
+        str(background_music_path),
         "-filter_complex",
         ";".join(filters),
         "-map",
@@ -288,7 +290,7 @@ def _build_mix_audio_command(
 class _MixAudioArgs:
     sources: tuple[str, str]
     options: MixAudioOptions
-    bgm_dir: pathlib.Path | None = None
+    background_music_dir: pathlib.Path | None = None
 
 
 async def _mix_audio_files(
@@ -297,7 +299,7 @@ async def _mix_audio_files(
     output_path: pathlib.Path,
     args: _MixAudioArgs,
 ) -> None:
-    narration, bgm = args.sources
+    narration, background_music = args.sources
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         narration_path = await media.fetch_media_file(
@@ -310,15 +312,18 @@ async def _mix_audio_files(
             ),
             tmp,
         )
-        preset_bgm = _find_bgm_track(args.bgm_dir, bgm)
-        if preset_bgm is not None:
-            bgm_path = preset_bgm
+        preset_background_music = _find_background_music_track(
+            args.background_music_dir,
+            background_music,
+        )
+        if preset_background_music is not None:
+            background_music_path = preset_background_music
         else:
-            bgm_path = await media.fetch_media_file(
+            background_music_path = await media.fetch_media_file(
                 store,
                 http_client,
                 media.FetchMediaArgs(
-                    source=bgm,
+                    source=background_music,
                     expected_kind="audio",
                     max_bytes=media.MAX_AUDIO_BYTES,
                 ),
@@ -329,7 +334,7 @@ async def _mix_audio_files(
         rendered = tmp / "output.wav"
         cmd = _build_mix_audio_command(
             narration_path,
-            bgm_path,
+            background_music_path,
             rendered,
             (sample_rate, channel_layout, duration),
             args.options,
@@ -542,14 +547,17 @@ def build_concat_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
     *,
-    bgm_dir: pathlib.Path | None = None,
+    background_music_dir: pathlib.Path | None = None,
 ) -> tuple[tool.Tool, ...]:
-    """Build local FFmpeg audio concatenation, BGM listing, and mixing tools."""
+    """Build FFmpeg audio concat, background music listing, and mixing tools."""
 
-    async def list_bgm_tracks() -> BgmTrackList:
+    async def list_background_music_tracks() -> BackgroundMusicTrackList:
         """List preset background music track names available for mixing."""
-        tracks = await asyncio.to_thread(_list_bgm_tracks, bgm_dir)
-        return BgmTrackList(tracks=tracks)
+        tracks = await asyncio.to_thread(
+            _list_background_music_tracks,
+            background_music_dir,
+        )
+        return BackgroundMusicTrackList(tracks=tracks)
 
     async def start_concat_audio(
         audios: Annotated[list[str], _AUDIO_LIST_FIELD],
@@ -581,13 +589,13 @@ def build_concat_tools(
 
     async def start_mix_audio(
         narration: Annotated[str, _NARRATION_FIELD],
-        bgm: Annotated[str, _BGM_FIELD],
+        background_music: Annotated[str, _BACKGROUND_MUSIC_FIELD],
         *,
         options: MixAudioOptions | None = None,
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
-        """Mix narration with looping BGM (ducking and fade-out)."""
+        """Mix narration with looping background music (duck and fade-out)."""
         opts = options or MixAudioOptions()
         job_id, output_path = media.allocate_artifact(store, "audio")
         work = _mix_audio_files(
@@ -595,9 +603,9 @@ def build_concat_tools(
             http_client,
             output_path,
             _MixAudioArgs(
-                sources=(narration, bgm),
+                sources=(narration, background_music),
                 options=opts,
-                bgm_dir=bgm_dir,
+                background_music_dir=background_music_dir,
             ),
         )
         return await media.submit_job(
@@ -612,4 +620,4 @@ def build_concat_tools(
             ),
         )
 
-    return (list_bgm_tracks, start_concat_audio, start_mix_audio)
+    return (list_background_music_tracks, start_concat_audio, start_mix_audio)
