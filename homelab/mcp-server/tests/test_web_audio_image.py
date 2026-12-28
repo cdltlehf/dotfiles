@@ -329,9 +329,12 @@ def test_speech_generation_chains_previous_reference(
                 server,
                 "start_speech_generation",
                 {
-                    "text": f"{first} {second} {third}",
+                    "text": f"{first} {second}\n\n{third}",
                     "voice": "custom",
-                    "options": {"gap_seconds": 0.2},
+                    "options": {
+                        "gap_seconds": 0.2,
+                        "paragraph_gap_seconds": 0.6,
+                    },
                 },
             )
             res = await _call_structured(
@@ -340,7 +343,11 @@ def test_speech_generation_chains_previous_reference(
                 {"job_id": started["job_id"]},
             )
         assert res["status"] == "completed"
-        assert (audio_dir / f"{started['job_id']}.wav").is_file()
+        output_wav = audio_dir / f"{started['job_id']}.wav"
+        assert output_wav.is_file()
+        with wave.open(str(output_wav), "rb") as wf:
+            duration = wf.getnframes() / wf.getframerate()
+        assert duration == pytest.approx(0.5 + 0.4 + 0.3 + 0.2 + 0.6, abs=0.02)
         assert "speaker_ref_b64" not in captured[0]
         assert captured[0]["voice"] == "custom"
         assert (

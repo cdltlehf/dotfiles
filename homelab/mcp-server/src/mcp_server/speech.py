@@ -24,10 +24,12 @@ _SPEECH_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
     openai.OpenAIError,
     ValueError,
 )
+_PARAGRAPH_SPLIT_PATTERN: Final[re.Pattern[str]] = re.compile(r"\n+")
 _SENTENCE_SPLIT_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"(?<=[.!?。\uff01\uff1f])\s+|\n+",
+    r"(?<=[.!?。\uff01\uff1f])\s+",
 )
-_DEFAULT_CHUNK_GAP_SECONDS: Final[float] = 0.2
+_DEFAULT_SENTENCE_GAP_SECONDS: Final[float] = 0.4
+_DEFAULT_PARAGRAPH_GAP_SECONDS: Final[float] = 0.8
 _VOICE_EXTENSIONS: Final[tuple[str, ...]] = (
     ".wav",
     ".mp3",
@@ -58,10 +60,16 @@ class SpeechOptions(pydantic.BaseModel):
     """Optional pacing controls for speech synthesis."""
 
     gap_seconds: float = pydantic.Field(
-        default=_DEFAULT_CHUNK_GAP_SECONDS,
+        default=_DEFAULT_SENTENCE_GAP_SECONDS,
         ge=0.0,
         le=2.0,
         description="Optional silence gap in seconds inserted between sentences.",
+    )
+    paragraph_gap_seconds: float = pydantic.Field(
+        default=_DEFAULT_PARAGRAPH_GAP_SECONDS,
+        ge=0.0,
+        le=5.0,
+        description="Optional silence gap in seconds inserted between paragraphs.",
     )
 
 
@@ -86,7 +94,8 @@ class _SynthesisRequest:
     lang: str | None = None
     speaker_ref: bytes | None = None
     speaker_ref_text: str | None = None
-    gap_seconds: float = _DEFAULT_CHUNK_GAP_SECONDS
+    gap_seconds: float = _DEFAULT_SENTENCE_GAP_SECONDS
+    paragraph_gap_seconds: float = _DEFAULT_PARAGRAPH_GAP_SECONDS
 
 
 def _find_voice_audio(
@@ -138,14 +147,30 @@ def _read_preset_voice(
     return audio_bytes, transcript
 
 
-def _split_sentences(text: str) -> list[str]:
-    stripped = text.strip()
-    if not stripped:
-        return []
-    parts = [
-        p.strip() for p in _SENTENCE_SPLIT_PATTERN.split(stripped) if p.strip()
-    ]
-    return parts or [stripped]
+def _split_paragraphs_and_sentences(
+    text: str,
+    *,
+    sentence_gap: float,
+    paragraph_gap: float,
+) -> tuple[list[str], list[float]]:
+    chunks: list[str] = []
+    gaps: list[float] = []
+    for raw_paragraph in _PARAGRAPH_SPLIT_PATTERN.split(text.strip()):
+        paragraph = raw_paragraph.strip()
+        if not paragraph:
+            continue
+        sentences = [
+            part.strip()
+            for part in _SENTENCE_SPLIT_PATTERN.split(paragraph)
+            if part.strip()
+        ]
+        if not sentences:
+            continue
+        if chunks:
+            gaps.append(paragraph_gap)
+        chunks.extend(sentences)
+        gaps.extend([sentence_gap] * (len(sentences) - 1))
+    return chunks, gaps
 
 
 async def _synthesize_and_save(
@@ -153,8 +178,12 @@ async def _synthesize_and_save(
     output_path: pathlib.Path,
     request: _SynthesisRequest,
 ) -> None:
-    chunks = _split_sentences(request.text) or [request.text.strip()]
-    if len(chunks) == 1:
+    chunks, gaps = _split_paragraphs_and_sentences(
+        request.text,
+        sentence_gap=request.gap_seconds,
+        paragraph_gap=request.paragraph_gap_seconds,
+    )
+    if len(chunks) <= 1:
         await _synthesize_single(backend, output_path, request)
         return
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -185,7 +214,7 @@ async def _synthesize_and_save(
         await audio.concat_local_audio_files(
             chunk_paths,
             rendered,
-            gap_seconds=request.gap_seconds,
+            gap_durations=gaps,
         )
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
@@ -279,6 +308,7 @@ def build_tools(
                 voice=voice,
                 lang=language,
                 gap_seconds=resolved_options.gap_seconds,
+                paragraph_gap_seconds=resolved_options.paragraph_gap_seconds,
             ),
         )
         return await media.submit_job(

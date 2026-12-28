@@ -2,6 +2,7 @@
 """Audio transcription, translation, and concatenation tools for mcp-server."""
 
 import asyncio
+from collections.abc import Sequence
 import dataclasses
 import json
 import pathlib
@@ -346,16 +347,21 @@ async def _mix_audio_files(
 def _build_audio_concat_command(
     clip_paths: list[pathlib.Path],
     rendered: pathlib.Path,
-    gap_seconds: float,
+    gap_durations: Sequence[float],
     sample_rate: int,
     channel_layout: str,
 ) -> list[str]:
+    if len(gap_durations) != len(clip_paths) - 1:
+        msg = "gap_durations must have length len(clip_paths) - 1."
+        raise ValueError(msg)
     cmd = ["ffmpeg", "-y"]
     filters: list[str] = []
     last = len(clip_paths) - 1
     for index, clip_path in enumerate(clip_paths):
         cmd.extend(["-i", str(clip_path)])
-        gap = f",apad=pad_dur={gap_seconds:.6f}" if index < last else ""
+        gap = (
+            f",apad=pad_dur={gap_durations[index]:.6f}" if index < last else ""
+        )
         filters.append(
             f"[{index}:a]aresample={sample_rate},"
             f"aformat=channel_layouts={channel_layout}{gap}[a{index}]",
@@ -377,13 +383,19 @@ async def concat_local_audio_files(
     output_path: pathlib.Path,
     *,
     gap_seconds: float = 0.0,
+    gap_durations: Sequence[float] | None = None,
 ) -> None:
     """Concatenate local audio files into a single WAV at ``output_path``."""
     sample_rate, channel_layout = await _probe_audio_format(clip_paths[0])
+    resolved_gaps = (
+        gap_durations
+        if gap_durations is not None
+        else [gap_seconds] * (len(clip_paths) - 1)
+    )
     cmd = _build_audio_concat_command(
         clip_paths,
         output_path,
-        gap_seconds,
+        resolved_gaps,
         sample_rate,
         channel_layout,
     )
