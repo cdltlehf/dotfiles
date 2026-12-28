@@ -4,4 +4,4 @@
 
 .PHONY: defaults-diff
 defaults-diff: ## Diff the macOS defaults against the repository
-	@./scripts/defaults-diff
+	@./scripts/defaults_diff

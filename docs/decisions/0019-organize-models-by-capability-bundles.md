@@ -40,7 +40,7 @@ Chosen option: "Name capabilities by role (`chat`, `embeddings`, `tts`, `stt`, `
 
 ### Consequences
 
-* Good, because `homelab/scripts/models-download` and the server entrypoints share one uniform bundle convention across all five capabilities.
+* Good, because `homelab/scripts/models_download` and the server entrypoints share one uniform bundle convention across all five capabilities.
 * Good, because real weight files keep upstream filenames under `bundles/` or `components/`, while containers see vendor-neutral role links inside `:ro` mounts.
 * Bad, because existing host model directories and local profile variables (`SELFHOST_RESPONSES_MODEL`, `SELFHOST_SPEECH_MODEL`, `SELFHOST_TRANSCRIPTIONS_MODEL`, `SELFHOST_IMAGE_GENERATIONS_MODEL`) must be migrated once.
 

@@ -9,5 +9,5 @@ set -o errexit
 BASE_URL="https://raw.githubusercontent.com/sijow/mono-math/main/public/samples"
 
 for sample in 01 02 03 04 05 06 07 08 09 10 11 12; do
-  fetch-with-cache "${BASE_URL}/${sample}.txt"
+  fetch_with_cache "${BASE_URL}/${sample}.txt"
 done
