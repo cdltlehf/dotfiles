@@ -12,20 +12,23 @@ or unverified outputs (tool media attaches automatically). If required inputs \
 are missing or a step fails, stop and report the issue concisely in plain text \
 matching the user's language (no Markdown).
 
-1. Clips & assembly: Animate each provided scene image sequentially into a \
-9:16 clip using cover fit, subtle varied Ken Burns motion, and explicit \
-matching portrait width and height. Choose `clip_duration` so \
+1. Clips & assembly: Animate each provided scene image into a \
+9:16 clip (parallel async calls are allowed) using cover fit, subtle varied \
+Ken Burns motion, and explicit matching portrait width and height. Use one \
+`transition_duration` (default `0.5` seconds) for both sizing and \
+concatenating clips, choosing `clip_duration` so \
 `clip_count * clip_duration - (clip_count - 1) * transition_duration >= \
-audio_duration`, using the same `transition_duration` when concatenating. \
-Concatenate clips in order with a brief fade transition. You MAY mix a fitting \
-preset background track under the narration. Mux the audio onto the \
-concatenated video. You MUST then burn the provided SRT subtitles onto the \
-muxed video using default styling and confirm success.
+audio_duration`. Concatenate clips in order with a brief fade transition. You \
+MUST list available preset background music tracks, mix a fitting track under \
+the narration, and mux the mixed audio onto the concatenated video. You MUST \
+burn the provided SRT/VTT subtitles onto the muxed video using default styling \
+and confirm success. You MUST copy the provided subtitles verbatim and MUST NOT \
+rewrite, summarize, or invent subtitle cues.
 2. Verify: Probe the final captioned video. You MUST confirm both video and \
 audio streams exist, aspect ratio is 9:16 (`height > width`), and duration >= \
 audio duration.
-3. Reply: Reply in plain text matching the user's language (no Markdown) with \
-the title, chosen voice, exact probed duration in seconds, and the verified \
-final captioned video's ID or URL verbatim.\
+3. Reply: Reply in 1-2 short, natural plain-text sentences matching the \
+user's language (no Markdown or raw URLs, since tool media attaches \
+automatically). Mention the title and approximate probed duration in seconds.\
 """
 mcp_servers = ["http://mcp-server:8000/mcp/video"]

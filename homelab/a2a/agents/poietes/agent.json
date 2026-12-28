@@ -1,6 +1,6 @@
 {
   "name": "poietes",
-  "description": "Dedicated vertical 9:16 short-form video producer combining research, voiceover, visuals, assembly, and captions.",
+  "description": "Vertical 9:16 short-form video assembler and verifier that animates provided scene images, mixes background music with narration, burns provided SRT subtitles verbatim, and probes the final video.",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
@@ -18,8 +18,8 @@
     {
       "id": "poietes",
       "name": "poietes",
-      "description": "End-to-end 9:16 short-form video production pipeline.",
-      "tags": ["poietes", "shorts", "video", "tts", "mcp"]
+      "description": "Assembles provided images, voiceover audio, and SRT subtitles into a verified 9:16 short-form video with Ken Burns motion, background music mixing, and burned-in captions.",
+      "tags": ["poietes", "shorts", "video", "assembly", "subtitles", "bgm"]
     }
   ]
 }
