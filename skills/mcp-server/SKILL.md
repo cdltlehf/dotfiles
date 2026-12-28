@@ -26,7 +26,7 @@ Project instructions take precedence over these conventions. Key words
     `Options`/`Args`/`Params` distinctions).
 *   Tools SHOULD group cohesive optional parameters into an `*Options` model
     rather than exceeding function-signature lint limits or adding
-    lint-suppression comments (such as `# noqa`).
+    lint-suppression comments (such as `# ruff: ignore[...]`).
 
 ## Surface review procedure
 
