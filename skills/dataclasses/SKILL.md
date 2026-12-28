@@ -1,16 +1,32 @@
 ---
 name: dataclasses
-description: Conventions for Python dataclasses. Use when defining or reviewing dataclasses.
+description: Conventions for Python dataclasses. Use when defining or reviewing @dataclass types, including frozen, slots, kw_only, or replace.
 ---
 
 # Dataclasses
 
 Project instructions take precedence over these conventions.
 
-*   Data-only dataclasses SHOULD set `frozen=True`.
-*   Dataclasses SHOULD set `slots=True` unless dynamic attributes or `__dict__`
-    are required.
-*   Dataclasses SHOULD set `kw_only=True`; when positional construction suffices,
-    prefer a `tuple`.
-*   Use `dataclasses` for trusted internal data structures and Pydantic for
-    external boundary validation.
+*   Dataclasses SHOULD set `frozen=True`; a mutable dataclass MUST have a
+    stated need.
+*   Dataclasses SHOULD set `kw_only=True`; for short fixed positional data, use
+    `typing.NamedTuple`.
+*   Dataclasses SHOULD set `slots=True`, except when
+    `functools.cached_property`, weak references, or dynamic attributes are
+    required.
+*   Frozen dataclass fields SHOULD use immutable containers (`tuple[T, ...]`,
+    `frozenset[T]`, `Mapping[K, V]`).
+*   Related values MUST live in one element type, not in index-aligned parallel
+    sequences.
+*   Modified copies of frozen instances SHOULD use `dataclasses.replace`.
+*   Secret fields MUST set `repr=False`.
+*   Dataclasses SHOULD hold data and simple derived values; I/O and
+    orchestration belong elsewhere.
+*   Dataclasses SHOULD hold trusted internal data; external boundary data
+    SHOULD be validated with Pydantic (see the `pydantic` skill).
+
+## References
+
+*   [Dataclass conventions](references/dataclass.py): decorator options,
+    immutable fields, secret field, `replace`, and the parallel-sequence
+    alternative
