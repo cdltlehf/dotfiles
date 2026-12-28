@@ -43,6 +43,34 @@
     box-shadow: none;
   }
 
+  button[data-icon] {
+    flex-shrink: 0;
+    min-width: 1.5rem;
+    min-height: 1.5rem;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font-weight: 400;
+  }
+
+  button[data-icon]:is(:disabled, [aria-disabled="true"]) {
+    border: none;
+    background: transparent;
+    color: var(--subtle);
+    opacity: 0.4;
+  }
+
+  button[data-icon]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+    box-shadow: none;
+    opacity: 1;
+    color: var(--subtle);
+  }
+
+  button[data-destructive][data-icon] {
+    background: transparent;
+  }
+
   /* ==========================================================================
      Tooltips & Badges
      ========================================================================== */
@@ -132,12 +160,13 @@
   }
 
   nav[data-breadcrumb] > ol > li + li::before {
-    content: "/";
+    content: "/" / "";
     color: var(--subtle);
     user-select: none;
   }
 
-  nav[data-breadcrumb] [aria-current="page"] {
+  nav[data-breadcrumb] [aria-current="page"],
+  body > header > nav[data-breadcrumb] a[aria-current="page"] {
     color: var(--fg);
     font-weight: 600;
     text-decoration: none;
@@ -187,7 +216,9 @@
 
   fieldset[data-segmented] {
     display: inline-flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
     width: auto;
     margin-block: 1em;
     padding: 0;
@@ -242,6 +273,12 @@
     cursor: default;
   }
 
+  fieldset[data-segmented]
+    > label:has(> input:checked:is(:disabled, [aria-disabled="true"])) {
+    background: var(--base02);
+    color: var(--subtle);
+  }
+
   fieldset[data-segmented] > label:has(> input:focus-visible) {
     z-index: 1;
     outline: 2px solid var(--fg);
@@ -253,11 +290,107 @@
     outline-offset: -4px;
   }
 
-  @media (forced-colors: active) {
-    [data-banner] {
-      border-inline-start-width: 3px;
-    }
+  /* ==========================================================================
+     Copy Box & Reveal Input
+     ========================================================================== */
 
+  button[data-copy-box] {
+    justify-content: space-between;
+    width: 100%;
+    min-height: 2rem;
+    padding: var(--space-1) var(--space-2);
+    border: var(--rule);
+    background: var(--bg-subtle);
+    color: var(--fg);
+    font-family: inherit;
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    text-align: left;
+    transition: border-color 0.15s ease;
+  }
+
+  button[data-copy-box]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+    border-color: var(--fg);
+    box-shadow: inset 0 0 0 1px var(--fg);
+  }
+
+  button[data-copy-box] > code {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  button[data-copy-box] > :last-child:not(code) {
+    flex-shrink: 0;
+    color: var(--subtle);
+  }
+
+  input[data-reveal-on-hover] {
+    background: var(--bg-subtle);
+    font-family: ui-monospace, monospace;
+  }
+
+  /* ==========================================================================
+     List Layouts (Cards & Rows)
+     ========================================================================== */
+
+  ul:where([data-layout="cards"], [data-layout="row"]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  ul:where([data-layout="cards"], [data-layout="row"]) > li {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: var(--rule);
+  }
+
+  ul[data-layout="row"] > li {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  ul[data-layout="row"] > li > p {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  ul[data-layout="row"] > li > :not(p) {
+    flex-shrink: 0;
+  }
+
+  ul[data-layout="cards"] > li > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  ul[data-layout="cards"] > li > header > h3 {
+    min-width: 0;
+    margin: 0;
+    color: var(--fg);
+    font-size: var(--text-sm);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  ul[data-layout="cards"] > li > header > :not(h3) {
+    flex-shrink: 0;
+  }
+
+  ul[data-layout="cards"] > li dd + dt {
+    margin-top: var(--space-2);
+  }
+
+  @media (forced-colors: active) {
     fieldset[data-segmented] > label:has(> input:checked) {
       background: SelectedItem;
       color: SelectedItemText;
