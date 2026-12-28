@@ -11,9 +11,14 @@ over these conventions. Key words (`SHOULD`, `SHOULD NOT`, `MAY`) follow
 
 ## Casing
 
-*   **Code identifiers:** follow the style guide the project adopts, else the
-    [Google Style Guide][google-style-guides] for the language. Where it is
-    silent on acronyms, treat them as words (`HttpServer`, `userId`).
+*   **Code identifiers:** follow the project's style guide, else the
+    [Google Style Guide][google-style-guides] or the language's official guide.
+    Acronym casing differs by language (`HTTPServer` vs. `HttpServer`); follow
+    that guide and keep one form per codebase.
+*   **File names:** source files, executables included, follow the language's
+    style guide, such as underscores in shell and Python (`make_template`);
+    other files and directories use lowercase with hyphens ([Google developer
+    docs][google-filenames]). Names fixed by a tool, such as Git hooks, stay.
 *   **Environment variables:** `UPPER_SNAKE_CASE`.
 *   **Wire fields:** follow the casing an API already uses. Protocol Buffers
     fields are `lower_snake_case` ([AIP-140][aip-140]) and map to
@@ -140,6 +145,7 @@ over these conventions. Key words (`SHOULD`, `SHOULD NOT`, `MAY`) follow
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [effective-go]: https://go.dev/doc/effective_go
 [gnu-options]: https://www.gnu.org/prep/standards/html_node/Option-Table.html
+[google-filenames]: https://developers.google.com/style/filenames
 [google-htmlcss]: https://google.github.io/styleguide/htmlcssguide.html
 [google-style-guides]: https://google.github.io/styleguide/
 [proto-json]: https://protobuf.dev/programming-guides/json/
