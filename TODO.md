@@ -15,9 +15,7 @@
         recommending `git flow init --preset=github --shared` when
         `git-flow-next` is present, should read the curated tool profile.
 
-## 7. Homelab TTS alignment & image rebuild
+## 7. Homelab image rebuild
 
-*   [ ] Reconcile original TTS script text with Whisper timestamps (forced
-        alignment) if exact intra-sentence SRT timing is needed.
 *   [ ] Rebuild `sd-server` cleanly when convenient so the running container
         picks up the updated `entrypoint` (`SCHEDULER` support).
