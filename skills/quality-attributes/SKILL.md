@@ -11,7 +11,8 @@ evaluation unless asked.
 
 ## Dimensions
 
-Apply the dimensions relevant to the target:
+Apply every dimension relevant to the target (mark inapplicable ones `N/A`
+with a brief reason):
 
 *   **`#suitable`:** functional correctness, completeness, and fit for stated
     requirements without expanding scope.
@@ -55,7 +56,7 @@ Apply the dimensions relevant to the target:
         that do not change correctness, behavior, or comprehension.
 3.  **Verify:** check each finding against the workspace or stated requirements
     before reporting it; drop refuted findings and label unverifiable ones.
-4.  **Report:** concrete findings by dimension, and which relevant dimensions
-    were checked without findings.
+4.  **Report:** for each applicable dimension, list concrete findings or a
+    brief reason why the target satisfies it—do not report bare `PASS`.
 
 [arc42-q42]: https://quality.arc42.org/
