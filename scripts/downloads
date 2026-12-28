@@ -22,10 +22,10 @@ readonly TEMPLATES_DIR="${BASE_DIR}/xdg-templates-dir"
 readonly MADR="https://raw.githubusercontent.com/adr/madr/4.0.0/template"
 readonly H5BP="https://raw.githubusercontent.com/h5bp/html5-boilerplate/v9.0.1"
 # snapshot:github:gnachman/iTerm2-shell-integration@main
-readonly ITERM2_COMMIT="ef4c5d42c6602311a3361844775c22c67c3b3c5b"
+readonly ITERM2_COMMIT="ce269a25e2555bc16b12b42d3f8cc1250e86eab2"
 readonly ITERM2="https://raw.githubusercontent.com/gnachman/iTerm2-shell-integration/${ITERM2_COMMIT}"
 # snapshot:github:ThomasDickey/xterm-snapshots@master
-readonly XTERM_COMMIT="fe8ad111b0c8da7193a055341890a4703d49cd2f"
+readonly XTERM_COMMIT="1a584f73eb983ef0041b9325c22930afbdac1a53"
 readonly XTERM="https://raw.githubusercontent.com/ThomasDickey/xterm-snapshots/${XTERM_COMMIT}"
 # snapshot:github:robertknight/konsole@master
 readonly KONSOLE_COMMIT="aeb966fc2bbc798ad7e90ce2da3cd419c0900715"

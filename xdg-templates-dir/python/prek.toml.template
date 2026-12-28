@@ -40,7 +40,7 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/commitizen-tools/commitizen"
-rev = "v4.20.1"
+rev = "v4.21.2"
 hooks = [
   {open} id = "commitizen" {close},
   {open} id = "commitizen-branch", stages = ["pre-push"] {close},

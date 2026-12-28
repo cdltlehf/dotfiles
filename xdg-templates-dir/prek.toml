@@ -73,10 +73,10 @@ types = ["toml"]
 
 [[repos]]
 repo = "https://github.com/biomejs/pre-commit"
-rev = "v2.6.11"
+rev = "v2.6.12"
 
 [[repos.hooks]]
-additional_dependencies = ["@biomejs/biome@2.6.11"]
+additional_dependencies = ["@biomejs/biome@2.6.12"]
 id = "biome-format"
 types_or = ["javascript", "json", "jsx", "ts", "tsx"]
 
@@ -93,11 +93,11 @@ hooks = [
   ] },
 ]
 repo = "https://github.com/commitizen-tools/commitizen"
-rev = "v4.20.1"
+rev = "v4.21.2"
 
 [[repos]]
 repo = "https://github.com/vale-cli/vale"
-rev = "v3.32.0"
+rev = "v3.33.2"
 
 [[repos.hooks]]
 args = ["--output=line"]
