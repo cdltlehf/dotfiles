@@ -79,7 +79,7 @@ class SpeechVoiceList(pydantic.BaseModel):
     voices: list[str]
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _SpeechBackend:
     openai_client: openai.AsyncClient
     store: media.MediaStore
@@ -87,7 +87,7 @@ class _SpeechBackend:
     voices_dir: pathlib.Path
 
 
-@dataclasses.dataclass(frozen=True, kw_only=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _SynthesisRequest:
     text: str
     voice: str | None = None

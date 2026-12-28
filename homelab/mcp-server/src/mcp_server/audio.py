@@ -287,7 +287,7 @@ def _build_mix_audio_command(
     ]
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _MixAudioArgs:
     sources: tuple[str, str]
     options: MixAudioOptions
@@ -344,7 +344,7 @@ async def _mix_audio_files(
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class AudioSegment:
     """Audio file paired with the silence gap inserted after it."""
 
@@ -432,7 +432,7 @@ async def _concat_audio_files(
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _WhisperRequest:
     model: str
     audio_url: str

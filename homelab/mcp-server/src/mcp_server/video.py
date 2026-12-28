@@ -148,7 +148,7 @@ class ClipOptions(pydantic.BaseModel):
         return self
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _ConcatOptions:
     videos: list[str]
     transition: TransitionKind

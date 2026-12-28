@@ -34,7 +34,7 @@ _CLIENT_TIMEOUT: Final[float] = 1800.0
 _DEFAULT_PORT: Final[int] = 8000
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _ToolGroups:
     research: tuple[tool.Tool, ...]
     audio: tuple[tool.Tool, ...]

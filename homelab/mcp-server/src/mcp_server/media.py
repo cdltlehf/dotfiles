@@ -66,7 +66,7 @@ type ProgressProbe = Callable[
 ]
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class JobHooks:
     """Optional lifecycle callbacks attached to an async job."""
 
@@ -74,7 +74,7 @@ class JobHooks:
     progress_probe: ProgressProbe | None = None
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(slots=True, kw_only=True)
 class MediaJob:
     """Represents an asynchronous media generation or editing job."""
 
@@ -267,7 +267,7 @@ class JobQueue:
         self._jobs.pop(evictable_id)
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class MediaStore:
     """Media directory, public URL, allowed hosts, and async media jobs."""
 
@@ -282,7 +282,7 @@ class MediaStore:
             (self.media_dir / kind).mkdir(parents=True, exist_ok=True)
 
 
-@dataclasses.dataclass(frozen=True, kw_only=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class FetchMediaArgs:
     """Media source to fetch, with the size limit and kind it must match."""
 
@@ -739,7 +739,7 @@ async def _probe_job_status(
     )
 
 
-@dataclasses.dataclass(frozen=True, kw_only=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class JobSpec:
     """Specification for submitting an async media job."""
 

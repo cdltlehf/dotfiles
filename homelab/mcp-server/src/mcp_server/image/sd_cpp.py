@@ -40,7 +40,7 @@ class HiresOptions(pydantic.BaseModel):
     )
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class HiresRequest:
     """Parameters for an sdapi /sdapi/v1/txt2img generation request."""
 
@@ -52,7 +52,7 @@ class HiresRequest:
     seed: int | None = None
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class EditRequest:
     """Parameters for an sdapi /sdapi/v1/img2img edit request."""
 

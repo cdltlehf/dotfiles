@@ -117,13 +117,13 @@ def _decode_image_response(response: openai.types.ImagesResponse) -> bytes:
     return base64.b64decode(response.data[0].b64_json)
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(slots=True, kw_only=True)
 class _ProgressTracker:
     job_id: str | None = None
     started_at: float = 0.0
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class _ImageDeps:
     openai_client: openai.AsyncClient
     http_client: httpx.AsyncClient

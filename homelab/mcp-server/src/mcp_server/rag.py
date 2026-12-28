@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 """
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
 class ParsedSection:
     """A single Markdown heading section parsed from a file."""
 
@@ -225,7 +225,7 @@ def format_markdown_entry(
     return "\n\n".join(blocks)
 
 
-@dataclasses.dataclass
+@dataclasses.dataclass(slots=True, kw_only=True)
 class MarkdownIndex:
     """Directory of Markdown files backed by a SQLite embedding cache."""
 
