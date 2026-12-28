@@ -443,9 +443,14 @@ def test_image_generation_reports_progress_and_remaining_seconds(
                 200,
                 json={"progress": 0.5, "eta_relative": 0},
             )
+        if progress_calls == 2:
+            return httpx.Response(
+                200,
+                json={"progress": 0.75, "eta_relative": 12.34},
+            )
         return httpx.Response(
             200,
-            json={"progress": 0.75, "eta_relative": 12.34},
+            json={"progress": 1.0, "eta_relative": 0},
         )
 
     store = media.MediaStore(
@@ -502,6 +507,15 @@ def test_image_generation_reports_progress_and_remaining_seconds(
             assert backend_eta["estimated_remaining_seconds"] == pytest.approx(
                 12.3,
             )
+
+            finalizing = await _call_structured(
+                server,
+                "get_job_result",
+                {"job_id": job_id, "wait_seconds": 0},
+            )
+            assert finalizing["status"] == "processing"
+            assert finalizing["progress"] < 1.0
+            assert finalizing["estimated_remaining_seconds"] is None
 
             release.set()
             done = await _call_structured(

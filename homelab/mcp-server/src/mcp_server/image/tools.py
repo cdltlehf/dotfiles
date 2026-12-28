@@ -149,16 +149,17 @@ async def _probe_image_progress(
     if sample is None:
         return None
     progress, backend_remaining = sample
+    if progress >= 1.0:
+        # Sampling reached 100% while post-processing/saving is still running.
+        return (0.99, None)
     if backend_remaining is not None:
         remaining: float | None = round(backend_remaining, 1)
-    elif 0.0 < progress < 1.0:
+    elif progress > 0.0:
         elapsed = max(0.0, time.monotonic() - deps.tracker.started_at)
         remaining = round(elapsed * (1.0 - progress) / progress, 1)
-    elif progress >= 1.0:
-        remaining = 0.0
     else:
         remaining = None
-    return (round(progress, 3), remaining)
+    return (min(round(progress, 3), 0.99), remaining)
 
 
 async def _generate_and_save(
