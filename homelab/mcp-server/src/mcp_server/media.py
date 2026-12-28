@@ -60,6 +60,20 @@ _PREVIEW_SCALES: Final[tuple[float, ...]] = (1.0, 0.75, 0.5, 0.35)
 _PREVIEW_QUALITIES: Final[tuple[int, ...]] = (85, 70, 55)
 
 
+type ProgressProbe = Callable[
+    [],
+    Coroutine[object, object, tuple[float, float | None] | None],
+]
+
+
+@dataclasses.dataclass(frozen=True)
+class JobHooks:
+    """Optional lifecycle callbacks attached to an async job."""
+
+    on_finish: Callable[[MediaJob], None] | None = None
+    progress_probe: ProgressProbe | None = None
+
+
 @dataclasses.dataclass
 class MediaJob:
     """Represents an asynchronous media generation or editing job."""
@@ -70,6 +84,7 @@ class MediaJob:
     event: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     text: str | None = None
     error: str | None = None
+    progress_probe: ProgressProbe | None = None
 
     async def run(
         self,
@@ -121,6 +136,8 @@ class JobStatus(pydantic.BaseModel):
     url: str | None = None
     text: str | None = None
     error: str | None = None
+    progress: float | None = None
+    estimated_remaining_seconds: float | None = None
 
 
 class JobQueue:
@@ -164,7 +181,7 @@ class JobQueue:
         work: Coroutine[object, object, str | None],
         *,
         handled_errors: tuple[type[Exception], ...],
-        on_finish: Callable[[MediaJob], None] | None = None,
+        hooks: JobHooks | None = None,
     ) -> JobStatus:
         """Track and start ``work`` on the queue's loop from any thread."""
         loop = self._loop
@@ -178,7 +195,7 @@ class JobQueue:
                     kind,
                     work,
                     handled_errors,
-                    on_finish,
+                    hooks,
                 )
         result: concurrent.futures.Future[JobStatus] = (
             concurrent.futures.Future()
@@ -192,7 +209,7 @@ class JobQueue:
                         kind,
                         work,
                         handled_errors,
-                        on_finish,
+                        hooks,
                     ),
                 )
             except (RuntimeError, mcp_exceptions.ToolError) as error:
@@ -207,17 +224,22 @@ class JobQueue:
         kind: MediaKind | None,
         work: Coroutine[object, object, str | None],
         handled_errors: tuple[type[Exception], ...],
-        on_finish: Callable[[MediaJob], None] | None,
+        hooks: JobHooks | None,
     ) -> JobStatus:
         if len(self._jobs) >= MAX_JOBS:
             self._evict_finished(work)
-        job = MediaJob(job_id=job_id, kind=kind)
+        resolved_hooks = hooks or JobHooks()
+        job = MediaJob(
+            job_id=job_id,
+            kind=kind,
+            progress_probe=resolved_hooks.progress_probe,
+        )
         self._jobs[job_id] = job
         task = asyncio.create_task(
             job.run(
                 work,
                 handled_errors=handled_errors,
-                on_finish=on_finish,
+                on_finish=resolved_hooks.on_finish,
             ),
         )
         self._tasks[job_id] = task
@@ -672,6 +694,9 @@ def _build_job_status(
     store: MediaStore,
     ctx: mcpserver.Context[object] | None,
     job: MediaJob,
+    *,
+    progress: float | None = None,
+    estimated_remaining_seconds: float | None = None,
 ) -> mcp_types.CallToolResult:
     _, mime_type = (
         MEDIA_TYPES[job.kind] if job.kind is not None else (None, "text/plain")
@@ -687,8 +712,31 @@ def _build_job_status(
         url=uri,
         text=job.text,
         error=job.error,
+        progress=progress,
+        estimated_remaining_seconds=estimated_remaining_seconds,
     )
     return wrap_resource_link(status, uri, mime_type)
+
+
+async def _probe_job_status(
+    store: MediaStore,
+    ctx: mcpserver.Context[object] | None,
+    job: MediaJob,
+) -> mcp_types.CallToolResult:
+    progress: float | None = None
+    estimated_remaining_seconds: float | None = None
+    if job.status == JobState.PROCESSING and job.progress_probe is not None:
+        with contextlib.suppress(httpx.HTTPError, OSError, ValueError):
+            sample = await job.progress_probe()
+            if sample is not None:
+                progress, estimated_remaining_seconds = sample
+    return _build_job_status(
+        store,
+        ctx,
+        job,
+        progress=progress,
+        estimated_remaining_seconds=estimated_remaining_seconds,
+    )
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -700,6 +748,7 @@ class JobSpec:
     work: Coroutine[object, object, str | None]
     handled_errors: tuple[type[Exception], ...]
     wait_seconds: float = 0.0
+    progress_probe: ProgressProbe | None = None
 
 
 async def submit_job(
@@ -713,14 +762,17 @@ async def submit_job(
         spec.kind,
         spec.work,
         handled_errors=spec.handled_errors,
-        on_finish=lambda finished: _save_job_record(store, finished),
+        hooks=JobHooks(
+            on_finish=lambda finished: _save_job_record(store, finished),
+            progress_probe=spec.progress_probe,
+        ),
     )
     job = store.jobs.get(spec.job_id)
     if job is None:
         return wrap_resource_link(status, None, "text/plain")
     if spec.wait_seconds > 0:
         await job.settle(spec.wait_seconds)
-    return _build_job_status(store, ctx, job)
+    return await _probe_job_status(store, ctx, job)
 
 
 def _encode_inline_image(image_path: pathlib.Path) -> mcpserver.Image:
@@ -776,7 +828,7 @@ def build_tools(store: MediaStore) -> tuple[tool.Tool, ...]:
         if job is None:
             return _build_persisted_status(store, ctx, job_id)
         await job.settle(wait_seconds)
-        return _build_job_status(store, ctx, job)
+        return await _probe_job_status(store, ctx, job)
 
     async def cancel_job(
         job_id: JobId,

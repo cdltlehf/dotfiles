@@ -332,7 +332,7 @@ def test_speech_generation_chains_previous_reference(
                     "text": f"{first} {second}\n\n{third}",
                     "voice": "custom",
                     "options": {
-                        "gap_seconds": 0.2,
+                        "sentence_gap_seconds": 0.2,
                         "paragraph_gap_seconds": 0.6,
                     },
                 },
@@ -416,6 +416,104 @@ def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:
             await run()
 
     asyncio.run(run_with_jobs())
+
+
+def test_image_generation_reports_progress_and_remaining_seconds(
+    tmp_path: pathlib.Path,
+) -> None:
+    server = mcpserver.MCPServer("test-image-progress")
+    image_dir = tmp_path / "images"
+    image_dir.mkdir()
+    png_b64 = base64.b64encode(_make_png()).decode("ascii")
+    progress_calls = 0
+    release = asyncio.Event()
+
+    async def generate(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/images/generations"
+        await release.wait()
+        return httpx2.Response(200, json={"data": [{"b64_json": png_b64}]})
+
+    def progress(request: httpx.Request) -> httpx.Response:
+        nonlocal progress_calls
+        progress_calls += 1
+        assert request.url.path == "/sdapi/v1/progress"
+        assert request.url.params["skip_current_image"] == "true"
+        if progress_calls == 1:
+            return httpx.Response(
+                200,
+                json={"progress": 0.5, "eta_relative": 0},
+            )
+        return httpx.Response(
+            200,
+            json={"progress": 0.75, "eta_relative": 12.34},
+        )
+
+    store = media.MediaStore(
+        allowed_hosts=frozenset({"localhost"}),
+        public_url="",
+        media_dir=tmp_path,
+    )
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(progress))
+    gateway = openai.AsyncClient(
+        api_key="test-key",
+        base_url="http://localhost/v1",
+        http_client=httpx2.AsyncClient(
+            transport=httpx2.MockTransport(generate),
+        ),
+    )
+    for tool in (
+        *image_tools.build_tools(
+            gateway,
+            http_client,
+            store,
+            model="sd",
+        ),
+        *media.build_tools(store),
+    ):
+        server.add_tool(tool)
+
+    async def run() -> None:
+        async with store.jobs.running():
+            started = await _call_structured(
+                server,
+                "start_image_generation",
+                {"prompt": "cat"},
+            )
+            job_id = started["job_id"]
+            await asyncio.sleep(0.05)
+
+            fallback = await _call_structured(
+                server,
+                "get_job_result",
+                {"job_id": job_id, "wait_seconds": 0},
+            )
+            assert fallback["status"] == "processing"
+            assert fallback["progress"] == pytest.approx(0.5)
+            assert fallback["estimated_remaining_seconds"] is not None
+            assert fallback["estimated_remaining_seconds"] >= 0.0
+
+            backend_eta = await _call_structured(
+                server,
+                "get_job_result",
+                {"job_id": job_id, "wait_seconds": 0},
+            )
+            assert backend_eta["status"] == "processing"
+            assert backend_eta["progress"] == pytest.approx(0.75)
+            assert backend_eta["estimated_remaining_seconds"] == pytest.approx(
+                12.3,
+            )
+
+            release.set()
+            done = await _call_structured(
+                server,
+                "get_job_result",
+                {"job_id": job_id, "wait_seconds": 5},
+            )
+            assert done["status"] == "completed"
+            assert done["progress"] is None
+            assert done["estimated_remaining_seconds"] is None
+
+    asyncio.run(run())
 
 
 def test_audio_async_transcription_and_translation(

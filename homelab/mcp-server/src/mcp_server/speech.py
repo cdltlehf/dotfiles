@@ -59,7 +59,7 @@ _LANG_FIELD = pydantic.Field(
 class SpeechOptions(pydantic.BaseModel):
     """Optional pacing controls for speech synthesis."""
 
-    gap_seconds: float = pydantic.Field(
+    sentence_gap_seconds: float = pydantic.Field(
         default=_DEFAULT_SENTENCE_GAP_SECONDS,
         ge=0.0,
         le=2.0,
@@ -94,7 +94,7 @@ class _SynthesisRequest:
     lang: str | None = None
     speaker_ref: bytes | None = None
     speaker_ref_text: str | None = None
-    gap_seconds: float = _DEFAULT_SENTENCE_GAP_SECONDS
+    sentence_gap_seconds: float = _DEFAULT_SENTENCE_GAP_SECONDS
     paragraph_gap_seconds: float = _DEFAULT_PARAGRAPH_GAP_SECONDS
 
 
@@ -180,7 +180,7 @@ async def _synthesize_and_save(
 ) -> None:
     chunks, gaps = _split_paragraphs_and_sentences(
         request.text,
-        sentence_gap=request.gap_seconds,
+        sentence_gap=request.sentence_gap_seconds,
         paragraph_gap=request.paragraph_gap_seconds,
     )
     if len(chunks) <= 1:
@@ -214,7 +214,7 @@ async def _synthesize_and_save(
         await audio.concat_local_audio_files(
             chunk_paths,
             rendered,
-            gap_durations=gaps,
+            gaps_seconds=gaps,
         )
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
@@ -307,7 +307,7 @@ def build_tools(
                 text=text,
                 voice=voice,
                 lang=language,
-                gap_seconds=resolved_options.gap_seconds,
+                sentence_gap_seconds=resolved_options.sentence_gap_seconds,
                 paragraph_gap_seconds=resolved_options.paragraph_gap_seconds,
             ),
         )

@@ -3,6 +3,7 @@
 
 import base64
 import dataclasses
+import http
 
 import httpx
 import openai
@@ -158,6 +159,40 @@ async def generate_hires(
         "/sdapi/v1/txt2img",
         _build_hires_payload(spec),
     )
+
+
+_PROGRESS_TIMEOUT_SECONDS: float = 2.0
+
+
+async def fetch_progress(
+    image_client: openai.AsyncClient,
+    http_client: httpx.AsyncClient,
+) -> tuple[float, float | None] | None:
+    """Return ``(progress, eta_relative)`` from ``/sdapi/v1/progress``."""
+    base_url = _build_sdapi_base_url(str(image_client.base_url))
+    response = await http_client.get(
+        f"{base_url}/sdapi/v1/progress",
+        params={"skip_current_image": "true"},
+        headers={"Authorization": f"Bearer {image_client.api_key}"},
+        timeout=_PROGRESS_TIMEOUT_SECONDS,
+    )
+    if response.status_code != http.HTTPStatus.OK:
+        return None
+    data = response.json()
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("progress")
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        return None
+    raw_eta = data.get("eta_relative")
+    eta = (
+        float(raw_eta)
+        if not isinstance(raw_eta, bool)
+        and isinstance(raw_eta, int | float)
+        and raw_eta > 0
+        else None
+    )
+    return (min(1.0, max(0.0, float(raw))), eta)
 
 
 async def edit_image(

@@ -5,6 +5,7 @@ import asyncio
 import base64
 import dataclasses
 import pathlib
+import time
 from typing import Annotated, Final
 
 import httpx
@@ -116,6 +117,12 @@ def _decode_image_response(response: openai.types.ImagesResponse) -> bytes:
     return base64.b64decode(response.data[0].b64_json)
 
 
+@dataclasses.dataclass
+class _ProgressTracker:
+    job_id: str | None = None
+    started_at: float = 0.0
+
+
 @dataclasses.dataclass(frozen=True)
 class _ImageDeps:
     openai_client: openai.AsyncClient
@@ -124,29 +131,63 @@ class _ImageDeps:
     model: str
     default_prompts: tuple[str, str]
     lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
+    tracker: _ProgressTracker = dataclasses.field(
+        default_factory=_ProgressTracker,
+    )
+
+
+async def _probe_image_progress(
+    deps: _ImageDeps,
+    job_id: str,
+) -> tuple[float, float | None] | None:
+    if deps.tracker.job_id != job_id:
+        return None
+    sample = await sd_cpp.fetch_progress(
+        deps.openai_client,
+        deps.http_client,
+    )
+    if sample is None:
+        return None
+    progress, backend_remaining = sample
+    if backend_remaining is not None:
+        remaining: float | None = round(backend_remaining, 1)
+    elif 0.0 < progress < 1.0:
+        elapsed = max(0.0, time.monotonic() - deps.tracker.started_at)
+        remaining = round(elapsed * (1.0 - progress) / progress, 1)
+    elif progress >= 1.0:
+        remaining = 0.0
+    else:
+        remaining = None
+    return (round(progress, 3), remaining)
 
 
 async def _generate_and_save(
     deps: _ImageDeps,
+    job_id: str,
     output_path: pathlib.Path,
     spec: sd_cpp.HiresRequest | tuple[str, str],
 ) -> None:
     async with deps.lock:
-        if isinstance(spec, sd_cpp.HiresRequest):
-            image_bytes = await sd_cpp.generate_hires(
-                deps.openai_client,
-                deps.http_client,
-                spec,
-            )
-        else:
-            formatted, size = spec
-            response = await deps.openai_client.images.generate(
-                model=deps.model,
-                prompt=formatted,
-                size=size,
-                response_format="b64_json",
-            )
-            image_bytes = _decode_image_response(response)
+        deps.tracker.job_id = job_id
+        deps.tracker.started_at = time.monotonic()
+        try:
+            if isinstance(spec, sd_cpp.HiresRequest):
+                image_bytes = await sd_cpp.generate_hires(
+                    deps.openai_client,
+                    deps.http_client,
+                    spec,
+                )
+            else:
+                formatted, size = spec
+                response = await deps.openai_client.images.generate(
+                    model=deps.model,
+                    prompt=formatted,
+                    size=size,
+                    response_format="b64_json",
+                )
+                image_bytes = _decode_image_response(response)
+        finally:
+            deps.tracker.job_id = None
     await asyncio.to_thread(output_path.write_bytes, image_bytes)
 
 
@@ -193,6 +234,7 @@ def _build_edit_spec(
 
 async def _edit_and_save(
     deps: _ImageDeps,
+    job_id: str,
     output_path: pathlib.Path,
     source: str,
     edit_spec: sd_cpp.EditRequest | tuple[str, str],
@@ -207,23 +249,28 @@ async def _edit_and_save(
         ),
     )
     async with deps.lock:
-        if isinstance(edit_spec, sd_cpp.EditRequest):
-            image_bytes = await sd_cpp.edit_image(
-                deps.openai_client,
-                deps.http_client,
-                source_bytes,
-                edit_spec,
-            )
-        else:
-            prompt, size = edit_spec
-            response = await deps.openai_client.images.edit(
-                model=deps.model,
-                image=source_bytes,
-                prompt=prompt,
-                size=size,
-                response_format="b64_json",
-            )
-            image_bytes = _decode_image_response(response)
+        deps.tracker.job_id = job_id
+        deps.tracker.started_at = time.monotonic()
+        try:
+            if isinstance(edit_spec, sd_cpp.EditRequest):
+                image_bytes = await sd_cpp.edit_image(
+                    deps.openai_client,
+                    deps.http_client,
+                    source_bytes,
+                    edit_spec,
+                )
+            else:
+                prompt, size = edit_spec
+                response = await deps.openai_client.images.edit(
+                    model=deps.model,
+                    image=source_bytes,
+                    prompt=prompt,
+                    size=size,
+                    response_format="b64_json",
+                )
+                image_bytes = _decode_image_response(response)
+        finally:
+            deps.tracker.job_id = None
     await asyncio.to_thread(output_path.write_bytes, image_bytes)
 
 
@@ -278,7 +325,7 @@ def _build_generation_tools(
         )
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         spec = _build_generation_spec(prompt, opts, hires, deps.default_prompts)
-        work = _generate_and_save(deps, output_path, spec)
+        work = _generate_and_save(deps, job_id, output_path, spec)
         return await media.submit_job(
             deps.store,
             ctx,
@@ -288,6 +335,10 @@ def _build_generation_tools(
                 work=work,
                 handled_errors=_IMAGE_JOB_ERRORS,
                 wait_seconds=wait_seconds,
+                progress_probe=lambda jid=job_id: _probe_image_progress(
+                    deps,
+                    jid,
+                ),
             ),
         )
 
@@ -352,7 +403,7 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
         )
         job_id, output_path = media.allocate_artifact(deps.store, "images")
         edit_spec = _build_edit_spec(prompt, opts, deps.default_prompts)
-        work = _edit_and_save(deps, output_path, image, edit_spec)
+        work = _edit_and_save(deps, job_id, output_path, image, edit_spec)
         return await media.submit_job(
             deps.store,
             ctx,
@@ -362,6 +413,10 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
                 work=work,
                 handled_errors=_IMAGE_JOB_ERRORS,
                 wait_seconds=wait_seconds,
+                progress_probe=lambda jid=job_id: _probe_image_progress(
+                    deps,
+                    jid,
+                ),
             ),
         )
 

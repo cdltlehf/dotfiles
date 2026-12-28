@@ -347,21 +347,19 @@ async def _mix_audio_files(
 def _build_audio_concat_command(
     clip_paths: list[pathlib.Path],
     rendered: pathlib.Path,
-    gap_durations: Sequence[float],
+    gaps_seconds: Sequence[float],
     sample_rate: int,
     channel_layout: str,
 ) -> list[str]:
-    if len(gap_durations) != len(clip_paths) - 1:
-        msg = "gap_durations must have length len(clip_paths) - 1."
+    if len(gaps_seconds) != len(clip_paths) - 1:
+        msg = "gaps_seconds must have length len(clip_paths) - 1."
         raise ValueError(msg)
     cmd = ["ffmpeg", "-y"]
     filters: list[str] = []
     last = len(clip_paths) - 1
     for index, clip_path in enumerate(clip_paths):
         cmd.extend(["-i", str(clip_path)])
-        gap = (
-            f",apad=pad_dur={gap_durations[index]:.6f}" if index < last else ""
-        )
+        gap = f",apad=pad_dur={gaps_seconds[index]:.6f}" if index < last else ""
         filters.append(
             f"[{index}:a]aresample={sample_rate},"
             f"aformat=channel_layouts={channel_layout}{gap}[a{index}]",
@@ -382,14 +380,14 @@ async def concat_local_audio_files(
     clip_paths: list[pathlib.Path],
     output_path: pathlib.Path,
     *,
-    gap_durations: Sequence[float],
+    gaps_seconds: Sequence[float],
 ) -> None:
     """Concatenate local audio files into a single WAV at ``output_path``."""
     sample_rate, channel_layout = await _probe_audio_format(clip_paths[0])
     cmd = _build_audio_concat_command(
         clip_paths,
         output_path,
-        gap_durations,
+        gaps_seconds,
         sample_rate,
         channel_layout,
     )
@@ -422,7 +420,7 @@ async def _concat_audio_files(
         await concat_local_audio_files(
             clip_paths,
             rendered,
-            gap_durations=[gap_seconds] * (len(clip_paths) - 1),
+            gaps_seconds=[gap_seconds] * (len(clip_paths) - 1),
         )
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
