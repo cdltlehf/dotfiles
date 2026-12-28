@@ -5,9 +5,9 @@ description: Conventions for casing and for semantic and structural naming of pa
 
 # Naming conventions
 
-Project instructions and the language's official style guide take precedence
-over these conventions. Key words (`SHOULD`, `SHOULD NOT`, `MAY`) follow
-[BCP 14][bcp-14].
+Project instructions, then the Google Style Guide or the language's official
+guide, take precedence over these conventions. Key words (`SHOULD`,
+`SHOULD NOT`, `MAY`) follow [BCP 14][bcp-14].
 
 ## Casing
 
