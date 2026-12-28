@@ -40,13 +40,3 @@
         turn-gating from agent prompts and consider splitting visual
         generation into `mythos` for planning, `techne` with optional `krisis`
         for visuals, and `poietes` for audio, video, and caption assembly.
-
-## 7. `number-roles` skill
-
-*   [ ] Rewrite the table with mutually exclusive tests, ordered from
-        necessary to arbitrary, and drop the first-matching-row rule. Split
-        physical or defined constants (c, a published Λ) from chosen ones
-        (a 0.7 threshold). Today a closed-form fit or an empirical Bayes
-        estimate passes the Derived test, a penalty chosen on validation
-        data passes the Parameter test, and a solver tolerance passes the
-        Hyperparameter test.
