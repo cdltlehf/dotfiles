@@ -60,10 +60,9 @@ total, so memories stay searchable and avoid duplicate hierarchies:
 
 ### `remember`
 
-*   Agents SHOULD quietly capture durable, cross-project preferences, tool
-    choices, verified reusable knowledge, and stable environment facts as they
-    emerge in conversation, without interrupting the user to ask permission
-    first.
+*   Agents SHOULD capture durable, cross-project preferences, tool choices,
+    verified reusable knowledge, and stable environment facts as they emerge in
+    conversation, after the user confirms what to save.
 *   Before saving, check `recall()` or `recall(query="...")` to reuse the
     existing heading path and avoid duplicates or contradictions.
 *   Use concise, self-contained facts in `content` and a one-to-six-level
@@ -75,18 +74,16 @@ total, so memories stay searchable and avoid duplicate hierarchies:
 
 ### `forget`
 
-*   Delete an entry with `forget(headings=[...])` when the user explicitly asks
-    to forget it, or when a stored preference or fact is clearly superseded by
-    newer evidence from the user.
-*   If an entry looks stale but might still apply in another context, confirm
-    with the user before deleting it.
+*   Delete an entry with `forget(headings=[...])` when the user asks to forget
+    it. Propose deleting an entry that newer evidence supersedes, and delete it
+    after the user confirms.
 
 ## Handling conflicts
 
 *   When a recalled memory conflicts with current repository files, tool output,
     or what the user just stated, agents MUST trust the current observed
     evidence over the stored memory.
-*   Update or delete the stale entry with `remember` or `forget` once the newer
-    fact is clear.
+*   Propose updating or deleting the stale entry, and do it after the user
+    confirms.
 
 [coala]: https://arxiv.org/abs/2309.02427
