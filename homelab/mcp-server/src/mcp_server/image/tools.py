@@ -66,15 +66,13 @@ class ImageOptions(pydantic.BaseModel):
         default=1024,
         gt=0,
         le=4096,
-        multiple_of=8,
-        description="Output width in pixels (multiple of 8, max 4096).",
+        description="Output width in pixels (max 4096).",
     )
     height: int = pydantic.Field(
         default=1024,
         gt=0,
         le=4096,
-        multiple_of=8,
-        description="Output height in pixels (multiple of 8, max 4096).",
+        description="Output height in pixels (max 4096).",
     )
     seed: int | None = pydantic.Field(
         default=None,
@@ -247,8 +245,7 @@ def _build_generation_tools(
             pydantic.Field(
                 gt=0,
                 le=4096,
-                multiple_of=8,
-                description="Output width in pixels (multiple of 8, max 4096).",
+                description="Output width in pixels (max 4096).",
             ),
         ] = 1024,
         height: Annotated[
@@ -256,8 +253,7 @@ def _build_generation_tools(
             pydantic.Field(
                 gt=0,
                 le=4096,
-                multiple_of=8,
-                description="Output height in pixels (multiple of 8, max 4096).",
+                description="Output height in pixels (max 4096).",
             ),
         ] = 1024,
         seed: Annotated[
@@ -315,8 +311,7 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
             pydantic.Field(
                 gt=0,
                 le=4096,
-                multiple_of=8,
-                description="Output width in pixels (multiple of 8, max 4096).",
+                description="Output width in pixels (max 4096).",
             ),
         ] = 1024,
         height: Annotated[
@@ -324,8 +319,7 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
             pydantic.Field(
                 gt=0,
                 le=4096,
-                multiple_of=8,
-                description="Output height in pixels (multiple of 8, max 4096).",
+                description="Output height in pixels (max 4096).",
             ),
         ] = 1024,
         seed: Annotated[
