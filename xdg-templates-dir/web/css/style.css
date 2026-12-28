@@ -48,6 +48,7 @@
     --rule-heavy: 2px solid var(--fg);
     --subtle: var(--base03);
     --red: var(--base08);
+    --yellow: var(--base0A);
     --green: var(--base0B);
     --blue: var(--base0D);
     --text-2xs: 0.7rem;

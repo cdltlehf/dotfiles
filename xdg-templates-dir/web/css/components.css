@@ -58,13 +58,11 @@
     border: none;
     background: transparent;
     color: var(--subtle);
-    opacity: 0.4;
   }
 
   button[data-icon]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+    background: var(--bg-subtle);
     box-shadow: none;
-    opacity: 1;
-    color: var(--subtle);
   }
 
   button[data-destructive][data-icon] {
@@ -72,40 +70,8 @@
   }
 
   /* ==========================================================================
-     Tooltips & Badges
+     Badges
      ========================================================================== */
-
-  [data-tooltip] {
-    position: relative;
-  }
-
-  [data-tooltip]::after {
-    content: attr(data-tooltip);
-    position: absolute;
-    inset-block-end: 100%;
-    inset-inline-start: 0;
-    z-index: 10;
-    width: max-content;
-    max-width: min(16rem, calc(100vw - 2 * var(--space-4)));
-    padding: var(--space-1) var(--space-2);
-    border: 1px solid var(--fg);
-    border-block-end: var(--space-1) solid transparent;
-    background: var(--fg);
-    background-clip: padding-box;
-    color: var(--bg);
-    font-size: var(--text-xs);
-    font-weight: 400;
-    line-height: 1.3;
-    white-space: normal;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.15s ease;
-  }
-
-  [data-tooltip]:is(:hover, :focus-visible)::after {
-    opacity: 1;
-    pointer-events: auto;
-  }
 
   [data-badge] {
     display: inline-flex;
@@ -165,8 +131,7 @@
     user-select: none;
   }
 
-  nav[data-breadcrumb] [aria-current="page"],
-  body > header > nav[data-breadcrumb] a[aria-current="page"] {
+  nav[data-breadcrumb] [aria-current="page"] {
     color: var(--fg);
     font-weight: 600;
     text-decoration: none;
@@ -199,7 +164,7 @@
   }
 
   [data-banner="warning"] {
-    border-inline-start-color: var(--base0A);
+    border-inline-start-color: var(--yellow);
   }
 
   [data-banner="danger"] {
@@ -290,106 +255,6 @@
     outline-offset: -4px;
   }
 
-  /* ==========================================================================
-     Copy Box & Reveal Input
-     ========================================================================== */
-
-  button[data-copy-box] {
-    justify-content: space-between;
-    width: 100%;
-    min-height: 2rem;
-    padding: var(--space-1) var(--space-2);
-    border: var(--rule);
-    background: var(--bg-subtle);
-    color: var(--fg);
-    font-family: inherit;
-    font-size: var(--text-sm);
-    line-height: 1.5;
-    text-align: left;
-    transition: border-color 0.15s ease;
-  }
-
-  button[data-copy-box]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
-    border-color: var(--fg);
-    box-shadow: inset 0 0 0 1px var(--fg);
-  }
-
-  button[data-copy-box] > code {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  button[data-copy-box] > :last-child:not(code) {
-    flex-shrink: 0;
-    color: var(--subtle);
-  }
-
-  input[data-reveal-on-hover] {
-    background: var(--bg-subtle);
-    font-family: ui-monospace, monospace;
-  }
-
-  /* ==========================================================================
-     List Layouts (Cards & Rows)
-     ========================================================================== */
-
-  ul:where([data-layout="cards"], [data-layout="row"]) {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  ul:where([data-layout="cards"], [data-layout="row"]) > li {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border: var(--rule);
-  }
-
-  ul[data-layout="row"] > li {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  ul[data-layout="row"] > li > p {
-    min-width: 0;
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-
-  ul[data-layout="row"] > li > :not(p) {
-    flex-shrink: 0;
-  }
-
-  ul[data-layout="cards"] > li > header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-  }
-
-  ul[data-layout="cards"] > li > header > h3 {
-    min-width: 0;
-    margin: 0;
-    color: var(--fg);
-    font-size: var(--text-sm);
-    font-weight: 700;
-    overflow-wrap: anywhere;
-  }
-
-  ul[data-layout="cards"] > li > header > :not(h3) {
-    flex-shrink: 0;
-  }
-
-  ul[data-layout="cards"] > li dd + dt {
-    margin-top: var(--space-2);
-  }
-
   @media (forced-colors: active) {
     fieldset[data-segmented] > label:has(> input:checked) {
       background: SelectedItem;
@@ -405,10 +270,6 @@
   @media print {
     :root[data-theme] {
       color-scheme: light;
-    }
-
-    [data-tooltip]::after {
-      display: none;
     }
   }
 }
