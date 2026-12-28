@@ -12,8 +12,9 @@ where its condition does not hold.
 ## Writing conventions
 
 *   Prompts and specifications SHOULD adhere to [BCP 14][bcp-14].
-*   Prompts SHOULD adhere to the
-    [OpenAI Prompt Engineering Guide][openai-prompt-guide].
+*   Prompts SHOULD adhere to the prompt engineering guide of the vendor whose
+    model runs them, such as [Anthropic][anthropic-prompt-guide],
+    [Google][google-prompt-guide], or [OpenAI][openai-prompt-guide].
 *   Questions for the OpenAI Decisions API SHOULD adhere to the
     [OpenAI Decisions guide][openai-decisions-guide].
 *   Agent instructions SHOULD adhere to [AGENTS.md][agents-md].
@@ -69,10 +70,12 @@ where its condition does not hold.
 
 [agent-skills]: https://agentskills.io/specification.md
 [agents-md]: https://agents.md/
+[anthropic-prompt-guide]: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview.md
 [arc42-q42]: https://quality.arc42.org/
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [code-smells]: https://refactoring.guru/refactoring/smells
 [google-eng-practices]: https://google.github.io/eng-practices/README.md
+[google-prompt-guide]: https://ai.google.dev/gemini-api/docs/prompting-strategies.md.txt
 [openai-decisions-guide]: https://developers.openai.com/api/docs/guides/decisions.md
 [openai-prompt-guide]: https://developers.openai.com/api/docs/guides/prompt-engineering.md
 [refactoring-catalog]: https://refactoring.com/catalog/
