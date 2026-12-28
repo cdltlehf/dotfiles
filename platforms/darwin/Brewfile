@@ -1,6 +1,5 @@
 # Reference: https://github.com/Homebrew/homebrew-bundle
 
-tap "libkrun/krun", trusted: true
 tap "homebrew-zathura/zathura", trusted: true
 
 brew "agent-browser"
