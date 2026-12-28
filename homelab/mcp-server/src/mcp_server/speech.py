@@ -152,25 +152,30 @@ def _split_paragraphs_and_sentences(
     *,
     sentence_gap: float,
     paragraph_gap: float,
-) -> tuple[list[str], list[float]]:
-    chunks: list[str] = []
-    gaps: list[float] = []
-    for raw_paragraph in _PARAGRAPH_SPLIT_PATTERN.split(text.strip()):
-        paragraph = raw_paragraph.strip()
-        if not paragraph:
-            continue
+) -> list[tuple[str, float]]:
+    chunks: list[tuple[str, float]] = []
+    paragraphs = [
+        p.strip()
+        for p in _PARAGRAPH_SPLIT_PATTERN.split(text.strip())
+        if p.strip()
+    ]
+    for p_idx, paragraph in enumerate(paragraphs):
         sentences = [
             part.strip()
             for part in _SENTENCE_SPLIT_PATTERN.split(paragraph)
             if part.strip()
         ]
-        if not sentences:
-            continue
-        if chunks:
-            gaps.append(paragraph_gap)
-        chunks.extend(sentences)
-        gaps.extend([sentence_gap] * (len(sentences) - 1))
-    return chunks, gaps
+        last_paragraph = p_idx == len(paragraphs) - 1
+        for s_idx, sentence in enumerate(sentences):
+            last_sentence = s_idx == len(sentences) - 1
+            if not last_sentence:
+                gap_after = sentence_gap
+            elif not last_paragraph:
+                gap_after = paragraph_gap
+            else:
+                gap_after = 0.0
+            chunks.append((sentence, gap_after))
+    return chunks
 
 
 async def _synthesize_and_save(
@@ -178,7 +183,7 @@ async def _synthesize_and_save(
     output_path: pathlib.Path,
     request: _SynthesisRequest,
 ) -> None:
-    chunks, gaps = _split_paragraphs_and_sentences(
+    chunks = _split_paragraphs_and_sentences(
         request.text,
         sentence_gap=request.sentence_gap_seconds,
         paragraph_gap=request.paragraph_gap_seconds,
@@ -188,10 +193,10 @@ async def _synthesize_and_save(
         return
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
-        chunk_paths: list[pathlib.Path] = []
+        segments: list[audio.AudioSegment] = []
         previous_reference = request.speaker_ref
         previous_reference_text = request.speaker_ref_text
-        for idx, chunk in enumerate(chunks):
+        for idx, (chunk, gap_after) in enumerate(chunks):
             chunk_path = tmp / f"chunk_{idx}.wav"
             chunk_request = dataclasses.replace(
                 request,
@@ -203,7 +208,12 @@ async def _synthesize_and_save(
                 speaker_ref_text=previous_reference_text,
             )
             await _synthesize_single(backend, chunk_path, chunk_request)
-            chunk_paths.append(chunk_path)
+            segments.append(
+                audio.AudioSegment(
+                    path=chunk_path,
+                    gap_after_seconds=gap_after,
+                ),
+            )
             if request.speaker_ref is None:
                 # Chain each chunk to the previous one to keep prosody smooth.
                 previous_reference = await asyncio.to_thread(
@@ -211,11 +221,7 @@ async def _synthesize_and_save(
                 )
                 previous_reference_text = chunk
         rendered = tmp / "output.wav"
-        await audio.concat_local_audio_files(
-            chunk_paths,
-            rendered,
-            gaps_seconds=gaps,
-        )
+        await audio.concat_local_audio_files(segments, rendered)
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
 
