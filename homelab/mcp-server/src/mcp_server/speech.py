@@ -65,17 +65,10 @@ class SpeechOptions(pydantic.BaseModel):
     )
 
 
-class SpeechVoice(pydantic.BaseModel):
-    """Represents a preset voice stored in the server's voices directory."""
-
-    name: str
-    has_transcript: bool
-
-
 class SpeechVoiceList(pydantic.BaseModel):
     """Represents the preset voices available for speech generation."""
 
-    voices: list[SpeechVoice]
+    voices: list[str]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -110,24 +103,19 @@ def _find_voice_audio(
     return None
 
 
-def _list_preset_voices(voices_dir: pathlib.Path) -> list[SpeechVoice]:
+def _list_preset_voices(voices_dir: pathlib.Path) -> list[str]:
     if not voices_dir.is_dir():
         return []
-    found: dict[str, bool] = {}
+    found: set[str] = set()
     for path in sorted(voices_dir.iterdir()):
         if not path.is_file():
             continue
         if path.suffix.lower() not in _VOICE_EXTENSIONS:
             continue
         name = path.stem
-        if name in found or not _VOICE_NAME_PATTERN.match(name):
-            continue
-        transcript_path = voices_dir / f"{name}.txt"
-        found[name] = transcript_path.is_file()
-    return [
-        SpeechVoice(name=name, has_transcript=has_transcript)
-        for name, has_transcript in sorted(found.items())
-    ]
+        if _VOICE_NAME_PATTERN.match(name):
+            found.add(name)
+    return sorted(found)
 
 
 def _read_preset_voice(

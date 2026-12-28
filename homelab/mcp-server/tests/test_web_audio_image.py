@@ -258,12 +258,7 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
 
     async def run() -> None:
         listed = await _call_structured(server, "list_speech_voices", {})
-        assert listed == {
-            "voices": [
-                {"name": "alice", "has_transcript": True},
-                {"name": "bob", "has_transcript": False},
-            ],
-        }
+        assert listed == {"voices": ["alice", "bob"]}
 
         started = await _call_structured(
             server,
