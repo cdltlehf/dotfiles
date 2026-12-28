@@ -382,20 +382,14 @@ async def concat_local_audio_files(
     clip_paths: list[pathlib.Path],
     output_path: pathlib.Path,
     *,
-    gap_seconds: float = 0.0,
-    gap_durations: Sequence[float] | None = None,
+    gap_durations: Sequence[float],
 ) -> None:
     """Concatenate local audio files into a single WAV at ``output_path``."""
     sample_rate, channel_layout = await _probe_audio_format(clip_paths[0])
-    resolved_gaps = (
-        gap_durations
-        if gap_durations is not None
-        else [gap_seconds] * (len(clip_paths) - 1)
-    )
     cmd = _build_audio_concat_command(
         clip_paths,
         output_path,
-        resolved_gaps,
+        gap_durations,
         sample_rate,
         channel_layout,
     )
@@ -428,7 +422,7 @@ async def _concat_audio_files(
         await concat_local_audio_files(
             clip_paths,
             rendered,
-            gap_seconds=gap_seconds,
+            gap_durations=[gap_seconds] * (len(clip_paths) - 1),
         )
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
 
