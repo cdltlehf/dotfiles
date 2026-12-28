@@ -41,7 +41,7 @@ mkdir -p \
 export __DOTFILES_LINKS="${XDG_STATE_HOME}/dotfiles/links"
 : >"${__DOTFILES_LINKS}"
 
-run_hook pre-setup
+run_hook pre_setup
 
 for item in "${BASE_DIR}/xdg-config-home"/*; do
   [ -e "${item}" ] || continue
@@ -82,4 +82,4 @@ for script in "${BASE_DIR}/scripts/setup.d"/*.sh; do
   "${script}"
 done
 
-run_hook post-setup
+run_hook post_setup

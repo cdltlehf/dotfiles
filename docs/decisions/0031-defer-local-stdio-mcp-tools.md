@@ -7,7 +7,7 @@ date: 2026-12-14
 
 ## Context and Problem Statement
 
-`scripts/setup.d/30-agents.sh` registered mcp-server as `local-tools` over stdio in claude, agy, and pi, next to `remote-tools` over HTTP.
+`scripts/setup.d/30_agents.sh` registered mcp-server as `local-tools` over stdio in claude, agy, and pi, next to `remote-tools` over HTTP.
 Over stdio, the video and media tools return URLs under `/media/`, which only the HTTP transport serves, so the script disabled them with `MCP_ENABLE_VIDEO=0` and `MCP_ENABLE_MEDIA=0`.
 What remained, `get_current_time` and `fetch_web`, duplicates `remote-tools`.
 Does mcp-server keep a stdio transport and a local registration?
@@ -36,4 +36,4 @@ Revisit this decision when one of these holds:
 * A machine needs agent tools but can't reach `remote-tools`.
 * An agent needs to fetch resources that only the host network reaches, such as the host's `localhost` or an intranet.
 
-The removed setup and transport code is in the history of `scripts/setup.d/30-agents.sh` and `homelab/mcp-server/src/mcp_server/app.py`.
+The removed setup and transport code is in the history of `scripts/setup.d/30_agents.sh` and `homelab/mcp-server/src/mcp_server/app.py`.

@@ -25,7 +25,7 @@ while [ -L "${target}" ]; do
   *) target="${target_dir}/${target}" ;;
   esac
 done
-AWK_SCRIPT="$(CDPATH='' cd -- "$(dirname -- "${target}")" && pwd -P)/git-prompt-codicon.awk"
+AWK_SCRIPT="$(CDPATH='' cd -- "$(dirname -- "${target}")" && pwd -P)/git_prompt_codicon.awk"
 readonly AWK_SCRIPT
 [ -f "${AWK_SCRIPT}" ] || exit 0
 

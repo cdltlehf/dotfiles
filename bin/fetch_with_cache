@@ -11,7 +11,7 @@ if [ "${1:-}" = "--update" ]; then
   update=true
   shift
 fi
-url="${1:?usage: fetch-with-cache [--update] URL}"
+url="${1:?usage: fetch_with_cache [--update] URL}"
 dir="${XDG_CACHE_HOME:-${HOME}/.cache}/fetch-with-cache"
 checksum="$(printf '%s' "${url}" | cksum)"
 body="${dir}/${checksum%% *}"

@@ -4,4 +4,4 @@
 
 .PHONY: karabiner-diff
 karabiner-diff: ## Diff the Karabiner rules against karabiner.json
-	@./scripts/karabiner-diff
+	@./scripts/karabiner_diff

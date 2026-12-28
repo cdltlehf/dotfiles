@@ -67,7 +67,7 @@ else
   printf 'Skipping remote-tools MCP setup: set AGENT_MCP_URL and AGENT_MCP_API_KEY in ~/.profile.local, source it, and re-run make install.\n' >&2
 fi
 
-"${BASE_DIR}/scripts/skills-install"
+"${BASE_DIR}/scripts/skills_install"
 
 # Claude Code reads only ~/.claude/skills, where it also keeps its own synced
 # skills, so it gets one link per skill instead of a link to the directory.

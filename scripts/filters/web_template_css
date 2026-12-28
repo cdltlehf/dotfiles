@@ -136,7 +136,7 @@ def main() -> None:
     try:
         sys.stdout.write(restyle(sys.stdin.read()))
     except ValueError as error:
-        sys.exit(f"web-template-css: {error}")
+        sys.exit(f"web_template_css: {error}")
 
 
 if __name__ == "__main__":
