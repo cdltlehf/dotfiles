@@ -16,8 +16,8 @@ Project instructions take precedence over these conventions. Key words
     GNU make][gnu-make], such as `$(RM)` (which defaults to `rm -f`; avoid it
     when missing-file errors matter) and `$(CC)`, instead of literal commands.
 *   Makefiles SHOULD set `SHELL := /bin/bash` for recipe execution, unless the
-    target environment lacks Bash (note non-standard paths such as NixOS and
-    macOS's default Bash 3.2).
+    target environment lacks `/bin/bash`, as on NixOS. Recipes that may run
+    under macOS's default Bash 3.2 SHOULD avoid Bash 4 features.
 
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [gnu-make]: https://www.gnu.org/software/make/manual/html_node/Implicit-Variables.html

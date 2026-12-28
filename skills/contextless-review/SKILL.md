@@ -1,6 +1,6 @@
 ---
 name: contextless-review
-description: Obtain an unbiased, contextless evaluation of a design, code change, or comparative evaluation using a fresh subagent. Use when evaluating architectures or solutions, comparing options, recovering after three failed attempts or recurring errors, or whenever prior conversation context may bias judgment.
+description: Obtain an unbiased, contextless evaluation of a design, code change, or comparative evaluation using a fresh subagent. Use when evaluating architectures or solutions, comparing options, diagnosing recurring errors, or whenever prior conversation context may bias judgment.
 ---
 
 # Contextless review
