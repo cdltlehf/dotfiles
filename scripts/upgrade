@@ -82,7 +82,7 @@ sync_biome_version
 
 "${BASE_DIR}/scripts/snapshots"
 
-run_hook post-upgrade
+run_hook post_upgrade
 
 # Install what the steps above recorded.
 "${BASE_DIR}/scripts/update"

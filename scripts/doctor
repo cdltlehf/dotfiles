@@ -11,7 +11,7 @@ readonly BASE_DIR
 # shellcheck source=scripts/lib.sh
 . "${BASE_DIR}/scripts/lib.sh"
 
-run_hook pre-doctor
+run_hook pre_doctor
 
 printf "OS: %s\n" "${OS}"
 printf "ARCH: %s\n" "${ARCH}"
@@ -31,4 +31,4 @@ if command -v skills >/dev/null; then
   skills ls -g || true
 fi
 
-run_hook post-doctor
+run_hook post_doctor
