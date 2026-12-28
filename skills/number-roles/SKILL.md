@@ -17,7 +17,7 @@ so that a number matches exactly one row.
 | Defined constant | A value fixed by mathematics, physics, or an external standard (such as `c`, `π`, or a published `Λ`) | Is it fixed by definition or an external published standard, independent of this model's data and tuning? |
 | Derived value | A value computed by a formula from inputs and defined constants without optimizing an objective | Is it fully determined by inputs and defined constants, with no optimization or manual choice? |
 | Parameter | A value fitted to training data by optimizing an objective (the inner fit), iteratively or in closed form | Is it determined by optimizing the inner objective on training data? |
-| Hyperparameter | A value that configures the fit outside the inner objective: a prior parameter ([Gelman et al.][bda]) or a setting chosen on held-out data ([Goodfellow et al., §5.3][dl-5-3]) | Does it alter the fitted model by configuring a prior or being selected on held-out data? |
+| Hyperparameter | A value that controls the learning algorithm, model capacity, regularization, or prior and is not adapted by the inner fit | Does it configure the fit (capacity, regularization, or prior) rather than being adapted by the inner objective? |
 | Chosen constant | A fixed value set by policy, convention, or judgment without fitting (such as a `0.7` threshold) | Is it fixed manually by policy or judgment without fitting, and does it change the defined output? |
 | Numerical setting | A computation-method parameter only (such as a solver tolerance or iteration cap) | Does changing it leave the defined output unchanged within a stated tolerance? |
 
@@ -45,6 +45,4 @@ so that a number matches exactly one row.
     before and after, and record the decision with the
     `decision-records` skill.
 
-[bda]: https://www.stat.columbia.edu/~gelman/book/
-[dl-5-3]: https://www.deeplearningbook.org/contents/ml.html
 [magic-number]: https://refactoring.guru/replace-magic-number-with-symbolic-constant
