@@ -278,8 +278,6 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         )
         assert res["url"] == f"http://localhost:18001/media/audio/{job_id}.wav"
         assert (audio_dir / f"{job_id}.wav").read_bytes() == fake_wav
-        assert "00:00:00,000 --> 00:00:00,500" in res["text"]
-        assert "hello" in res["text"]
         assert captured[0]["input"] == "hello"
         assert captured[0]["lang"] == "ko"
         assert base64.b64decode(captured[0]["speaker_ref_b64"]) == b"RIFFalice"
@@ -292,17 +290,76 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
     asyncio.run(run_with_jobs())
 
 
-def test_build_chunk_srt_syncs_chunk_boundaries() -> None:
-    srt = speech._build_chunk_srt(  # ruff: ignore[private-member-access]
-        [("First line. Second line.", 4.0), ("Third line.", 2.5)],
-        gap_seconds=0.2,
+def test_speech_generation_chains_previous_reference(
+    tmp_path: pathlib.Path,
+) -> None:
+    server = mcpserver.MCPServer("test-speech-chunks")
+    audio_dir = tmp_path / "audio"
+    audio_dir.mkdir()
+    chunk_wavs = [
+        _make_wav_bytes(duration_seconds=0.5),
+        _make_wav_bytes(duration_seconds=0.4),
+        _make_wav_bytes(duration_seconds=0.3),
+    ]
+    captured: list[dict[str, Any]] = []
+
+    def synthesize(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path == "/v1/audio/speech"
+        idx = len(captured)
+        captured.append(json.loads(request.content))
+        return httpx2.Response(200, content=chunk_wavs[idx])
+
+    store = media.MediaStore(
+        allowed_hosts=frozenset({"localhost"}),
+        public_url="http://localhost:18001",
+        media_dir=tmp_path,
     )
-    blocks = srt.strip().split("\n\n")
-    assert len(blocks) == 3
-    assert blocks[0].startswith("1\n00:00:00,000 --> ")
-    assert "First line." in blocks[0]
-    assert " --> 00:00:04,000\nSecond line." in blocks[1]
-    assert blocks[2] == "3\n00:00:04,200 --> 00:00:06,700\nThird line."
+    for tool in (
+        *speech.build_tools(
+            _gateway_client(synthesize),
+            store,
+            speech_model="qwen-tts",
+        ),
+        *media.build_tools(store),
+    ):
+        server.add_tool(tool)
+
+    first = "First chunk sentence is long enough to stay alone."
+    second = "Second chunk sentence stays distinct from the first."
+    third = "Third chunk sentence completes the narration test."
+
+    async def run() -> None:
+        async with store.jobs.running():
+            started = await _call_structured(
+                server,
+                "start_speech_generation",
+                {
+                    "text": f"{first} {second} {third}",
+                    "voice": "custom",
+                    "options": {"gap_seconds": 0.2},
+                },
+            )
+            res = await _call_structured(
+                server,
+                "get_job_result",
+                {"job_id": started["job_id"]},
+            )
+        assert res["status"] == "completed"
+        assert (audio_dir / f"{started['job_id']}.wav").is_file()
+        assert "speaker_ref_b64" not in captured[0]
+        assert captured[0]["voice"] == "custom"
+        assert (
+            base64.b64decode(captured[1]["speaker_ref_b64"]) == (chunk_wavs[0])
+        )
+        assert captured[1]["speaker_ref_text"] == first
+        assert captured[1]["voice"] == "default"
+        assert (
+            base64.b64decode(captured[2]["speaker_ref_b64"]) == (chunk_wavs[1])
+        )
+        assert captured[2]["speaker_ref_text"] == second
+        assert captured[2]["voice"] == "default"
+
+    asyncio.run(run())
 
 
 def test_image_generation_and_inline_preview(tmp_path: pathlib.Path) -> None:

@@ -27,8 +27,7 @@ _SPEECH_JOB_ERRORS: Final[tuple[type[Exception], ...]] = (
 _SENTENCE_SPLIT_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"(?<=[.!?。\uff01\uff1f])\s+|\n+",
 )
-_MAX_CHUNK_CHARS: Final[int] = 240
-_CHUNK_GAP_SECONDS: Final[float] = 0.2
+_DEFAULT_CHUNK_GAP_SECONDS: Final[float] = 0.2
 _VOICE_EXTENSIONS: Final[tuple[str, ...]] = (
     ".wav",
     ".mp3",
@@ -53,6 +52,17 @@ _VOICE_FIELD = pydantic.Field(
 _LANG_FIELD = pydantic.Field(
     description="Optional ISO-639-1 language code (for example, en, ko, ja).",
 )
+
+
+class SpeechOptions(pydantic.BaseModel):
+    """Optional pacing controls for speech synthesis."""
+
+    gap_seconds: float = pydantic.Field(
+        default=_DEFAULT_CHUNK_GAP_SECONDS,
+        ge=0.0,
+        le=2.0,
+        description="Optional silence gap in seconds inserted between sentences.",
+    )
 
 
 class SpeechVoice(pydantic.BaseModel):
@@ -83,6 +93,7 @@ class _SynthesisRequest:
     lang: str | None = None
     speaker_ref: bytes | None = None
     speaker_ref_text: str | None = None
+    gap_seconds: float = _DEFAULT_CHUNK_GAP_SECONDS
 
 
 def _find_voice_audio(
@@ -149,111 +160,46 @@ def _split_sentences(text: str) -> list[str]:
     return parts or [stripped]
 
 
-def _format_srt_timestamp(seconds: float) -> str:
-    total_ms = max(0, round(seconds * 1000))
-    hours, rem = divmod(total_ms, 3_600_000)
-    minutes, rem = divmod(rem, 60_000)
-    secs, ms = divmod(rem, 1000)
-    return f"{hours:02d}:{minutes:02d}:{secs:02d},{ms:03d}"
-
-
-def _build_chunk_srt(
-    segments: list[tuple[str, float]],
-    *,
-    gap_seconds: float,
-) -> str:
-    cues: list[str] = []
-    offset = 0.0
-    cue_idx = 1
-    for text, duration in segments:
-        sentences = _split_sentences(text)
-        if not sentences or duration <= 0.0:
-            offset += max(0.0, duration) + gap_seconds
-            continue
-        weights = [max(1, len(s)) for s in sentences]
-        total_weight = sum(weights)
-        cursor = offset
-        end_of_chunk = offset + duration
-        for i, (sentence, weight) in enumerate(
-            zip(sentences, weights, strict=True),
-        ):
-            cue_end = (
-                end_of_chunk
-                if i == len(sentences) - 1
-                else cursor + duration * (weight / total_weight)
-            )
-            cues.append(
-                f"{cue_idx}\n"
-                f"{_format_srt_timestamp(cursor)} --> "
-                f"{_format_srt_timestamp(cue_end)}\n"
-                f"{sentence}",
-            )
-            cue_idx += 1
-            cursor = cue_end
-        offset = end_of_chunk + gap_seconds
-    return "\n\n".join(cues) + ("\n" if cues else "")
-
-
-def _split_speech_chunks(
-    text: str,
-    max_chars: int = _MAX_CHUNK_CHARS,
-) -> list[str]:
-    stripped = text.strip()
-    if len(stripped) <= max_chars:
-        return [stripped]
-    parts = _split_sentences(stripped)
-    if not parts:
-        return [stripped]
-    chunks: list[str] = []
-    current = ""
-    for part in parts:
-        if not current:
-            current = part
-        elif len(current) + 1 + len(part) <= max_chars:
-            current = f"{current} {part}"
-        else:
-            chunks.append(current)
-            current = part
-    if current:
-        chunks.append(current)
-    return chunks
-
-
 async def _synthesize_and_save(
     backend: _SpeechBackend,
     output_path: pathlib.Path,
-    req: _SynthesisRequest,
-) -> str:
-    chunks = _split_speech_chunks(req.text)
+    request: _SynthesisRequest,
+) -> None:
+    chunks = _split_sentences(request.text) or [request.text.strip()]
     if len(chunks) == 1:
-        await _synthesize_single(backend, output_path, req)
-        duration = await audio.probe_audio_duration(output_path)
-        return _build_chunk_srt(
-            [(chunks[0], duration)],
-            gap_seconds=_CHUNK_GAP_SECONDS,
-        )
+        await _synthesize_single(backend, output_path, request)
+        return
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         chunk_paths: list[pathlib.Path] = []
-        segments: list[tuple[str, float]] = []
+        previous_reference = request.speaker_ref
+        previous_reference_text = request.speaker_ref_text
         for idx, chunk in enumerate(chunks):
             chunk_path = tmp / f"chunk_{idx}.wav"
-            await _synthesize_single(
-                backend,
-                chunk_path,
-                dataclasses.replace(req, text=chunk),
+            chunk_request = dataclasses.replace(
+                request,
+                text=chunk,
+                voice=(
+                    None if previous_reference is not None else request.voice
+                ),
+                speaker_ref=previous_reference,
+                speaker_ref_text=previous_reference_text,
             )
-            duration = await audio.probe_audio_duration(chunk_path)
+            await _synthesize_single(backend, chunk_path, chunk_request)
             chunk_paths.append(chunk_path)
-            segments.append((chunk, duration))
+            if request.speaker_ref is None:
+                # Chain each chunk to the previous one to keep prosody smooth.
+                previous_reference = await asyncio.to_thread(
+                    chunk_path.read_bytes,
+                )
+                previous_reference_text = chunk
         rendered = tmp / "output.wav"
         await audio.concat_local_audio_files(
             chunk_paths,
             rendered,
-            gap_seconds=_CHUNK_GAP_SECONDS,
+            gap_seconds=request.gap_seconds,
         )
         await asyncio.to_thread(shutil.move, str(rendered), str(output_path))
-        return _build_chunk_srt(segments, gap_seconds=_CHUNK_GAP_SECONDS)
 
 
 async def _synthesize_single(
@@ -283,12 +229,9 @@ async def _synthesize_single(
 async def _synthesize_with_preset(
     backend: _SpeechBackend,
     output_path: pathlib.Path,
-    text: str,
-    *,
-    voice: str | None,
-    lang: str | None,
-) -> str:
-    lookup = voice or _DEFAULT_VOICE
+    req: _SynthesisRequest,
+) -> None:
+    lookup = req.voice or _DEFAULT_VOICE
     preset = await asyncio.to_thread(
         _read_preset_voice,
         backend.voices_dir,
@@ -296,15 +239,13 @@ async def _synthesize_with_preset(
     )
     if preset is not None:
         speaker_ref, speaker_ref_text = preset
-        req = _SynthesisRequest(
-            text=text,
-            lang=lang,
+        req = dataclasses.replace(
+            req,
+            voice=None,
             speaker_ref=speaker_ref,
             speaker_ref_text=speaker_ref_text,
         )
-    else:
-        req = _SynthesisRequest(text=text, voice=voice, lang=lang)
-    return await _synthesize_and_save(backend, output_path, req)
+    await _synthesize_and_save(backend, output_path, req)
 
 
 def build_tools(
@@ -330,21 +271,27 @@ def build_tools(
         )
         return SpeechVoiceList(voices=voices)
 
-    async def start_speech_generation(
+    async def start_speech_generation(  # ruff: ignore[too-many-parameters] - keeps voice and language at top level for callers
         text: Annotated[str, _TEXT_FIELD],
         voice: Annotated[str | None, _VOICE_FIELD] = None,
         language: Annotated[str | None, _LANG_FIELD] = None,
+        *,
+        options: SpeechOptions | None = None,
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
-        """Start an async TTS job; returns audio URL and timed SRT in text."""
+        """Start an async TTS job; returns audio URL on completion."""
+        resolved_options = options or SpeechOptions()
         job_id, output_path = media.allocate_artifact(store, "audio")
         work = _synthesize_with_preset(
             backend,
             output_path,
-            text,
-            voice=voice,
-            lang=language,
+            _SynthesisRequest(
+                text=text,
+                voice=voice,
+                lang=language,
+                gap_seconds=resolved_options.gap_seconds,
+            ),
         )
         return await media.submit_job(
             store,
