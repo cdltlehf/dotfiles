@@ -47,6 +47,7 @@ fi
 if [ -n "${SAMPLING_METHOD:-}" ]; then
   set -- "$@" --sampling-method "${SAMPLING_METHOD}"
 fi
+[ -n "${SCHEDULER:-}" ] && set -- "$@" --scheduler "${SCHEDULER}"
 [ -n "${WEIGHT_TYPE:-}" ] && set -- "$@" --type "${WEIGHT_TYPE}"
 
 exec sd-server "$@"
