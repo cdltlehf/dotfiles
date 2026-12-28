@@ -15,28 +15,9 @@
         recommending `git flow init --preset=github --shared` when
         `git-flow-next` is present, should read the curated tool profile.
 
-## 6. Shorts pipeline & A2A orchestration
+## 7. Homelab TTS alignment & image rebuild
 
-*   [ ] Chain the previous synthesized chunk's trailing audio and text as
-        `speaker_ref` for the next chunk in `homelab/mcp-server` `speech.py`
-        so chunk boundaries sound natural without resetting prosody.
-*   [ ] Expose chunk size as an optional parameter for long text-to-speech
-        synthesis. Tune the default below the backend single-call cap, for
-        example Qwen3-TTS `40.96s` or `240-260` chars to halve seams versus
-        `180` chars.
-*   [ ] Consider deriving exact sentence-level SubRip subtitle timestamps
-        directly from per-chunk Waveform Audio File Format durations via
-        `ffprobe` instead of relying on Whisper reverse transcription when
-        chunking is already active.
-*   [ ] Apply the `contextless-review` cleanup to `mythos` and `poietes`
-        `agent.toml`: Best Current Practice 14 keywords, remove duplicate ID/URL
-        and defensive patch phrasing, narrow the topic safety list, align
-        `srt`/`vtt`, define `transition_duration`, handle partial briefs, and
-        allow `ID or URL`.
-*   [ ] Integrate `llama.cpp` `/v1/systemone` as a vendor-neutral Decisions
-        interface for the `chatroom` room-level orchestrator so workflow routing
-        lives in the room `rule` rather than agent prompts.
-*   [ ] After the room orchestrator lands, strip `@poietes` and `NO_REPLY`
-        turn-gating from agent prompts and consider splitting visual
-        generation into `mythos` for planning, `techne` with optional `krisis`
-        for visuals, and `poietes` for audio, video, and caption assembly.
+*   [ ] Reconcile original TTS script text with Whisper timestamps (forced
+        alignment) if exact intra-sentence SRT timing is needed.
+*   [ ] Rebuild `sd-server` cleanly when convenient so the running container
+        picks up the updated `entrypoint` (`SCHEDULER` support).
