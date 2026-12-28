@@ -36,6 +36,8 @@ where its condition does not hold.
 *   Tests SHOULD adhere to [Software Engineering at Google: Testing
     Overview][swe-book-testing] and [Unit Testing][swe-book-unit-testing],
     testing behaviors through public APIs rather than implementation details.
+*   Agents MUST NOT commit throwaway verification scripts or scratch files;
+    they SHOULD keep them outside the repository and delete them after use.
 *   Defect fixes SHOULD address the root cause rather than symptoms or
     workarounds, and strengthen existing tests or checks rather than adding
     redundant ones.
@@ -47,6 +49,8 @@ where its condition does not hold.
     until no major issues remain.
 *   When writing or revising a decision record, agents SHOULD follow the
     `decision-records` skill.
+*   Before writing a test or verification script, agents SHOULD follow the
+    `testing` skill.
 
 ## Guardrails
 
