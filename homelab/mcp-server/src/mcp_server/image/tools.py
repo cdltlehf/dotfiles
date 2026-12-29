@@ -39,6 +39,19 @@ _EDIT_PROMPT_FIELD = pydantic.Field(
 _IMAGE_SOURCE_FIELD = pydantic.Field(
     description="Source image HTTP/HTTPS URL or image job ID.",
 )
+_MASK_SOURCE_FIELD = pydantic.Field(
+    description=(
+        "Optional grayscale mask image HTTP/HTTPS URL or image job ID "
+        "(white is regenerated, black is preserved)."
+    ),
+)
+_INVERT_MASK_FIELD = pydantic.Field(
+    description=(
+        "Invert the mask so black areas are regenerated and white areas are "
+        "preserved (useful with start_image_cutout output='mask' to replace "
+        "the background)."
+    ),
+)
 
 
 class LoraOption(pydantic.BaseModel):
@@ -91,6 +104,10 @@ class ImageEditOptions(ImageOptions):
         ge=0.0,
         le=1.0,
         description="Edit strength between 0.0 and 1.0.",
+    )
+    invert_mask: bool = pydantic.Field(
+        default=False,
+        description="Invert the mask before inpainting.",
     )
 
 
@@ -217,11 +234,19 @@ def _build_edit_spec(
     prompt: str,
     opts: ImageEditOptions,
     defaults: tuple[str, str],
+    *,
+    has_mask: bool = False,
 ) -> sd_cpp.EditRequest | tuple[str, str]:
     default_pos, default_neg = defaults
     pos = _append_loras(_combine_prompt(prompt, default_pos), opts.loras)
     neg = _combine_prompt(opts.negative_prompt, default_neg)
-    if opts.strength is not None or neg or opts.seed is not None or opts.loras:
+    if (
+        has_mask
+        or opts.strength is not None
+        or neg
+        or opts.seed is not None
+        or opts.loras
+    ):
         return sd_cpp.EditRequest(
             prompt=pos,
             negative_prompt=neg,
@@ -229,6 +254,7 @@ def _build_edit_spec(
             height=opts.height,
             strength=opts.strength,
             seed=opts.seed,
+            invert_mask=opts.invert_mask,
         )
     return (pos, f"{opts.width}x{opts.height}")
 
@@ -237,9 +263,10 @@ async def _edit_and_save(
     deps: _ImageDeps,
     job_id: str,
     output_path: pathlib.Path,
-    source: str,
+    sources: tuple[str, str | None],
     edit_spec: sd_cpp.EditRequest | tuple[str, str],
 ) -> None:
+    source, mask_source = sources
     source_bytes, _, _ = await media.fetch_media(
         deps.store,
         deps.http_client,
@@ -249,6 +276,17 @@ async def _edit_and_save(
             max_bytes=media.MAX_IMAGE_BYTES,
         ),
     )
+    mask_bytes: bytes | None = None
+    if mask_source is not None:
+        mask_bytes, _, _ = await media.fetch_media(
+            deps.store,
+            deps.http_client,
+            media.FetchMediaArgs(
+                source=mask_source,
+                expected_kind="images",
+                max_bytes=media.MAX_IMAGE_BYTES,
+            ),
+        )
     async with deps.lock:
         deps.tracker.job_id = job_id
         deps.tracker.started_at = time.monotonic()
@@ -259,6 +297,7 @@ async def _edit_and_save(
                     deps.http_client,
                     source_bytes,
                     edit_spec,
+                    mask_bytes=mask_bytes,
                 )
             else:
                 prompt, size = edit_spec
@@ -390,6 +429,8 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
                 description="Edit strength between 0.0 and 1.0.",
             ),
         ] = None,
+        mask: Annotated[str | None, _MASK_SOURCE_FIELD] = None,
+        invert_mask: Annotated[bool, _INVERT_MASK_FIELD] = False,
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
@@ -401,10 +442,22 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
             seed=seed,
             loras=loras,
             strength=strength,
+            invert_mask=invert_mask,
         )
         job_id, output_path = media.allocate_artifact(deps.store, "images")
-        edit_spec = _build_edit_spec(prompt, opts, deps.default_prompts)
-        work = _edit_and_save(deps, job_id, output_path, image, edit_spec)
+        edit_spec = _build_edit_spec(
+            prompt,
+            opts,
+            deps.default_prompts,
+            has_mask=mask is not None,
+        )
+        work = _edit_and_save(
+            deps,
+            job_id,
+            output_path,
+            (image, mask),
+            edit_spec,
+        )
         return await media.submit_job(
             deps.store,
             ctx,

@@ -757,6 +757,22 @@ def test_image_edit_with_strength(tmp_path: pathlib.Path) -> None:
                 assert captured_sdapi[0]["negative_prompt"] == "blurry"
                 assert captured_sdapi[0]["seed"] == 12
 
+                masked = await _call_structured(
+                    server,
+                    "start_image_edit",
+                    {
+                        "prompt": "sunny beach background",
+                        "image": src_id,
+                        "mask": src_id,
+                        "invert_mask": True,
+                        "wait_seconds": 10.0,
+                    },
+                )
+                assert masked["status"] == "completed"
+                assert captured_sdapi[1]["init_images"] == [png_b64]
+                assert captured_sdapi[1]["mask"] == png_b64
+                assert captured_sdapi[1]["inpainting_mask_invert"] == 1
+
                 status_code = 404
                 failed = await _call_structured(
                     server,

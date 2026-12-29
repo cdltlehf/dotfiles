@@ -62,6 +62,7 @@ class EditRequest:
     height: int
     strength: float | None = None
     seed: int | None = None
+    invert_mask: bool = False
 
 
 def _build_sdapi_base_url(openai_base_url: str) -> str:
@@ -103,6 +104,8 @@ def _build_hires_payload(spec: HiresRequest) -> dict[str, pydantic.JsonValue]:
 def _build_edit_payload(
     source_bytes: bytes,
     spec: EditRequest,
+    *,
+    mask_bytes: bytes | None = None,
 ) -> dict[str, pydantic.JsonValue]:
     payload: dict[str, pydantic.JsonValue] = {
         "prompt": spec.prompt,
@@ -118,6 +121,9 @@ def _build_edit_payload(
     payload.update({
         key: value for key, value in optional_fields if value is not None
     })
+    if mask_bytes is not None:
+        payload["mask"] = base64.b64encode(mask_bytes).decode("ascii")
+        payload["inpainting_mask_invert"] = int(spec.invert_mask)
     return payload
 
 
@@ -200,11 +206,13 @@ async def edit_image(
     http_client: httpx.AsyncClient,
     source_bytes: bytes,
     spec: EditRequest,
+    *,
+    mask_bytes: bytes | None = None,
 ) -> bytes:
     """Edit an image via sd-server's /sdapi/v1/img2img endpoint."""
     return await _post_sdapi_image(
         image_client,
         http_client,
         "/sdapi/v1/img2img",
-        _build_edit_payload(source_bytes, spec),
+        _build_edit_payload(source_bytes, spec, mask_bytes=mask_bytes),
     )
