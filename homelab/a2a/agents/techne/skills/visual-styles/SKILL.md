@@ -1,6 +1,7 @@
 ---
 name: visual-styles
-description: Visual style taxonomy and 5-cue prompt guidance across illustration, graphic, traditional, photography, 3D/craft, and diagram families. Use whenever generating or restyling an image where medium, texture, lighting, palette, or look matters, including watercolor, 35mm street photo, risograph, isometric, clay, cutaway, or underspecified requests like "blog hero image," even when the user names a style directly. Skip for job polling or unchanged-layout object edits.
+description: Visual style taxonomy and 5-cue prompt guidance across illustration, graphic, traditional, photography, 3D/craft, and diagram families.
+when_to_use: Whenever generating, restyling, explaining, or composing an image style, medium, texture, lighting, palette, or look, even when the user names a style directly. Skip for job polling or unchanged-layout object edits.
 ---
 
 # Visual styles
