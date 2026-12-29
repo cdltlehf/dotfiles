@@ -27,6 +27,7 @@ from mcp_server import subtitles
 from mcp_server import tool
 from mcp_server import video
 from mcp_server import web
+from mcp_server import youtube
 from mcp_server.image import tools as image_tools
 from mcp_server.memory import tools as memory_tools
 
@@ -184,7 +185,7 @@ def _build_tool_groups(
                     embedding_model=config.embedding_model,
                 ),
             )
-    video_tools = (
+    video_tools: list[tool.Tool] = [
         *video.build_tools(media_store, http_client),
         *subtitles.build_tools(
             media_store,
@@ -193,12 +194,32 @@ def _build_tool_groups(
             fonts_dir=config.fonts_dir,
         ),
         *concat_tools,
-    )
+    ]
+    if (
+        config.youtube_enabled
+        and config.youtube_client_secret is not None
+        and config.youtube_refresh_token is not None
+    ):
+        video_tools.extend(
+            youtube.build_tools(
+                media_store,
+                http_client,
+                youtube.YouTubeCredentials(
+                    client_id=config.youtube_client_id,
+                    client_secret=(
+                        config.youtube_client_secret.get_secret_value()
+                    ),
+                    refresh_token=(
+                        config.youtube_refresh_token.get_secret_value()
+                    ),
+                ),
+            ),
+        )
     return _ToolGroups(
         research=research_tools,
         audio=tuple(audio_tools),
         image=tuple(image_list),
-        video=video_tools,
+        video=tuple(video_tools),
         memory=tuple(memory_list),
         shared_media=(
             *media.build_tools(media_store),

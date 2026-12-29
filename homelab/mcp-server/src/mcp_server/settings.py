@@ -137,6 +137,27 @@ class Settings(pydantic_settings.BaseSettings):
         default="",
         description="Embedding model; enables memory and web page ranking.",
     )
+    youtube_client_id: str = pydantic.Field(
+        default="",
+        description="OAuth 2.0 client ID for YouTube uploads.",
+    )
+    youtube_client_secret: pydantic.SecretStr | None = pydantic.Field(
+        default=None,
+        description="OAuth 2.0 client secret for YouTube uploads.",
+    )
+    youtube_refresh_token: pydantic.SecretStr | None = pydantic.Field(
+        default=None,
+        description="OAuth 2.0 refresh token for YouTube uploads.",
+    )
+
+    @property
+    def youtube_enabled(self) -> bool:
+        """Whether all YouTube OAuth credentials are configured."""
+        return bool(
+            self.youtube_client_id
+            and self.youtube_client_secret
+            and self.youtube_refresh_token,
+        )
 
     @property
     def needs_gateway(self) -> bool:
