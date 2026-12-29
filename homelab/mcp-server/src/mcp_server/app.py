@@ -53,7 +53,6 @@ class _ToolGroups:
             self.audio,
             self.image,
             self.video,
-            self.youtube,
             self.memory,
             self.shared_media,
         ):

@@ -130,12 +130,21 @@ def test_youtube_tool_registered_only_when_credentials_set(
         youtube_refresh_token=_TEST_CREDENTIAL,
     )
 
-    async def tool_names(config: settings.Settings) -> set[str]:
+    def endpoint_paths(config: settings.Settings) -> set[str]:
+        application = app.create_app(config)
+        return {getattr(route, "path", "") for route in application.routes}
+
+    assert "/mcp/youtube" not in endpoint_paths(disabled_config)
+    assert "/mcp/youtube" in endpoint_paths(enabled_config)
+
+    async def all_tool_names(config: settings.Settings) -> set[str]:
         mcp = app.create_mcp(config)
         listed = await mcp.list_tools()
         return {item.name for item in listed}
 
     assert "start_youtube_upload" not in asyncio.run(
-        tool_names(disabled_config),
+        all_tool_names(disabled_config),
     )
-    assert "start_youtube_upload" in asyncio.run(tool_names(enabled_config))
+    assert "start_youtube_upload" not in asyncio.run(
+        all_tool_names(enabled_config),
+    )

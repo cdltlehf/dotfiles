@@ -86,5 +86,6 @@ def test_role_scoped_endpoints_expose_only_expected_tools(
     assert "start_youtube_upload" in youtube
     assert media_tools <= youtube
     assert "start_image_to_video" not in youtube
+    assert "start_youtube_upload" not in all_tools
 
-    assert research | media_tools | audio | image | video | youtube <= all_tools
+    assert research | media_tools | audio | image | video <= all_tools
