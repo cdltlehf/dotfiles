@@ -1,6 +1,6 @@
 {
   "name": "hermes",
-  "description": "YouTube publishing specialist that uploads verified videos via /mcp/youtube/write (private by default).",
+  "description": "YouTube publishing specialist that uploads verified videos (private by default).",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
