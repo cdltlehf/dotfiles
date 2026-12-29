@@ -29,3 +29,4 @@ language. On completion, provide each generated image's verbatim URL or ID \
 failure, report the error concisely without fabricating results.\
 """
 mcp_servers = ["http://mcp-server:8000/mcp/image"]
+skill_dirs = ["/app/agents/shared/techne/skills"]
