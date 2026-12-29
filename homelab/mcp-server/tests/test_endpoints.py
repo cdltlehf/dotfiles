@@ -35,6 +35,9 @@ def test_role_scoped_endpoints_expose_only_expected_tools(
         speech_model="tts-test",
         embedding_model="embed-test",
         web_search_base_url="http://search.invalid",
+        youtube_client_id="cid",
+        youtube_client_secret=pydantic.SecretStr("test-secret"),
+        youtube_refresh_token=pydantic.SecretStr("test-refresh"),
         media_dir=tmp_path / "media",
         web_cache_dir=tmp_path / "web",
         memory_database_path=tmp_path / "memory.db",
@@ -47,6 +50,7 @@ def test_role_scoped_endpoints_expose_only_expected_tools(
         audio = _list_tools(client, "/mcp/audio")
         image = _list_tools(client, "/mcp/image")
         video = _list_tools(client, "/mcp/video")
+        youtube = _list_tools(client, "/mcp/youtube")
 
     assert research == {"get_current_time", "search_web", "fetch_web"}
     assert media_tools == {
@@ -77,5 +81,10 @@ def test_role_scoped_endpoints_expose_only_expected_tools(
     assert "start_image_generation" not in video
     assert "start_speech_generation" not in video
     assert "start_audio_transcription" not in video
+    assert "start_youtube_upload" not in video
 
-    assert research | media_tools | audio | image | video <= all_tools
+    assert "start_youtube_upload" in youtube
+    assert media_tools <= youtube
+    assert "start_image_to_video" not in youtube
+
+    assert research | media_tools | audio | image | video | youtube <= all_tools

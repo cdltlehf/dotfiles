@@ -41,6 +41,7 @@ class _ToolGroups:
     audio: tuple[tool.Tool, ...]
     image: tuple[tool.Tool, ...]
     video: tuple[tool.Tool, ...]
+    youtube: tuple[tool.Tool, ...]
     memory: tuple[tool.Tool, ...]
     shared_media: tuple[tool.Tool, ...]
 
@@ -52,6 +53,7 @@ class _ToolGroups:
             self.audio,
             self.image,
             self.video,
+            self.youtube,
             self.memory,
             self.shared_media,
         ):
@@ -63,7 +65,7 @@ class _ToolGroups:
         return merged
 
     def endpoints(self) -> list[tuple[str, str, list[tool.Tool]]]:
-        return [
+        routes: list[tuple[str, str, list[tool.Tool]]] = [
             ("/mcp", "local-ai-tools", self.all_tools()),
             (
                 "/mcp/research",
@@ -91,6 +93,13 @@ class _ToolGroups:
                 [*self.video, *self.shared_media],
             ),
         ]
+        if self.youtube:
+            routes.append((
+                "/mcp/youtube",
+                "local-ai-youtube",
+                [*self.youtube, *self.shared_media],
+            ))
+        return routes
 
 
 def _collect_allowed_hosts(config: settings.Settings) -> frozenset[str]:
@@ -185,7 +194,7 @@ def _build_tool_groups(
                     embedding_model=config.embedding_model,
                 ),
             )
-    video_tools: list[tool.Tool] = [
+    video_tools = (
         *video.build_tools(media_store, http_client),
         *subtitles.build_tools(
             media_store,
@@ -194,32 +203,28 @@ def _build_tool_groups(
             fonts_dir=config.fonts_dir,
         ),
         *concat_tools,
-    ]
+    )
+    youtube_tools: tuple[tool.Tool, ...] = ()
     if (
         config.youtube_enabled
         and config.youtube_client_secret is not None
         and config.youtube_refresh_token is not None
     ):
-        video_tools.extend(
-            youtube.build_tools(
-                media_store,
-                http_client,
-                youtube.YouTubeCredentials(
-                    client_id=config.youtube_client_id,
-                    client_secret=(
-                        config.youtube_client_secret.get_secret_value()
-                    ),
-                    refresh_token=(
-                        config.youtube_refresh_token.get_secret_value()
-                    ),
-                ),
+        youtube_tools = youtube.build_tools(
+            media_store,
+            http_client,
+            youtube.YouTubeCredentials(
+                client_id=config.youtube_client_id,
+                client_secret=config.youtube_client_secret.get_secret_value(),
+                refresh_token=config.youtube_refresh_token.get_secret_value(),
             ),
         )
     return _ToolGroups(
         research=research_tools,
         audio=tuple(audio_tools),
         image=tuple(image_list),
-        video=tuple(video_tools),
+        video=video_tools,
+        youtube=youtube_tools,
         memory=tuple(memory_list),
         shared_media=(
             *media.build_tools(media_store),
