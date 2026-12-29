@@ -32,8 +32,10 @@ where its condition does not hold.
     ad-hoc workarounds introduced or worsened by the change.
 *   Agents SHOULD remove those smells with refactorings from the [Refactoring
     catalog][refactoring-catalog].
-*   Code and configurations SHOULD prefer vendor-neutral options unless they
-    add complexity.
+*   Code and configurations SHOULD prefer, in order, platform-agnostic
+    options, widely implemented open protocols, multi-platform support, and
+    then the platform's own interface, unless an earlier option adds
+    complexity.
 *   Tests SHOULD adhere to [Software Engineering at Google: Testing
     Overview][swe-book-testing] and [Unit Testing][swe-book-unit-testing],
     testing behaviors through public APIs rather than implementation details.

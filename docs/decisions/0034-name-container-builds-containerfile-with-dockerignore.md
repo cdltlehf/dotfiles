@@ -8,7 +8,7 @@ date: 2026-12-17
 ## Context and Problem Statement
 
 Projects build OCI images with Podman or Docker, whichever is installed.
-Agent instructions prefer vendor-neutral options unless they add complexity.
+Agent instructions prefer platform-agnostic options and open protocols unless they add complexity.
 The build file and its ignore file each have a Docker name and a neutral name, and the two builders read different sets of names.
 Which names should projects use?
 
