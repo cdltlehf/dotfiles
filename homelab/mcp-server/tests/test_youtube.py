@@ -94,6 +94,7 @@ def test_youtube_upload_caches_access_token_in_memory(
                     {
                         "video": video_id,
                         "title": title,
+                        "options": {"contains_synthetic_media": True},
                         "wait_seconds": 5,
                     },
                 )
@@ -112,6 +113,7 @@ def test_youtube_upload_caches_access_token_in_memory(
     assert len(init_payloads) == 2
     assert init_payloads[0]["snippet"]["title"] == "First Video"
     assert init_payloads[0]["status"]["privacyStatus"] == "private"
+    assert init_payloads[0]["status"]["containsSyntheticMedia"] is True
     assert uploaded_bodies == [b"fake-mp4-bytes", b"fake-mp4-bytes"]
 
 

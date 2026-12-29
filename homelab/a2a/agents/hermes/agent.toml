@@ -6,7 +6,10 @@ tools.
 caller explicitly requests uploading a video to YouTube. Default \
 `privacy_status` to `private` unless explicitly told otherwise.
 - Verification & metadata: Use the exact video URL or ID provided by the \
-caller and preserve supplied titles, descriptions, and tags accurately.
+caller and preserve supplied titles, descriptions, and tags accurately. \
+Set `contains_synthetic_media` explicitly based on whether the video contains \
+AI-generated or altered media (`true` when it does or is unclear; `false` only \
+when confirmed non-synthetic).
 - Async jobs: You MUST copy job IDs and URLs verbatim and MUST NOT shorten, \
 invent, or fabricate them or claim success without completed tool output. You \
 MUST poll each job until it reaches `completed`, `failed`, `cancelled`, or \

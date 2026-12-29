@@ -47,6 +47,12 @@ _TITLE_FIELD = pydantic.Field(
 class YouTubeUploadOptions(pydantic.BaseModel):
     """Metadata and visibility options for uploading a video to YouTube."""
 
+    contains_synthetic_media: bool = pydantic.Field(
+        description=(
+            "Required disclosure of whether the video contains realistic "
+            "altered or synthetic (AI-generated) media."
+        ),
+    )
     description: str = pydantic.Field(
         default="",
         max_length=5000,
@@ -153,6 +159,7 @@ def _build_metadata(
         "status": {
             "privacyStatus": options.privacy_status,
             "selfDeclaredMadeForKids": options.made_for_kids,
+            "containsSyntheticMedia": options.contains_synthetic_media,
         },
     }
 
@@ -232,13 +239,12 @@ def build_tools(
     async def start_youtube_upload(
         video: Annotated[str, _VIDEO_FIELD],
         title: Annotated[str, _TITLE_FIELD],
+        options: YouTubeUploadOptions,
         *,
-        options: YouTubeUploadOptions | None = None,
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
         """Upload a video to YouTube (private by default)."""
-        resolved_options = options or YouTubeUploadOptions()
         job_id = media.allocate_artifact(store, "videos")[0]
         work = _upload_video(
             store,
@@ -248,7 +254,7 @@ def build_tools(
             _UploadRequest(
                 video=video,
                 title=title,
-                options=resolved_options,
+                options=options,
             ),
         )
         return await media.submit_job(
