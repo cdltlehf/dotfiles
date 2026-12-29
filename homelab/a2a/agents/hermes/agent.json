@@ -1,0 +1,25 @@
+{
+  "name": "hermes",
+  "description": "YouTube publishing specialist that uploads verified videos via /mcp/youtube (private by default).",
+  "version": "0.1.0",
+  "supportedInterfaces": [
+    {
+      "url": "${PUBLIC_URL}/a2a/hermes",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": true
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [
+    {
+      "id": "hermes",
+      "name": "hermes",
+      "description": "Uploads a specified video to YouTube with metadata and privacy controls (defaults to private).",
+      "tags": ["youtube", "upload", "publish"]
+    }
+  ]
+}
