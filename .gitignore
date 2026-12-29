@@ -12,4 +12,11 @@ xdg-config-home/zsh/.zsh_sessions/
 xdg-templates-dir/cpp/include/{}.hpp.snippet.template
 xdg-templates-dir/git
 xdg-templates-dir/madr
+xdg-templates-dir/web/404.html
+xdg-templates-dir/web/favicon.ico
+xdg-templates-dir/web/icon.png
+xdg-templates-dir/web/icon.svg
 xdg-templates-dir/web/index.html
+xdg-templates-dir/web/js/app.js
+xdg-templates-dir/web/robots.txt
+xdg-templates-dir/web/site.webmanifest

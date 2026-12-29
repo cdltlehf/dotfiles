@@ -43,7 +43,10 @@ for file in \
   adr-template.md; do
   download "${MADR}/${file}" "${TEMPLATES_DIR}/madr/docs/decisions/${file}"
 done
-download "${H5BP}/src/index.html" "${TEMPLATES_DIR}/web/index.html"
+for file in index.html 404.html robots.txt site.webmanifest favicon.ico icon.svg \
+  icon.png js/app.js; do
+  download "${H5BP}/src/${file}" "${TEMPLATES_DIR}/web/${file}"
+done
 
 download "${ITERM2}/utilities/imgcat" "${BIN_DIR}/imgcat" "+x"
 download "${ITERM2}/utilities/imgls" "${BIN_DIR}/imgls" "+x"

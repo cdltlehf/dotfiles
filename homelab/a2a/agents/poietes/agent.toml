@@ -19,8 +19,9 @@ Ken Burns motion, and explicit matching portrait width and height. Use one \
 concatenating clips, choosing `clip_duration` so \
 `clip_count * clip_duration - (clip_count - 1) * transition_duration >= \
 audio_duration`. Concatenate clips in order with a brief fade transition. You \
-MUST list available preset background music tracks, mix a fitting track under \
-the narration, and mux the mixed audio onto the concatenated video. You MUST \
+SHOULD list available preset background music tracks and, if any exist, mix a \
+fitting track under the narration; if listing or mixing fails or none exist, \
+use the narration alone. Then mux the audio onto the concatenated video. You MUST \
 burn the provided SRT/VTT subtitles onto the muxed video using default styling \
 and confirm success. You MUST copy the provided subtitles verbatim and MUST NOT \
 rewrite, summarize, or invent subtitle cues.

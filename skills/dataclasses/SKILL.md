@@ -15,7 +15,9 @@ Project instructions take precedence over these conventions.
 *   Dataclasses SHOULD set `slots=True`, except when
     `functools.cached_property` or dynamic attributes require `__dict__`.
 *   Frozen dataclass fields SHOULD use immutable containers (`tuple[T, ...]`,
-    `frozenset[T]`, `Mapping[K, V]`).
+    `frozenset[T]`, or [`frozendict[K, V]`][pep-814] from Python 3.15, else
+    `tuple[tuple[K, V], ...]`); a `Mapping[K, V]` annotation only marks a
+    `dict` read-only for type checkers.
 *   Values for one entity SHOULD live in one element type, not index-aligned
     parallel sequences; attach a trailing value, such as the gap after an item,
     to the item.
@@ -32,3 +34,5 @@ Project instructions take precedence over these conventions.
 
 *   [Dataclass conventions](references/dataclass.py): decorator options,
     immutable fields, secret field, and `replace`
+
+[pep-814]: https://peps.python.org/pep-0814/

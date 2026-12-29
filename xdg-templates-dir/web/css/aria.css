@@ -3,7 +3,7 @@
      Navigation & Status
      ========================================================================== */
 
-  body > header > nav a[aria-current]:not([aria-current="false"]) {
+  :where(body > header > nav) a[aria-current]:not([aria-current="false"]) {
     font-weight: 600;
     text-decoration: underline;
   }
@@ -56,13 +56,6 @@
   )[aria-busy="true"]:hover:not([aria-disabled="true"]) {
     box-shadow: none;
     opacity: 1;
-  }
-
-  [role="alert"] {
-    margin: 0;
-    color: var(--red);
-    font-size: var(--text-xs);
-    font-weight: 500;
   }
 
   :where(main, section) > output[role="status"] {

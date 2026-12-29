@@ -19,3 +19,15 @@
 
 *   [ ] Rebuild `sd-server` cleanly when convenient so the running container
         picks up the updated `entrypoint` (`SCHEDULER` support).
+
+## 8. APG keyboard behavior for the web template
+
+*   [ ] Design vanilla JavaScript, written from the APG pattern pages rather
+        than copied from APG example code, for the roles that `aria.css`
+        styles but that need scripted keyboard interaction: non-native
+        `role="button"`, `tablist`/`tab`, and `toolbar`.
+*   [ ] Decide the file layout under `xdg-templates-dir/web/` (one module or
+        one per widget), how it relates to the `js/app.js` that the
+        downloaded `index.html` references, and how behavior attaches to
+        markup (automatic by role or explicit initialization).
+*   [ ] Keep the scripts separate from `aria.css`, which stays CSS only.
