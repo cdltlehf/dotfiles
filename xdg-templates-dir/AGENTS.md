@@ -28,6 +28,8 @@ files take precedence over this document.
         individual classes, functions, or other names, except from `typing`,
         `collections.abc`, and `typing_extensions`, as section 2.2 of the
         [Google Python Style Guide][google-python-style] requires.
+*   Code and configurations SHOULD NOT add spaces between tokens to align
+    them vertically across lines.
 *   Services SHOULD adhere to [The Twelve-Factor App][twelve-factor].
 *   Shell scripts SHOULD target Bash, unless the target environment lacks
     Bash, such as minimal containers or initramfs. Scripts targeting `/bin/sh`
