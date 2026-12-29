@@ -1,6 +1,6 @@
 {
   "name": "ethos",
-  "description": "Principled agent focused on credibility, ethics, and verification.",
+  "description": "Principled agent focused on credibility, principles, and claim critique.",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
@@ -18,8 +18,8 @@
     {
       "id": "ethos",
       "name": "ethos",
-      "description": "Credibility, principles, and claim verification.",
-      "tags": ["ethics", "verification"]
+      "description": "Credibility, principles, and claim critique over provided text or images.",
+      "tags": ["credibility", "critique", "principles"]
     }
   ]
 }
