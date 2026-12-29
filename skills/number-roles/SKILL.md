@@ -1,40 +1,55 @@
 ---
 name: number-roles
-description: Classify every number in an algorithm, model, or configuration as an input, defined constant, derived value, parameter, hyperparameter, chosen constant, or numerical setting, and prefer formulas that add no fitted or chosen numbers. Use when defining or reviewing a model, scoring rule, or configuration.
+description: Classify every number in an algorithm, model, or configuration as a determined value, input, free value, or numerical setting, and prefer determined values to free ones. Use when defining or reviewing a model, scoring rule, or configuration.
 ---
 
 # Number roles
 
 Name the role of every number before writing or reviewing a definition.
-Classify each number relative to the unit you are defining, such as a
-function, module, or model; the same value can take different roles in
-different units. A sample mean is derived inside `standardize(x)` but a
-parameter of a fitted Gaussian. If the unit's purpose leaves a role
-open, state the role you assume and ask its author. Rows run from
-necessary to arbitrary, and each number takes the first row whose test
-it passes.
+Roles are relative to the unit you are defining, such as a function,
+module, or model, so the same value can take different roles in
+different units. Take the first row that fits. If the unit leaves a
+number's role open, state the role you assume and ask the author.
 
-| Kind | Role | Test |
-| --- | --- | --- |
-| Input | Run-time data | Is it data the unit operates on, supplied by its caller on each use? |
-| Defined constant | Fixed standard such as `c`, `pi`, or the published cosmological constant | Do math, physics, or a published standard such as SI fix it? |
-| Derived value | Formula output | Does a formula over other numbers compute it, rather than the unit solving an objective for it or anyone choosing it? |
-| Parameter | Learned model value | Does optimizing an objective on data determine it, iteratively or in closed form, and does the unit's output formula use it directly rather than through another fit? |
-| Hyperparameter | Fit control | Does it configure the fit or its optimizer, changing what the fit learns beyond a stated tolerance? |
-| Chosen constant | Policy or threshold such as `0.7` | Does anyone fix it manually outside the fit, changing the defined output beyond a stated tolerance? |
-| Numerical setting | Computation detail such as a tolerance or cap | Does changing it leave the defined output unchanged within a stated tolerance? |
+| Kind | Role |
+| --- | --- |
+| Determined value | Exact by math or by definition in a standard the unit adopts, such as the ratio of a circle's circumference to its diameter, or computed by the unit's definition from other numbers |
+| Input | Data the unit receives or randomly draws each run |
+| Free value | Number that changes the output beyond the stated tolerance |
+| Numerical setting | Computation detail that leaves the output unchanged within the stated tolerance |
 
-1.  **Derive before fitting.** Prefer formulas that add no fitted or
-    chosen numbers when theory or evidence supports them.
-2.  **Justify chosen constants.** State the reason or source. A guard
-    that only keeps a formula finite usually signals a flawed formula.
-    Fix the formula, or mark floating-point guards as numerical
-    settings.
-3.  **Keep numerical settings out of the result.** Tolerances and caps
-    MUST NOT change the output beyond a stated tolerance. Otherwise
-    reclassify them.
+1.  **Prefer determined values to free values.**
+2.  **Justify free values.** Write the source and reason beside each,
+    such as "free value, tuned by cross-validation."
+3.  **Check numerical settings.** Verify each against the stated
+    tolerance, and treat an unchecked one as a free value.
 4.  **Separate definition from method.** State the definition apart from
-    the method so methods can change without changing the definition.
-5.  **Test changes.** Compare held-out performance before turning a
-    fitted or chosen value into a derived one, and record the decision
-    with `decision-records`.
+    the computation or estimation method, so methods can change without
+    changing the definition.
+5.  **Test changes.** Compare against evidence before replacing a free
+    value with a determined value, and record the decision with
+    `decision-records`.
+
+## Examples
+
+### Example 1
+
+Unit: a physics calculation in the SI before 2019.
+
+* Speed of light `c`: determined value, exact by definition.
+* Elementary charge `e`: free value, CODATA recommended value.
+
+### Example 2
+
+Unit: the same calculation in the SI since 2019.
+
+* Speed of light `c`: determined value, exact by definition.
+* Elementary charge `e`: determined value, exact by definition.
+
+### Example 3
+
+Units: `standardize(x)` and a Gaussian density `pdf(x)`.
+
+*   Mean in `standardize(x)`: determined value, `sum(x) / len(x)`.
+*   Mean in `pdf(x)`: free value, fitted by maximum likelihood on
+    training data that is not an input.
