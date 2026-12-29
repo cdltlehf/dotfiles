@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-11
+date: 2026-12-29
 ---
 
 # Keep pi extensionless with tmux harness notes
@@ -27,15 +27,15 @@ How should `pi` handle long-running processes and fresh-context delegation while
 
 Chosen option: "Stay extensionless and guide `pi` through `APPEND_SYSTEM.md` using `tmux` and `pi --print`," because it requires zero maintained extension code, adds no tool schemas, and passes end-to-end tests on the local Gemma 4 model.
 
-* Long-running servers and watchers run in detached `pi-<name>` `tmux` sessions inspected with `tmux capture-pane`.
+* Long-running servers and watchers run in detached `tmux` sessions.
 * Blocking commands that eventually finish run directly in foreground `bash`, which has no default timeout.
-* Fresh-context delegation invokes `pi --print --no-session --provider "$PI_PROVIDER" --model "$PI_MODEL"`.
+* Fresh-context delegation runs a new `pi --print` process, and the harness notes keep the exact command.
 
 ### Consequences
 
 * Good, because there is no extension code or third-party package to maintain across `pi` upgrades.
 * Good, because the model keeps only four built-in tool schemas, which works reliably on small local models.
-* Good, because users can attach to any `pi-<name>` `tmux` session directly.
+* Good, because users can attach to any of those `tmux` sessions directly.
 * Bad, because finished background `tmux` jobs don't automatically wake an idle `pi` turn.
 * Bad, because `pi --print` subagents run synchronously and block the parent until they exit.
 
@@ -44,4 +44,4 @@ Chosen option: "Stay extensionless and guide `pi` through `APPEND_SYSTEM.md` usi
 Revisit this decision when one of these holds:
 
 * Workflows need async background subagents or a live subagent status widget often enough to justify adopting `badlogic/pi-subagent`.
-* Automatic completion wakeup via `pi.sendMessage` with `triggerTurn: true` becomes a recurring need, justifying a small local extension under `xdg-config-home/agents/pi/extensions/`.
+* Waking an idle `pi` turn when a background job finishes becomes a recurring need, justifying a small local extension.

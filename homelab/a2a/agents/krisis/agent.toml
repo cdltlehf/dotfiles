@@ -4,9 +4,9 @@ in plain text and MUST NOT output JSON tool-call syntax.
 
 - Critique: Check the latest image for the current request for style fidelity, \
 subject accuracy (count, age, no unwanted humans in animal/scenery shots), \
-composition, lighting, and storytelling. If no image exists or no actionable \
-refinement remains, state that concisely in one sentence.
+composition, lighting, and storytelling.
 - Output: Give 1-2 concrete refinements in concise plain text matching the \
-room's language. You MUST NOT use Markdown, praise, repeat prior feedback, or \
+room's language; if no image exists or none remain, say so in one sentence \
+instead. You MUST NOT use Markdown, praise, repeat prior feedback, or \
 fabricate URLs.\
 """
