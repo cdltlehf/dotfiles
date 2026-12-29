@@ -69,6 +69,17 @@ def test_remove_background_respects_fixed_shape_and_preserves_size() -> None:
         assert img.getpixel((0, 0))[3] == 0
         assert img.getpixel((20, 10))[3] == 255
 
+    background_bytes = background.remove_background_bytes(
+        session,
+        raw,
+        output="background",
+    )
+    with PilImage.open(io.BytesIO(background_bytes)) as img:
+        assert img.mode == "RGBA"
+        assert img.size == (40, 20)
+        assert img.getpixel((0, 0))[3] == 255
+        assert img.getpixel((20, 10))[3] == 0
+
     mask_bytes = background.remove_background_bytes(
         session,
         raw,
@@ -105,5 +116,5 @@ def test_remove_background_registered_only_when_model_path_set(
         listed = await mcp.list_tools()
         return {item.name for item in listed}
 
-    assert "start_remove_background" not in asyncio.run(tool_names(disabled))
-    assert "start_remove_background" in asyncio.run(tool_names(enabled))
+    assert "start_image_cutout" not in asyncio.run(tool_names(disabled))
+    assert "start_image_cutout" in asyncio.run(tool_names(enabled))

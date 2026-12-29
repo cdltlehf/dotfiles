@@ -14,12 +14,13 @@ from mcp.server import mcpserver
 import numpy as np
 import onnxruntime as ort
 from PIL import Image as PilImage
+from PIL import ImageOps as PilImageOps
 import pydantic
 
 from mcp_server import media
 from mcp_server import tool
 
-type BackgroundOutput = Literal["foreground", "mask"]
+type BackgroundOutput = Literal["foreground", "background", "mask"]
 
 _DEFAULT_INPUT_SIZE: Final[int] = 1024
 _NORMALIZE_MEAN: Final[float] = 0.5
@@ -39,8 +40,9 @@ _IMAGE_SOURCE_FIELD = pydantic.Field(
 )
 _OUTPUT_FIELD = pydantic.Field(
     description=(
-        "Output image mode: 'foreground' returns an RGBA transparent PNG; "
-        "'mask' returns a grayscale alpha mask PNG."
+        "Output image mode: 'foreground' returns an RGBA transparent PNG "
+        "keeping the foreground; 'background' returns an RGBA transparent PNG "
+        "keeping the background; 'mask' returns a grayscale alpha mask PNG."
     ),
 )
 
@@ -152,7 +154,8 @@ def remove_background_bytes(
         mask.save(buf, format="PNG")
     else:
         rgba = rgb.convert("RGBA")
-        rgba.putalpha(mask)
+        alpha = PilImageOps.invert(mask) if output == "background" else mask
+        rgba.putalpha(alpha)
         rgba.save(buf, format="PNG")
     return buf.getvalue()
 
@@ -194,10 +197,10 @@ def build_tools(
     *,
     model_path: pathlib.Path,
 ) -> tuple[tool.Tool, ...]:
-    """Build the ONNX background removal MCP tool."""
+    """Build the ONNX image cutout MCP tool."""
     state = _SessionState(model_path=model_path)
 
-    async def start_remove_background(
+    async def start_image_cutout(
         image: Annotated[str, _IMAGE_SOURCE_FIELD],
         output: Annotated[BackgroundOutput, _OUTPUT_FIELD] = "foreground",
         *,
@@ -225,4 +228,4 @@ def build_tools(
             ),
         )
 
-    return (start_remove_background,)
+    return (start_image_cutout,)
