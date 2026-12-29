@@ -58,7 +58,7 @@
     opacity: 1;
   }
 
-  :where(main, section) > output[role="status"]:not([data-banner]) {
+  :where(main, section) > output[role="status"] {
     padding: var(--space-2) var(--space-3);
     border: var(--rule);
     font-size: var(--text-xs);
@@ -129,10 +129,15 @@
   select[aria-disabled="true"],
   textarea[aria-disabled="true"],
   [role="button"][aria-disabled="true"],
-  :is(button, [role="button"])[aria-pressed="true"]:is(:disabled, [aria-disabled="true"]),
   input:is([type="checkbox"], [type="radio"])[aria-disabled="true"]:checked {
     border-color: var(--border);
     background: var(--bg-subtle);
+    color: var(--subtle);
+  }
+
+  :is(button, [role="button"])[aria-pressed="true"]:is(:disabled, [aria-disabled="true"]) {
+    border-color: var(--border);
+    background: var(--base02);
     color: var(--subtle);
   }
 

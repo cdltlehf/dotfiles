@@ -161,8 +161,10 @@
     text-decoration: none;
   }
 
-  body > header > nav a:hover {
-    text-decoration: underline;
+  @media (hover: hover) and (pointer: fine) {
+    body > header > nav a:hover {
+      text-decoration: underline;
+    }
   }
 
   main {
@@ -628,9 +630,11 @@
     transform: rotate(90deg);
   }
 
-  details > summary:hover {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
+  @media (hover: hover) and (pointer: fine) {
+    details > summary:hover {
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
   }
 
   details > :not(summary),
@@ -701,9 +705,11 @@
     background: transparent;
   }
 
-  button[rel="prev"]:empty:hover:not(:disabled) {
-    border-color: var(--border);
-    box-shadow: none;
+  @media (hover: hover) and (pointer: fine) {
+    button[rel="prev"]:empty:hover:not(:disabled, [aria-disabled="true"]) {
+      border-color: var(--border);
+      box-shadow: none;
+    }
   }
 
   button[rel="prev"]:empty::before {
@@ -1011,8 +1017,10 @@
     cursor: pointer;
   }
 
-  input[type="file"]:not(:disabled)::file-selector-button:hover {
-    color: var(--fg);
+  @media (hover: hover) and (pointer: fine) {
+    input[type="file"]:not(:disabled, [aria-disabled="true"])::file-selector-button:hover {
+      color: var(--fg);
+    }
   }
 
   input:is([type="checkbox"], [type="radio"]) {
@@ -1088,7 +1096,7 @@
   }
 
   li > input[type="checkbox"]:disabled:checked::after {
-    background: var(--fg);
+    background: var(--subtle);
   }
 
   input[type="range"] {
