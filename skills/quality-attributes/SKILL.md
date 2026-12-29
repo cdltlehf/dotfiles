@@ -46,8 +46,8 @@ with a brief reason):
         fix) and ignore nitpicks (pure preference or rules already enforced by
         tools).
     *   When prior context could bias judgment, strip prior conclusions and
-        conversation context—passing only the target and stated
-        requirements—instead of nesting subagents (see `contextless-review`).
+        conversation context, passing only the target and stated
+        requirements, instead of nesting subagents (see `contextless-review`).
     *   **`major`:** defects in correctness, requirements, behavior,
         security, safety, or reliability; or, for documents/prompts/specs,
         ambiguity, contradiction, or omission likely to mislead or cause wrong
@@ -57,6 +57,6 @@ with a brief reason):
 3.  **Verify:** check each finding against the workspace or stated requirements
     before reporting it; drop refuted findings and label unverifiable ones.
 4.  **Report:** for each applicable dimension, list concrete findings or a
-    brief reason why the target satisfies it—do not report bare `PASS`.
+    brief reason why the target satisfies it; do not report bare `PASS`.
 
 [arc42-q42]: https://quality.arc42.org/

@@ -34,14 +34,14 @@ already tracked in repository files.
 Prefer reusing these top-level H1 topics, with one to six heading levels
 total, so memories stay searchable and avoid duplicate hierarchies:
 
-*   **`Profile`**—Role, background, languages, and durable user context.
-*   **`Preferences`**—Communication style, tool choices, conventions, and
+*   **`Profile`:** Role, background, languages, and durable user context.
+*   **`Preferences`:** Communication style, tool choices, conventions, and
     repeated feedback corrections.
-*   **`Environment`**—OS, hardware, homelab setup, and stable machine and tool
+*   **`Environment`:** OS, hardware, homelab setup, and stable machine and tool
     facts.
-*   **`Knowledge`**—Cross-project domain knowledge and verified library or API
+*   **`Knowledge`:** Cross-project domain knowledge and verified library or API
     quirks.
-*   **`Episodes`**—Optional dated summaries of cross-project decisions or
+*   **`Episodes`:** Optional dated summaries of cross-project decisions or
     hard-won lessons that don't belong in a single repository's
     `docs/decisions/`.
 
