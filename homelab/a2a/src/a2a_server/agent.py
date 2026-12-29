@@ -4,6 +4,7 @@
 import asyncio
 from collections.abc import AsyncIterable, Callable, Sequence
 import dataclasses
+import logging
 import mimetypes
 import pathlib
 from typing import Any, Final, override
@@ -42,6 +43,7 @@ _SILENT_REPLY_INSTRUCTION: Final[str] = (
 _ADK_THOUGHT_KEY: Final[str] = "adk_thought"
 _ADK_TYPE_KEY: Final[str] = "adk_type"
 _MAX_STEPS: Final[int] = 64
+_LOGGER: Final = logging.getLogger(__name__)
 _JSON: Final = pydantic.TypeAdapter(object)
 _MESSAGE_TOKENS: Final[int] = 4
 
@@ -290,12 +292,25 @@ class Agent(agent_execution.AgentExecutor):
                 if loaded is not None
                 else []
             )
-            result = await self._build_agent().run(
-                _user_prompt(context.message),
-                message_history=history_msgs,
-                usage_limits=usage.UsageLimits(request_limit=_MAX_STEPS),
-                event_stream_handler=sink.handle_stream,
-            )
+            with pydantic_ai.capture_run_messages() as captured:
+                try:
+                    result = await self._build_agent().run(
+                        _user_prompt(context.message),
+                        message_history=history_msgs,
+                        usage_limits=usage.UsageLimits(
+                            request_limit=_MAX_STEPS,
+                        ),
+                        event_stream_handler=sink.handle_stream,
+                    )
+                except Exception:
+                    _LOGGER.warning(
+                        "agent=%s context=%s turn failed after tool_calls=%s",
+                        self._name,
+                        task.context_id,
+                        _tool_call_names(captured),
+                        exc_info=True,
+                    )
+                    raise
             stored = [_without_thinking(msg) for msg in result.all_messages()]
             await asyncio.to_thread(
                 self._history_store.save,
@@ -437,6 +452,18 @@ class _GuardTools(capabilities.AbstractCapability[None]):
     ) -> Any:
         del ctx, call, tool_def, args
         return f"Error: {error}"
+
+
+def _tool_call_names(
+    run_messages: Sequence[messages.ModelMessage],
+) -> list[str]:
+    return [
+        part.tool_name
+        for msg in run_messages
+        if isinstance(msg, messages.ModelResponse)
+        for part in msg.parts
+        if isinstance(part, messages.ToolCallPart)
+    ]
 
 
 def _without_thinking(msg: messages.ModelMessage) -> messages.ModelMessage:
