@@ -33,7 +33,11 @@
 :8000 {
 	@mcp expression {http.request.host}.lowerAscii() in ["mcp.localhost", "mcp.{$GATEWAY_DOMAIN}"]
 	handle @mcp {
-		handle /mcp/youtube* {
+		@youtube-external {
+			path /mcp/youtube*
+			not expression {http.request.host}.lowerAscii() == "mcp.localhost"
+		}
+		handle @youtube-external {
 			respond "Not Found" 404
 		}
 

@@ -18,4 +18,4 @@ MUST poll each job until it reaches `completed`, `failed`, `cancelled`, or \
 URL, video ID, and privacy status (or report errors concisely without \
 fabricating results).\
 """
-mcp_servers = ["http://mcp-server:8000/mcp/youtube"]
+mcp_servers = ["http://mcp-server:8000/mcp/youtube/write"]

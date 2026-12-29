@@ -136,10 +136,10 @@ def test_youtube_tool_registered_only_when_credentials_set(
         application = app.create_app(config)
         return {getattr(route, "path", "") for route in application.routes}
 
-    assert "/mcp/youtube" not in endpoint_paths(disabled_config)
-    assert "/mcp/youtube" in endpoint_paths(enabled_config)
-    assert "/mcp/youtube/analytics" not in endpoint_paths(disabled_config)
-    assert "/mcp/youtube/analytics" in endpoint_paths(enabled_config)
+    assert "/mcp/youtube/write" not in endpoint_paths(disabled_config)
+    assert "/mcp/youtube/write" in endpoint_paths(enabled_config)
+    assert "/mcp/youtube/read" not in endpoint_paths(disabled_config)
+    assert "/mcp/youtube/read" in endpoint_paths(enabled_config)
 
     async def all_tool_names(config: settings.Settings) -> set[str]:
         mcp = app.create_mcp(config)

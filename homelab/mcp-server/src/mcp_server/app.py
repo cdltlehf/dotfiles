@@ -95,14 +95,14 @@ class _ToolGroups:
         ]
         if self.youtube:
             routes.append((
-                "/mcp/youtube",
-                "local-ai-youtube",
+                "/mcp/youtube/write",
+                "local-ai-youtube-write",
                 [*self.youtube, *self.shared_media],
             ))
         if self.youtube_analytics:
             routes.append((
-                "/mcp/youtube/analytics",
-                "local-ai-youtube-analytics",
+                "/mcp/youtube/read",
+                "local-ai-youtube-read",
                 [*self.youtube_analytics],
             ))
         return routes

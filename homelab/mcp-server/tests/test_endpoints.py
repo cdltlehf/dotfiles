@@ -50,8 +50,8 @@ def test_role_scoped_endpoints_expose_only_expected_tools(
         audio = _list_tools(client, "/mcp/audio")
         image = _list_tools(client, "/mcp/image")
         video = _list_tools(client, "/mcp/video")
-        youtube = _list_tools(client, "/mcp/youtube")
-        youtube_analytics = _list_tools(client, "/mcp/youtube/analytics")
+        youtube = _list_tools(client, "/mcp/youtube/write")
+        youtube_analytics = _list_tools(client, "/mcp/youtube/read")
 
     assert research == {"get_current_time", "search_web", "fetch_web"}
     assert media_tools == {

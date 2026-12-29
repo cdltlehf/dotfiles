@@ -30,5 +30,5 @@ another format.\
 """
 mcp_servers = [
   "http://mcp-server:8000/mcp/research",
-  "http://mcp-server:8000/mcp/youtube/analytics",
+  "http://mcp-server:8000/mcp/youtube/read",
 ]
