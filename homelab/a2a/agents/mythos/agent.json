@@ -19,7 +19,7 @@
       "id": "mythos",
       "name": "mythos",
       "description": "Researches timely topics and produces verified scripts and scene briefs for short-form video production.",
-      "tags": ["mythos", "shorts", "planner", "script", "research"]
+      "tags": ["mythos", "shorts", "planner", "script", "research", "analytics"]
     }
   ]
 }

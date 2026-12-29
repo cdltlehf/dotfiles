@@ -138,6 +138,8 @@ def test_youtube_tool_registered_only_when_credentials_set(
 
     assert "/mcp/youtube" not in endpoint_paths(disabled_config)
     assert "/mcp/youtube" in endpoint_paths(enabled_config)
+    assert "/mcp/youtube/analytics" not in endpoint_paths(disabled_config)
+    assert "/mcp/youtube/analytics" in endpoint_paths(enabled_config)
 
     async def all_tool_names(config: settings.Settings) -> set[str]:
         mcp = app.create_mcp(config)
@@ -150,3 +152,103 @@ def test_youtube_tool_registered_only_when_credentials_set(
     assert "start_youtube_upload" not in asyncio.run(
         all_tool_names(enabled_config),
     )
+
+
+def test_youtube_analytics_tools_return_stats_and_rows() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == "https://oauth2.googleapis.com/token":
+            return httpx.Response(
+                200,
+                json={"access_token": "ya29.analytics", "expires_in": 3600},
+            )
+        if url.startswith("https://www.googleapis.com/youtube/v3/channels"):
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "contentDetails": {
+                                "relatedPlaylists": {"uploads": "UU123"},
+                            },
+                        },
+                    ],
+                },
+            )
+        if url.startswith(
+            "https://www.googleapis.com/youtube/v3/playlistItems",
+        ):
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {"snippet": {"resourceId": {"videoId": "vid1"}}},
+                    ],
+                },
+            )
+        if url.startswith("https://www.googleapis.com/youtube/v3/videos"):
+            return httpx.Response(
+                200,
+                json={
+                    "items": [
+                        {
+                            "id": "vid1",
+                            "snippet": {
+                                "title": "My Short",
+                                "publishedAt": "2026-12-28T00:00:00Z",
+                            },
+                            "statistics": {"viewCount": "42"},
+                        },
+                    ],
+                },
+            )
+        if url.startswith("https://youtubeanalytics.googleapis.com/v2/reports"):
+            return httpx.Response(
+                200,
+                json={
+                    "columnHeaders": [
+                        {"name": "video"},
+                        {"name": "views"},
+                        {"name": "averageViewPercentage"},
+                    ],
+                    "rows": [["vid1", 42, 78.5]],
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {url}")
+
+    http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    creds = youtube.YouTubeCredentials(
+        client_id="cid",
+        client_secret=_TEST_CREDENTIAL,
+        refresh_token=_TEST_CREDENTIAL,
+    )
+    server = mcpserver.MCPServer("test-youtube-analytics")
+    for fn in youtube.build_analytics_tools(http_client, creds):
+        server.add_tool(fn)
+
+    async def run() -> None:
+        videos = await _call_structured(
+            server,
+            "list_recent_youtube_videos",
+            {"max_results": 5},
+        )
+        assert videos["videos"] == [
+            {
+                "video_id": "vid1",
+                "title": "My Short",
+                "published_at": "2026-12-28T00:00:00Z",
+                "url": "https://www.youtube.com/watch?v=vid1",
+                "statistics": {"viewCount": "42"},
+            },
+        ]
+        report = await _call_structured(
+            server,
+            "get_youtube_channel_analytics",
+            {"start_date": "2026-12-01", "end_date": "2026-12-29"},
+        )
+        assert report["rows"] == [
+            {"video": "vid1", "views": 42, "averageViewPercentage": 78.5},
+        ]
+        await http_client.aclose()
+
+    asyncio.run(run())

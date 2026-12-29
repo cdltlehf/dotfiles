@@ -51,6 +51,7 @@ def test_role_scoped_endpoints_expose_only_expected_tools(
         image = _list_tools(client, "/mcp/image")
         video = _list_tools(client, "/mcp/video")
         youtube = _list_tools(client, "/mcp/youtube")
+        youtube_analytics = _list_tools(client, "/mcp/youtube/analytics")
 
     assert research == {"get_current_time", "search_web", "fetch_web"}
     assert media_tools == {
@@ -86,6 +87,16 @@ def test_role_scoped_endpoints_expose_only_expected_tools(
     assert "start_youtube_upload" in youtube
     assert media_tools <= youtube
     assert "start_image_to_video" not in youtube
+    assert "list_recent_youtube_videos" not in youtube
+    assert "get_youtube_channel_analytics" not in youtube
     assert "start_youtube_upload" not in all_tools
+
+    assert youtube_analytics == {
+        "list_recent_youtube_videos",
+        "get_youtube_channel_analytics",
+    }
+    assert "start_youtube_upload" not in youtube_analytics
+    assert "list_recent_youtube_videos" not in all_tools
+    assert "get_youtube_channel_analytics" not in all_tools
 
     assert research | media_tools | audio | image | video <= all_tools

@@ -42,6 +42,7 @@ class _ToolGroups:
     image: tuple[tool.Tool, ...]
     video: tuple[tool.Tool, ...]
     youtube: tuple[tool.Tool, ...]
+    youtube_analytics: tuple[tool.Tool, ...]
     memory: tuple[tool.Tool, ...]
     shared_media: tuple[tool.Tool, ...]
 
@@ -97,6 +98,12 @@ class _ToolGroups:
                 "/mcp/youtube",
                 "local-ai-youtube",
                 [*self.youtube, *self.shared_media],
+            ))
+        if self.youtube_analytics:
+            routes.append((
+                "/mcp/youtube/analytics",
+                "local-ai-youtube-analytics",
+                [*self.youtube_analytics],
             ))
         return routes
 
@@ -204,19 +211,28 @@ def _build_tool_groups(
         *concat_tools,
     )
     youtube_tools: tuple[tool.Tool, ...] = ()
+    youtube_analytics_tools: tuple[tool.Tool, ...] = ()
     if (
         config.youtube_enabled
         and config.youtube_client_secret is not None
         and config.youtube_refresh_token is not None
     ):
+        youtube_creds = youtube.YouTubeCredentials(
+            client_id=config.youtube_client_id,
+            client_secret=config.youtube_client_secret.get_secret_value(),
+            refresh_token=config.youtube_refresh_token.get_secret_value(),
+        )
+        token_cache = youtube.TokenCache()
         youtube_tools = youtube.build_tools(
             media_store,
             http_client,
-            youtube.YouTubeCredentials(
-                client_id=config.youtube_client_id,
-                client_secret=config.youtube_client_secret.get_secret_value(),
-                refresh_token=config.youtube_refresh_token.get_secret_value(),
-            ),
+            youtube_creds,
+            cache=token_cache,
+        )
+        youtube_analytics_tools = youtube.build_analytics_tools(
+            http_client,
+            youtube_creds,
+            cache=token_cache,
         )
     return _ToolGroups(
         research=research_tools,
@@ -224,6 +240,7 @@ def _build_tool_groups(
         image=tuple(image_list),
         video=video_tools,
         youtube=youtube_tools,
+        youtube_analytics=youtube_analytics_tools,
         memory=tuple(memory_list),
         shared_media=(
             *media.build_tools(media_store),

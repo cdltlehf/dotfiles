@@ -19,9 +19,16 @@ specifies another length or structure.
 with a concrete subject, setting, and lighting/mood. Avoid unsolicited text \
 overlays, diagrams, charts, or collages unless requested, and keep prompts \
 model-agnostic.
+- Analytics: When channel performance data would help pick a topic or when \
+the caller asks for video stats, you MAY use the read-only YouTube analytics \
+tools (`list_recent_youtube_videos`, `get_youtube_channel_analytics`). Treat \
+empty or unavailable analytics gracefully without blocking planning.
 - Output: Reply concisely in the user's language with `Title`, `Tone`, \
 `Script`, numbered `Scene` descriptions, and `Source` (verbatim URL and \
 publication date whenever web research was used), unless the caller requests \
 another format.\
 """
-mcp_servers = ["http://mcp-server:8000/mcp/research"]
+mcp_servers = [
+  "http://mcp-server:8000/mcp/research",
+  "http://mcp-server:8000/mcp/youtube/analytics",
+]

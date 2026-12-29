@@ -25,6 +25,10 @@ _UPLOAD_URL: Final[str] = (
     "https://www.googleapis.com/upload/youtube/v3/videos"
     "?uploadType=resumable&part=snippet,status"
 )
+_DATA_API_BASE: Final[str] = "https://www.googleapis.com/youtube/v3"
+_ANALYTICS_API_URL: Final[str] = (
+    "https://youtubeanalytics.googleapis.com/v2/reports"
+)
 _TOKEN_REFRESH_MARGIN_SECONDS: Final[float] = 60.0
 _MAX_VIDEO_BYTES: Final[int] = 512 * 1024 * 1024
 _DEFAULT_CATEGORY_ID: Final[str] = "22"
@@ -41,6 +45,15 @@ _TITLE_FIELD = pydantic.Field(
     min_length=1,
     max_length=100,
     description="Video title on YouTube (1-100 characters).",
+)
+_DATE_FIELD = pydantic.Field(
+    pattern=r"^\d{4}-\d{2}-\d{2}$",
+    description="Inclusive date in YYYY-MM-DD format.",
+)
+_MAX_RESULTS_FIELD = pydantic.Field(
+    ge=1,
+    le=50,
+    description="Maximum number of videos to return (1-50).",
 )
 
 
@@ -89,7 +102,7 @@ class YouTubeCredentials:
 
 
 @dataclasses.dataclass(slots=True, kw_only=True)
-class _TokenCache:
+class TokenCache:
     """In-memory cache for the short-lived OAuth access token."""
 
     access_token: str = dataclasses.field(default="", repr=False)
@@ -107,7 +120,7 @@ class _UploadRequest:
 async def _get_access_token(
     http_client: httpx.AsyncClient,
     credentials: YouTubeCredentials,
-    cache: _TokenCache,
+    cache: TokenCache,
 ) -> str:
     async with cache.lock:
         if cache.access_token and time.monotonic() < cache.expires_at:
@@ -175,7 +188,7 @@ async def _upload_video(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
     credentials: YouTubeCredentials,
-    cache: _TokenCache,
+    cache: TokenCache,
     request: _UploadRequest,
 ) -> str:
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -232,9 +245,11 @@ def build_tools(
     store: media.MediaStore,
     http_client: httpx.AsyncClient,
     credentials: YouTubeCredentials,
+    *,
+    cache: TokenCache | None = None,
 ) -> tuple[tool.Tool, ...]:
     """Build the YouTube upload tool using in-memory access token caching."""
-    cache = _TokenCache()
+    token_cache = cache or TokenCache()
 
     async def start_youtube_upload(
         video: Annotated[str, _VIDEO_FIELD],
@@ -250,7 +265,7 @@ def build_tools(
             store,
             http_client,
             credentials,
-            cache,
+            token_cache,
             _UploadRequest(
                 video=video,
                 title=title,
@@ -270,3 +285,144 @@ def build_tools(
         )
 
     return (start_youtube_upload,)
+
+
+async def _get_json(
+    http_client: httpx.AsyncClient,
+    url: str,
+    access_token: str,
+    params: dict[str, str],
+) -> dict[str, object]:
+    response = await http_client.get(
+        url,
+        headers={"Authorization": f"Bearer {access_token}"},
+        params=params,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise TypeError("Unexpected non-object JSON response from YouTube.")
+    return payload
+
+
+def build_analytics_tools(
+    http_client: httpx.AsyncClient,
+    credentials: YouTubeCredentials,
+    *,
+    cache: TokenCache | None = None,
+) -> tuple[tool.Tool, ...]:
+    """Build read-only YouTube video statistics and analytics tools."""
+    token_cache = cache or TokenCache()
+
+    async def list_recent_youtube_videos(
+        max_results: Annotated[int, _MAX_RESULTS_FIELD] = 10,
+    ) -> dict[str, object]:
+        """List recent channel videos with public statistics."""
+        access_token = await _get_access_token(
+            http_client,
+            credentials,
+            token_cache,
+        )
+        channels = await _get_json(
+            http_client,
+            f"{_DATA_API_BASE}/channels",
+            access_token,
+            {"part": "contentDetails", "mine": "true"},
+        )
+        items = channels.get("items")
+        if not isinstance(items, list) or not items:
+            return {"videos": []}
+        uploads_id = (
+            items[0]
+            .get("contentDetails", {})
+            .get("relatedPlaylists", {})
+            .get("uploads")
+        )
+        if not isinstance(uploads_id, str) or not uploads_id:
+            return {"videos": []}
+        playlist = await _get_json(
+            http_client,
+            f"{_DATA_API_BASE}/playlistItems",
+            access_token,
+            {
+                "part": "snippet",
+                "playlistId": uploads_id,
+                "maxResults": str(max_results),
+            },
+        )
+        video_ids = [
+            vid
+            for entry in playlist.get("items", [])
+            if isinstance(entry, dict)
+            and isinstance(
+                (
+                    vid := entry
+                    .get("snippet", {})
+                    .get("resourceId", {})
+                    .get("videoId")
+                ),
+                str,
+            )
+        ]
+        if not video_ids:
+            return {"videos": []}
+        details = await _get_json(
+            http_client,
+            f"{_DATA_API_BASE}/videos",
+            access_token,
+            {"part": "snippet,statistics", "id": ",".join(video_ids)},
+        )
+        videos = [
+            {
+                "video_id": entry.get("id"),
+                "title": entry.get("snippet", {}).get("title"),
+                "published_at": entry.get("snippet", {}).get("publishedAt"),
+                "url": f"https://www.youtube.com/watch?v={entry.get('id')}",
+                "statistics": entry.get("statistics", {}),
+            }
+            for entry in details.get("items", [])
+            if isinstance(entry, dict)
+        ]
+        return {"videos": videos}
+
+    async def get_youtube_channel_analytics(
+        start_date: Annotated[str, _DATE_FIELD],
+        end_date: Annotated[str, _DATE_FIELD],
+        max_results: Annotated[int, _MAX_RESULTS_FIELD] = 20,
+    ) -> dict[str, object]:
+        """Fetch per-video YouTube Analytics metrics for a date range."""
+        access_token = await _get_access_token(
+            http_client,
+            credentials,
+            token_cache,
+        )
+        report = await _get_json(
+            http_client,
+            _ANALYTICS_API_URL,
+            access_token,
+            {
+                "ids": "channel==MINE",
+                "startDate": start_date,
+                "endDate": end_date,
+                "dimensions": "video",
+                "metrics": (
+                    "views,estimatedMinutesWatched,averageViewDuration,"
+                    "averageViewPercentage,likes,comments,shares"
+                ),
+                "sort": "-views",
+                "maxResults": str(max_results),
+            },
+        )
+        headers = [
+            col.get("name")
+            for col in report.get("columnHeaders", [])
+            if isinstance(col, dict)
+        ]
+        rows = [
+            dict(zip(headers, row, strict=False))
+            for row in report.get("rows", [])
+            if isinstance(row, list)
+        ]
+        return {"rows": rows}
+
+    return (list_recent_youtube_videos, get_youtube_channel_analytics)
