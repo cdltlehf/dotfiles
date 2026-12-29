@@ -58,7 +58,7 @@
     opacity: 1;
   }
 
-  :where(main, section) > output[role="status"] {
+  :where(main, section) > output[role="status"]:not([data-banner]) {
     padding: var(--space-2) var(--space-3);
     border: var(--rule);
     font-size: var(--text-xs);
@@ -105,8 +105,10 @@
     cursor: pointer;
   }
 
-  [role="button"]:not(button, input):hover:not([aria-disabled="true"], [aria-busy="true"]) {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--fg) 8%, transparent);
+  @media (hover: hover) and (pointer: fine) {
+    [role="button"]:not(button, input):hover:not([aria-disabled="true"], [aria-busy="true"]) {
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--fg) 8%, transparent);
+    }
   }
 
   [aria-disabled="true"],

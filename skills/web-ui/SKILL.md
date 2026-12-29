@@ -28,6 +28,23 @@ Project instructions take precedence over these conventions. Key words
     (WCAG) 2.2][wcag-2.2] Level AA and MAY meet Level AAA criteria where
     feasible.
 
+## Interaction states
+
+*   Interactive controls SHOULD keep hover, selected/current/pressed, disabled,
+    and keyboard focus states visually distinct using orthogonal signals:
+    *   Hover styles SHOULD be scoped to
+        `@media (hover: hover) and (pointer: fine)`.
+    *   On borderless controls, hover SHOULD use a subtle translucent
+        foreground overlay (optical alpha blending in `srgb`).
+    *   Selected, current, or pressed states SHOULD use a clearly stronger
+        signal (such as inverted foreground/background or an explicit
+        indicator) than hover.
+    *   Disabled states (`:disabled`, `aria-disabled="true"`) SHOULD clearly
+        reduce prominence and suppress hover feedback.
+    *   Keyboard focus (`:focus-visible`) SHOULD display a high-contrast
+        outline separate from hover and selection, including on inverted
+        selected surfaces.
+
 ## Color
 
 *   Palette derivation (for example `color-mix(in oklch, ...)`) SHOULD use
@@ -43,7 +60,10 @@ Project instructions take precedence over these conventions. Key words
     focus order.
 3.  Verify contrast, labels, ARIA states, and error feedback against WCAG 2.2
     Level AA (use `accessibility` for full audits).
-4.  Confirm color derivation uses `oklch` and alpha blending uses `srgb`.
+4.  Verify hover, selected/current/pressed, disabled, and `:focus-visible`
+    states are visually distinct and hover styles are gated by pointer
+    capability.
+5.  Confirm color derivation uses `oklch` and alpha blending uses `srgb`.
 
 [apg]: https://www.w3.org/WAI/ARIA/apg/patterns/
 [bcp-14]: https://www.rfc-editor.org/info/bcp14

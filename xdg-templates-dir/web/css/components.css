@@ -17,8 +17,10 @@
     color: var(--red);
   }
 
-  button[data-destructive]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 8%, transparent);
+  @media (hover: hover) and (pointer: fine) {
+    button[data-destructive]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 8%, transparent);
+    }
   }
 
   button[data-destructive]:is(:disabled, [aria-disabled="true"]) {
@@ -38,9 +40,11 @@
     color: var(--subtle);
   }
 
-  button[data-quiet]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [aria-pressed="true"]) {
-    border-color: var(--border);
-    box-shadow: none;
+  @media (hover: hover) and (pointer: fine) {
+    button[data-quiet]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [aria-pressed="true"]) {
+      border-color: var(--border);
+      box-shadow: none;
+    }
   }
 
   button[data-icon] {
@@ -60,9 +64,11 @@
     color: var(--subtle);
   }
 
-  button[data-icon]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"]) {
-    background: var(--bg-subtle);
-    box-shadow: none;
+  @media (hover: hover) and (pointer: fine) {
+    button[data-icon]:hover:not(:disabled, [aria-disabled="true"], [aria-busy="true"], [aria-pressed="true"]) {
+      background: var(--hover);
+      box-shadow: none;
+    }
   }
 
   button[data-destructive][data-icon] {
@@ -142,7 +148,6 @@
     padding: var(--space-2) var(--space-3);
     border: var(--rule);
     border-inline-start: 3px solid var(--fg);
-    background: var(--bg-subtle);
     font-size: var(--text-sm);
   }
 
@@ -216,9 +221,11 @@
     white-space: nowrap;
   }
 
-  fieldset[data-segmented]
-    > label:not(:has(> input:is(:disabled, [aria-disabled="true"], :checked))):hover {
-    background: var(--bg-subtle);
+  @media (hover: hover) and (pointer: fine) {
+    fieldset[data-segmented]
+      > label:not(:has(> input:is(:disabled, [aria-disabled="true"], :checked))):hover {
+      background: var(--hover);
+    }
   }
 
   fieldset[data-segmented] > label:has(> input:checked) {
