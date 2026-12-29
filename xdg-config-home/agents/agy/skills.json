@@ -1,3 +1,3 @@
 {
-  "exclude": ["agent-browser", "grilling"]
+  "exclude": ["agent-browser", "grill-me", "grilling"]
 }
