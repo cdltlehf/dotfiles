@@ -22,6 +22,9 @@ Project instructions take precedence over these conventions. Key words
 *   Accessible markup and dynamic states SHOULD adhere to [W3C Web
     Accessibility Initiative Accessible Rich Internet Applications
     (WAI-ARIA)][wai-aria] when native semantic elements are insufficient.
+*   Components with no native element, such as breadcrumbs, SHOULD follow
+    the structure, roles, and states of the matching [WAI-ARIA Authoring
+    Practices Guide (APG)][apg] pattern.
 *   Interfaces MUST conform to [W3C Web Content Accessibility Guidelines
     (WCAG) 2.2][wcag-2.2] Level AA and MAY meet Level AAA criteria where
     feasible.
@@ -42,6 +45,7 @@ Project instructions take precedence over these conventions. Key words
     Level AA (use `accessibility` for full audits).
 4.  Confirm color derivation uses `oklch` and alpha blending uses `srgb`.
 
+[apg]: https://www.w3.org/WAI/ARIA/apg/patterns/
 [bcp-14]: https://www.rfc-editor.org/info/bcp14
 [css-color-4]: https://www.w3.org/TR/css-color-4/
 [css-color-5]: https://www.w3.org/TR/css-color-5/
