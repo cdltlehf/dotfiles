@@ -118,6 +118,10 @@ class Settings(pydantic_settings.BaseSettings):
         default="",
         description="Text appended to every negative image prompt.",
     )
+    background_remove_model_path: pathlib.Path | None = pydantic.Field(
+        default=None,
+        description="Path to an ONNX background-removal model file.",
+    )
     subtitle_default_font: str = pydantic.Field(
         default="",
         description=(

@@ -28,6 +28,7 @@ from mcp_server import tool
 from mcp_server import video
 from mcp_server import web
 from mcp_server import youtube
+from mcp_server.image import background as image_background
 from mcp_server.image import tools as image_tools
 from mcp_server.memory import tools as memory_tools
 
@@ -200,6 +201,14 @@ def _build_tool_groups(
                     embedding_model=config.embedding_model,
                 ),
             )
+    if config.background_remove_model_path is not None:
+        image_list.extend(
+            image_background.build_tools(
+                media_store,
+                http_client,
+                model_path=config.background_remove_model_path,
+            ),
+        )
     video_tools = (
         *video.build_tools(media_store, http_client),
         *subtitles.build_tools(
