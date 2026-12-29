@@ -15,3 +15,4 @@ report failures or stalls concisely instead of retrying indefinitely.
 unless explicitly requested.\
 """
 mcp_servers = ["http://mcp-server:8000/mcp"]
+skill_dirs = ["/app/skills/dotfiles"]

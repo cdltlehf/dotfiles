@@ -19,6 +19,7 @@ services:
       - A2A_HISTORY_DATABASE_PATH=/data/history.db
     volumes:
       - ./agents:/app/agents/shared:ro
+      - ../../skills:/app/skills/dotfiles:ro
       - ${SELFHOST_A2A_AGENTS_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/a2a/agents}:/app/agents/local:ro
       - ${SELFHOST_A2A_STATE_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/a2a}:/data:rw
     depends_on:

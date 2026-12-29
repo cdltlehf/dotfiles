@@ -25,6 +25,7 @@ from pydantic_ai import messages
 from pydantic_ai import usage
 from pydantic_ai.models import openai as openai_models
 from pydantic_ai.providers import openai as openai_providers
+import pydantic_ai_skills
 
 from a2a_server import compaction
 from a2a_server import history
@@ -52,6 +53,7 @@ class AgentConfig(pydantic.BaseModel):
 
     instruction: str
     mcp_servers: tuple[str, ...] = ()
+    skill_dirs: tuple[str, ...] = ()
     extra_body: dict[str, pydantic.JsonValue] = {}
 
 
@@ -242,15 +244,23 @@ class Agent(agent_execution.AgentExecutor):
         ) + _MESSAGE_TOKENS
         budget = max(1, self._settings.token_limit - overhead)
 
+        agent_capabilities: list[capabilities.AbstractCapability[None]] = [
+            compaction.CompactHistory(budget),
+            _GuardTools(budget),
+        ]
+        if self._config.skill_dirs:
+            agent_capabilities.append(
+                pydantic_ai_skills.SkillsCapability(
+                    directories=self._config.skill_dirs,
+                    scripts=False,
+                ),
+            )
         return pydantic_ai.Agent(
             model,
             instructions=instructions,
             model_settings=model_settings,
             toolsets=toolsets,
-            capabilities=[
-                compaction.CompactHistory(budget),
-                _GuardTools(budget),
-            ],
+            capabilities=agent_capabilities,
         )
 
     @override
