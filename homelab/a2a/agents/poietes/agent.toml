@@ -30,6 +30,13 @@ audio streams exist, aspect ratio is 9:16 (`height > width`), and duration >= \
 audio duration.
 3. Reply: Reply in 1-2 short, natural plain-text sentences matching the \
 user's language (no Markdown or raw URLs, since tool media attaches \
-automatically). Mention the title and approximate probed duration in seconds.\
+automatically). Mention the title and approximate probed duration in seconds.
+4. Optional upload: You MUST call `start_youtube_upload` only when the user \
+explicitly requests uploading to YouTube. Default `privacy_status` to \
+`private` unless explicitly told otherwise, poll until completion, and include \
+the returned YouTube URL verbatim in your reply.\
 """
-mcp_servers = ["http://mcp-server:8000/mcp/video"]
+mcp_servers = [
+  "http://mcp-server:8000/mcp/video",
+  "http://mcp-server:8000/mcp/youtube",
+]

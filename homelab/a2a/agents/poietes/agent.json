@@ -1,6 +1,6 @@
 {
   "name": "poietes",
-  "description": "Vertical 9:16 short-form video assembler and verifier that animates provided scene images, mixes background music with narration, burns provided SRT subtitles verbatim, and probes the final video.",
+  "description": "Vertical 9:16 short-form video assembler and verifier that animates provided scene images, mixes background music with narration, burns provided SRT subtitles verbatim, probes the final video, and optionally uploads to YouTube when explicitly requested.",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
@@ -18,14 +18,15 @@
     {
       "id": "poietes",
       "name": "poietes",
-      "description": "Assembles provided images, voiceover audio, and SRT subtitles into a verified 9:16 short-form video with Ken Burns motion, background music mixing, and burned-in captions.",
+      "description": "Assembles provided images, voiceover audio, and SRT subtitles into a verified 9:16 short-form video with Ken Burns motion, background music mixing, and burned-in captions, and optionally uploads to YouTube on request.",
       "tags": [
         "poietes",
         "shorts",
         "video",
         "assembly",
         "subtitles",
-        "background-music"
+        "background-music",
+        "youtube"
       ]
     }
   ]
