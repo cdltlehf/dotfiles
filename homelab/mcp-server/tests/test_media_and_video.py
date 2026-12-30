@@ -404,8 +404,20 @@ def test_image_to_video_motion_zoom_and_pan(
     async def run() -> None:
         async with media_store.jobs.running():
             for motion, fit in (
-                ("zoom_in", "cover"),
-                ("pan_left", "contain"),
+                (
+                    {"end_scale": 1.2, "end_y": 0.3, "easing": "ease_in_out"},
+                    "cover",
+                ),
+                (
+                    {
+                        "start_scale": 1.15,
+                        "end_scale": 1.15,
+                        "start_x": 0.0,
+                        "end_x": 1.0,
+                        "easing": "ease_out",
+                    },
+                    "contain",
+                ),
             ):
                 res = await _call_structured(
                     mcp,

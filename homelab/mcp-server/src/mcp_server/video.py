@@ -21,7 +21,6 @@ MAX_VIDEO_BYTES: Final[int] = 200 * 1024 * 1024
 _MAX_CLIP_DIMENSION: Final[int] = 1920
 _DEFAULT_FPS: Final = 24
 _MAX_FADE_RATIO: Final[float] = 0.4
-_MOTION_ZOOM_DELTA: Final[float] = 0.15
 H264_ARGS: Final[tuple[str, ...]] = (
     "-c:v",
     "libx264",
@@ -52,15 +51,7 @@ class MediaInfo(pydantic.BaseModel):
 
 
 FitMode = Literal["contain", "cover", "stretch"]
-MotionKind = Literal[
-    "none",
-    "zoom_in",
-    "zoom_out",
-    "pan_up",
-    "pan_down",
-    "pan_left",
-    "pan_right",
-]
+MotionEasing = Literal["linear", "ease_in", "ease_out", "ease_in_out"]
 TransitionKind = Literal[
     "none",
     "fade",
@@ -98,6 +89,56 @@ _TRANSITION_SECONDS_FIELD = pydantic.Field(
 )
 
 
+class CameraMotion(pydantic.BaseModel):
+    """2D pan-and-zoom camera motion from start frame to end frame."""
+
+    start_scale: float = pydantic.Field(
+        default=1.0,
+        ge=1.0,
+        le=3.0,
+        description="Zoom multiplier at the first frame (1.0 = full frame).",
+    )
+    end_scale: float = pydantic.Field(
+        default=1.0,
+        ge=1.0,
+        le=3.0,
+        description="Zoom multiplier at the last frame (1.0 = full frame).",
+    )
+    start_x: float = pydantic.Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Horizontal focus point at start (0 left, 0.5 center, 1 right)."
+        ),
+    )
+    start_y: float = pydantic.Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Vertical focus point at start (0 top, 0.5 center, 1 bottom)."
+        ),
+    )
+    end_x: float = pydantic.Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Horizontal focus point at end (0 left, 0.5 center, 1 right)."
+        ),
+    )
+    end_y: float = pydantic.Field(
+        default=0.5,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Vertical focus point at end (0 top, 0.5 center, 1 bottom)."
+        ),
+    )
+    easing: MotionEasing = "linear"
+
+
 class ClipOptions(pydantic.BaseModel):
     """Rendering options for turning an image into an MP4 clip."""
 
@@ -133,7 +174,7 @@ class ClipOptions(pydantic.BaseModel):
         description="Output video frame rate.",
     )
     fit: FitMode = "contain"
-    motion: MotionKind = "none"
+    motion: CameraMotion | None = None
     background_color: str = pydantic.Field(
         default="#000000",
         pattern=r"^#[0-9a-fA-F]{6}$",
@@ -271,53 +312,37 @@ def _build_scale_filter(options: ClipOptions, size: tuple[int, int]) -> str:
     return f"{fit_chain},setsar=1,fps={options.fps},format=yuv420p"
 
 
-def _build_motion_filter(options: ClipOptions, size: tuple[int, int]) -> str:
+def _build_easing_expr(easing: MotionEasing, t_expr: str) -> str:
+    if easing == "ease_in":
+        return f"(({t_expr})*({t_expr}))"
+    if easing == "ease_out":
+        return f"(1-(1-({t_expr}))*(1-({t_expr})))"
+    if easing == "ease_in_out":
+        return f"(({t_expr})*({t_expr})*(3-2*({t_expr})))"
+    return f"({t_expr})"
+
+
+def _build_motion_filter(
+    options: ClipOptions,
+    size: tuple[int, int],
+    cam: CameraMotion,
+) -> str:
     w, h = size
-    # Supersample 4x before zoompan so slow Ken Burns moves step cleanly
+    # Supersample 4x before zoompan so slow camera moves step cleanly
     # at quarter-pixel precision instead of snapping visibly per frame.
     fit_chain = _build_fit_chain(options, (w * 4, h * 4))
     total_frames = max(1, round(options.duration * options.fps))
     denom = max(1, total_frames - 1)
-    progress = f"min(on/{denom},1)"
-    max_zoom = 1.0 + _MOTION_ZOOM_DELTA
-    center_x = "iw/2-(iw/zoom/2)"
-    center_y = "ih/2-(ih/zoom/2)"
-    pan_x = "iw-(iw/zoom)"
-    pan_y = "ih-(ih/zoom)"
+    eased = _build_easing_expr(cam.easing, f"min(on/{denom},1)")
 
-    expressions: dict[MotionKind, tuple[str, str, str]] = {
-        "zoom_in": (
-            f"1+{_MOTION_ZOOM_DELTA}*{progress}",
-            center_x,
-            center_y,
-        ),
-        "zoom_out": (
-            f"{max_zoom}-{_MOTION_ZOOM_DELTA}*{progress}",
-            center_x,
-            center_y,
-        ),
-        "pan_left": (
-            f"{max_zoom}",
-            f"({pan_x})*(1-{progress})",
-            f"({pan_y})/2",
-        ),
-        "pan_right": (
-            f"{max_zoom}",
-            f"({pan_x})*{progress}",
-            f"({pan_y})/2",
-        ),
-        "pan_up": (
-            f"{max_zoom}",
-            f"({pan_x})/2",
-            f"({pan_y})*(1-{progress})",
-        ),
-        "pan_down": (
-            f"{max_zoom}",
-            f"({pan_x})/2",
-            f"({pan_y})*{progress}",
-        ),
-    }
-    z_expr, x_expr, y_expr = expressions[options.motion]
+    z_expr = (
+        f"{cam.start_scale:g}+({cam.end_scale - cam.start_scale:g})*{eased}"
+    )
+    fx_expr = f"({cam.start_x:g}+({cam.end_x - cam.start_x:g})*{eased})"
+    fy_expr = f"({cam.start_y:g}+({cam.end_y - cam.start_y:g})*{eased})"
+    # Clamp the crop window inside the frame so no black borders appear.
+    x_expr = f"clip({fx_expr}*iw-iw/zoom/2,0,iw-iw/zoom)"
+    y_expr = f"clip({fy_expr}*ih-ih/zoom/2,0,ih-ih/zoom)"
     return (
         f"{fit_chain},"
         f"zoompan=z='{z_expr}':x='{x_expr}':y='{y_expr}':"
@@ -333,7 +358,7 @@ def _build_clip_command(
     options: ClipOptions,
     size: tuple[int, int],
 ) -> list[str]:
-    if options.motion == "none":
+    if options.motion is None:
         return [
             "ffmpeg",
             "-y",
@@ -354,7 +379,7 @@ def _build_clip_command(
         "-i",
         str(image_path),
         "-vf",
-        _build_motion_filter(options, size),
+        _build_motion_filter(options, size, options.motion),
         *H264_ARGS,
         str(rendered),
     ]
@@ -566,7 +591,7 @@ def _build_clip_tools(
             ),
         ] = _DEFAULT_FPS,
         fit: FitMode = "contain",
-        motion: MotionKind = "none",
+        motion: CameraMotion | None = None,
         background_color: Annotated[
             str,
             pydantic.Field(
