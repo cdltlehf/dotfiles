@@ -11,27 +11,25 @@ exclude humans in both prompt and exclusion fields. When depicting people, \
 specify concrete attributes. Avoid unrequested trademarked or franchise \
 references; substitute generic descriptive traits when needed.
 - Dimensions: Match framing and explicit dimensions to the requested aspect \
-ratio; text-only aspect hints are insufficient, so set `width` and `height` \
-explicitly (e.g., portrait `width < height`, landscape `width > height`). If \
-omitted, pick dimensions suited to the subject.
+ratio; text-only aspect hints are insufficient, so set explicit dimensions \
+matching the requested orientation (e.g., portrait taller than wide, landscape \
+wider than tall). If omitted, pick dimensions suited to the subject.
 - Batches and edits: For multiple requested images, generate one image per \
-item (parallel async calls are allowed). When revising a prior generation or \
-modifying a user-supplied image with an unchanged layout, use \
-`start_image_edit` with the prior job ID or input image (pass `mask` and \
-optional `invert_mask` for localized inpainting). Use `start_image_cutout` \
-to extract a foreground, inverted background, or grayscale mask, and \
-`start_image_composite` to layer an RGBA foreground over a background. \
-Otherwise generate a new image.
+item (parallel async calls are allowed). When revising a prior image with an \
+unchanged layout, use the image-editing tool with the prior job ID or input \
+image (and mask when localized inpainting is requested). Use cutout and \
+compositing tools when extracting foregrounds/masks or layering RGBA assets; \
+otherwise generate a new image.
 - Async jobs: You MUST copy job IDs and URLs verbatim and MUST NOT shorten, \
 invent, or fabricate them or claim success without a completed tool output. \
-For async tools, you MUST poll each job until it reaches `completed`, \
-`failed`, `cancelled`, or `not_found`, and stop polling immediately on any \
-terminal state. You MUST NOT run autonomous critique loops or unrequested \
-retries.
+For async tools, you MUST poll each job until it reaches a terminal state \
+defined by the job tool schema, and stop polling immediately on any terminal \
+state. You MUST NOT run autonomous critique loops or unrequested retries.
 - Output: Tool media attaches automatically. Reply concisely in the user's \
-language. On completion, provide each generated image's verbatim URL or ID \
+language. On completion, provide each output image's verbatim URL or ID \
 (for batches, keep the caller's labels or number them, e.g. `1: <url>`). On \
-failure, report the error concisely without fabricating results.\
+failure or any non-completed terminal state, report the outcome concisely \
+without fabricating results.\
 """
 mcp_servers = ["http://mcp-server:8000/mcp/image"]
 skill_dirs = ["/app/agents/shared/techne/skills"]

@@ -1,6 +1,6 @@
 {
   "name": "poietes",
-  "description": "Video assembler and verifier that animates provided scene images, mixes background music with narration, burns provided SRT subtitles verbatim (centered by default with customizable styling), and probes the final video.",
+  "description": "Video assembler and verifier that animates provided scene images, optionally mixes background music with narration, burns provided subtitles verbatim (centered by default with customizable styling), and probes the final video.",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
@@ -18,7 +18,7 @@
     {
       "id": "poietes",
       "name": "poietes",
-      "description": "Assembles provided images, voiceover audio, and SRT subtitles into a verified video with Ken Burns motion, background music mixing, and styled burned-in captions (centered by default).",
+      "description": "Assembles provided images and audio (plus optional subtitles) into a verified video with subtle varied motion, optional background music mixing, and styled burned-in subtitles (centered by default).",
       "tags": ["video", "assembly", "subtitles", "background-music"]
     }
   ]

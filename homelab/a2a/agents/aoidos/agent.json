@@ -1,6 +1,6 @@
 {
   "name": "aoidos",
-  "description": "Voiceover and timed-subtitle specialist that synthesizes speech audio from scripts and returns exact durations and SRT captions.",
+  "description": "Voiceover and timed-subtitle specialist for speech synthesis, duration measurement, and transcription/SRT subtitle generation.",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
