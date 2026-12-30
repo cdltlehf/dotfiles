@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Beerware
+"""Emit a TOML model manifest from colocated .sources.json provenance files."""
+
+import json
+import os
+import pathlib
+import sys
+
+BUNDLE_MODALS = ("chat", "embeddings", "decisions", "tts", "stt", "image")
+FLAT_IMAGE_MODALS = ("upscalers", "loras")
+WEIGHT_SUFFIXES = (".gguf", ".bin", ".safetensors", ".onnx", ".pt", ".pth")
+MIN_QUOTED_LEN = 2
+
+
+def read_dotenv_value(key: str) -> str:
+    """Read a single static value from homelab/.env without executing it."""
+    dotenv = pathlib.Path(__file__).resolve().parent.parent / ".env"
+    if not dotenv.is_file():
+        return ""
+    for raw in dotenv.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        if name.strip() != key:
+            continue
+        value = value.strip()
+        if "$(" in value or "`" in value:
+            return ""
+        if (
+            len(value) >= MIN_QUOTED_LEN
+            and value[0] == value[-1]
+            and value[0] in "\"'"
+        ):
+            value = value[1:-1]
+        return value
+    return ""
+
+
+def resolve_models_dir() -> pathlib.Path:
+    """Return models dir from shell env, homelab/.env, or XDG default."""
+    if env_dir := os.environ.get("SELFHOST_MODELS_DIR"):
+        return pathlib.Path(env_dir)
+    if dotenv_dir := read_dotenv_value("SELFHOST_MODELS_DIR"):
+        return pathlib.Path(dotenv_dir)
+    data_home = pathlib.Path(
+        os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local/share",
+    )
+    return data_home / "models"
+
+
+def has_weights(directory: pathlib.Path) -> bool:
+    """Return True if directory directly contains any model weight file."""
+    return any(
+        child.is_file() and child.suffix.lower() in WEIGHT_SUFFIXES
+        for child in directory.iterdir()
+    )
+
+
+def format_toml_string(value: str) -> str:
+    """Format a TOML basic string using JSON escaping."""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def read_sidecar(sidecar: pathlib.Path, modal: str) -> list[dict[str, str]]:
+    """Load valid provenance entries from a .sources.json sidecar."""
+    data = json.loads(sidecar.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return []
+    result: list[dict[str, str]] = []
+    for entry in data.values():
+        if isinstance(entry, dict) and entry.get("repo"):
+            normalized = {k: str(v) for k, v in entry.items() if v}
+            normalized.setdefault("modal", modal)
+            result.append(normalized)
+    return result
+
+
+def collect_entries(
+    models_dir: pathlib.Path,
+) -> tuple[dict[str, list[dict[str, str]]], list[pathlib.Path]]:
+    """Collect provenance entries and unattributed model directories."""
+    by_modal: dict[str, list[dict[str, str]]] = {}
+    unattributed: list[pathlib.Path] = []
+    scan_roots: list[tuple[str, pathlib.Path]] = [
+        (modal, models_dir / modal / "bundles") for modal in BUNDLE_MODALS
+    ]
+    scan_roots.extend(
+        (modal, models_dir / "image" / modal) for modal in FLAT_IMAGE_MODALS
+    )
+
+    for modal, root in scan_roots:
+        if not root.is_dir():
+            continue
+        candidates = [root, *(p for p in sorted(root.iterdir()) if p.is_dir())]
+        for candidate in candidates:
+            if candidate.name.startswith("."):
+                continue
+            sidecar = candidate / ".sources.json"
+            if sidecar.is_file():
+                for entry in read_sidecar(sidecar, modal):
+                    by_modal.setdefault(entry["modal"], []).append(entry)
+            elif has_weights(candidate):
+                unattributed.append(candidate)
+
+    for entries in by_modal.values():
+        entries.sort(
+            key=lambda e: (
+                e.get("subdir", ""),
+                e.get("repo", ""),
+                e.get("file", ""),
+                e.get("pattern", ""),
+            ),
+        )
+    return by_modal, unattributed
+
+
+def main() -> int:
+    """Print reconstructed TOML manifest to stdout and warn on gaps."""
+    models_dir = resolve_models_dir()
+    by_modal, unattributed = collect_entries(models_dir)
+    for path in unattributed:
+        print(f"warning: unattributed model directory: {path}", file=sys.stderr)
+
+    blocks: list[str] = []
+    for modal in (*BUNDLE_MODALS, *FLAT_IMAGE_MODALS):
+        for entry in by_modal.get(modal, ()):
+            lines = [
+                f"[[{modal}]]",
+                f"repo = {format_toml_string(entry['repo'])}",
+            ]
+            lines.extend(
+                f"{field} = {format_toml_string(val)}"
+                for field in ("file", "pattern", "subdir")
+                if (val := entry.get(field))
+            )
+            blocks.append("\n".join(lines))
+
+    if blocks:
+        print("\n\n".join(blocks))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

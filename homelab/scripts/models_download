@@ -57,3 +57,35 @@ elif [[ -n "${PATTERN}" ]]; then
 fi
 
 "${args[@]}"
+
+python3 - "${dest}" "${MODAL}" "${REPO}" "${FILE}" "${PATTERN}" "${SUBDIR}" <<'PY'
+import json
+import pathlib
+import sys
+
+dest, modal, repo, file_name, pattern, subdir = sys.argv[1:7]
+sidecar = pathlib.Path(dest) / ".sources.json"
+entries: dict[str, dict[str, str]] = {}
+if sidecar.is_file():
+    loaded = json.loads(sidecar.read_text(encoding="utf-8"))
+    if isinstance(loaded, dict):
+        entries = loaded
+
+entry: dict[str, str] = {"modal": modal, "repo": repo}
+if file_name:
+    entry["file"] = file_name
+if pattern:
+    entry["pattern"] = pattern
+if subdir:
+    entry["subdir"] = subdir
+
+key = json.dumps(entry, sort_keys=True, ensure_ascii=False)
+entries[key] = entry
+
+tmp = sidecar.with_suffix(".json.tmp")
+tmp.write_text(
+    json.dumps(entries, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+    encoding="utf-8",
+)
+tmp.replace(sidecar)
+PY

@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Beerware
+"""Compare models.toml structurally against live provenance and active env."""
+
+import argparse
+import json
+import os
+import pathlib
+import tomllib
+
+BUNDLE_MODALS = ("chat", "embeddings", "decisions", "tts", "stt", "image")
+FLAT_IMAGE_MODALS = ("upscalers", "loras")
+WEIGHT_SUFFIXES = (".gguf", ".bin", ".safetensors", ".onnx", ".pt", ".pth")
+MIN_QUOTED_LEN = 2
+ENV_MODEL_MAP = {
+    "SELFHOST_CHAT_MODEL": "chat",
+    "SELFHOST_EMBEDDINGS_MODEL": "embeddings",
+    "SELFHOST_DECISIONS_MODEL": "decisions",
+    "SELFHOST_TTS_MODEL": "tts",
+    "SELFHOST_STT_MODEL": "stt",
+    "SELFHOST_IMAGE_MODEL": "image",
+}
+
+EntryKey = tuple[str, str, str, str, str]
+
+
+def read_dotenv_keys(keys: set[str]) -> dict[str, str]:
+    """Read selected static assignments from homelab/.env without executing."""
+    dotenv = pathlib.Path(__file__).resolve().parent.parent / ".env"
+    values: dict[str, str] = {}
+    if not dotenv.is_file():
+        return values
+    for raw in dotenv.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name = name.strip()
+        if name not in keys:
+            continue
+        value = value.strip()
+        if "$(" in value or "`" in value:
+            continue
+        if (
+            len(value) >= MIN_QUOTED_LEN
+            and value[0] == value[-1]
+            and value[0] in "\"'"
+        ):
+            value = value[1:-1]
+        if value:
+            values[name] = value
+    return values
+
+
+def resolve_env(key: str, dotenv_values: dict[str, str]) -> str:
+    """Resolve a variable with precedence: shell env > homelab/.env."""
+    return os.environ.get(key) or dotenv_values.get(key, "")
+
+
+def entry_key(modal: str, entry: dict[str, object]) -> EntryKey:
+    """Build a canonical comparable key for a manifest or provenance entry."""
+    return (
+        modal,
+        str(entry.get("repo", "")),
+        str(entry.get("file", "")),
+        str(entry.get("pattern", "")),
+        str(entry.get("subdir", "")),
+    )
+
+
+def format_entry(key: EntryKey) -> str:
+    """Render an entry key succinctly for drift output."""
+    modal, repo, file_name, pattern, subdir = key
+    parts = [f"[{modal}] repo={repo}"]
+    if file_name:
+        parts.append(f"file={file_name}")
+    if pattern:
+        parts.append(f"pattern={pattern}")
+    if subdir:
+        parts.append(f"subdir={subdir}")
+    return " ".join(parts)
+
+
+def load_manifest(path: pathlib.Path) -> set[EntryKey]:
+    """Parse models.toml into canonical entry keys."""
+    with path.open("rb") as fh:
+        data = tomllib.load(fh)
+    keys: set[EntryKey] = set()
+    for modal, value in data.items():
+        entries = value if isinstance(value, list) else [value]
+        for entry in entries:
+            if isinstance(entry, dict) and entry.get("repo"):
+                keys.add(entry_key(modal, entry))
+    return keys
+
+
+def has_weights(directory: pathlib.Path) -> bool:
+    """Return True if directory directly contains any model weight file."""
+    return any(
+        child.is_file() and child.suffix.lower() in WEIGHT_SUFFIXES
+        for child in directory.iterdir()
+    )
+
+
+def read_sidecar_keys(
+    sidecar: pathlib.Path,
+    default_modal: str,
+) -> set[EntryKey]:
+    """Load canonical entry keys from a .sources.json sidecar."""
+    data = json.loads(sidecar.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return set()
+    return {
+        entry_key(str(entry.get("modal") or default_modal), entry)
+        for entry in data.values()
+        if isinstance(entry, dict) and entry.get("repo")
+    }
+
+
+def scan_live(
+    models_dir: pathlib.Path,
+) -> tuple[set[EntryKey], list[pathlib.Path]]:
+    """Scan live provenance records and unattributed model directories."""
+    live: set[EntryKey] = set()
+    unattributed: list[pathlib.Path] = []
+    scan_roots: list[tuple[str, pathlib.Path]] = [
+        (modal, models_dir / modal / "bundles") for modal in BUNDLE_MODALS
+    ]
+    scan_roots.extend(
+        (modal, models_dir / "image" / modal) for modal in FLAT_IMAGE_MODALS
+    )
+    for modal, root in scan_roots:
+        if not root.is_dir():
+            continue
+        candidates = [root, *(p for p in sorted(root.iterdir()) if p.is_dir())]
+        for candidate in candidates:
+            if candidate.name.startswith("."):
+                continue
+            sidecar = candidate / ".sources.json"
+            if sidecar.is_file():
+                live.update(read_sidecar_keys(sidecar, modal))
+            elif has_weights(candidate):
+                unattributed.append(candidate)
+    return live, unattributed
+
+
+def main() -> int:
+    """Run structural drift check and active-env reference check."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", nargs="?", default="")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit non-zero if any drift or broken reference is detected.",
+    )
+    args = parser.parse_args()
+
+    keys_needed = {
+        "SELFHOST_MODELS_DIR",
+        "SELFHOST_MODELS_FILE",
+        *ENV_MODEL_MAP,
+    }
+    dotenv_values = read_dotenv_keys(keys_needed)
+
+    models_dir_raw = resolve_env("SELFHOST_MODELS_DIR", dotenv_values)
+    models_dir = (
+        pathlib.Path(models_dir_raw)
+        if models_dir_raw
+        else pathlib.Path(
+            os.environ.get("XDG_DATA_HOME")
+            or pathlib.Path.home() / ".local/share",
+        )
+        / "models"
+    )
+    env_manifest = resolve_env("SELFHOST_MODELS_FILE", dotenv_values)
+    manifest_raw = args.manifest or env_manifest
+    manifest = (
+        pathlib.Path(manifest_raw)
+        if manifest_raw
+        else pathlib.Path(
+            os.environ.get("XDG_CONFIG_HOME")
+            or pathlib.Path.home() / ".config",
+        )
+        / "homelab"
+        / "models.toml"
+    )
+
+    drift = False
+    if not manifest.is_file():
+        print(f"missing manifest: {manifest}")
+        drift = True
+        declared: set[EntryKey] = set()
+    else:
+        declared = load_manifest(manifest)
+
+    live, unattributed = scan_live(models_dir)
+    for key in sorted(declared - live):
+        print(f"missing: {format_entry(key)}")
+        drift = True
+    for key in sorted(live - declared):
+        print(f"extra: {format_entry(key)}")
+        drift = True
+    for path in unattributed:
+        print(f"unattributed: {path}")
+        drift = True
+
+    for env_key, modal in ENV_MODEL_MAP.items():
+        model_name = resolve_env(env_key, dotenv_values)
+        if not model_name:
+            continue
+        bundle_path = models_dir / modal / "bundles" / model_name
+        if not bundle_path.is_dir():
+            print(
+                f"broken-ref: {env_key}={model_name} (missing: {bundle_path})",
+            )
+            drift = True
+
+    if not drift:
+        print("ok: models and active references are in sync")
+    return 1 if (args.check and drift) else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
