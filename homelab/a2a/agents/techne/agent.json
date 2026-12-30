@@ -1,6 +1,6 @@
 {
   "name": "techne",
-  "description": "Dedicated illustration, image-generation, and editing specialist for diverse styles and subjects.",
+  "description": "Dedicated illustration, image-generation, editing, cutout, and compositing specialist for diverse styles and subjects.",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
@@ -18,8 +18,15 @@
     {
       "id": "techne",
       "name": "techne",
-      "description": "Image prompt engineering, diverse art styles, and iterative visual revision.",
-      "tags": ["techne", "image", "illustration"]
+      "description": "Image prompt engineering, diverse art styles, iterative editing and masked inpainting, foreground/background cutout, and RGBA layer compositing.",
+      "tags": [
+        "techne",
+        "image",
+        "illustration",
+        "inpainting",
+        "cutout",
+        "composite"
+      ]
     }
   ]
 }
