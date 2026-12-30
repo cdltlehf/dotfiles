@@ -190,9 +190,9 @@ def test_start_burn_subtitles_defaults_and_vtt_detection(
     assert "PlayResX: 720" in ass_text
     assert "PlayResY: 1280" in ass_text
     assert "WrapStyle: 0" in ass_text
-    assert "Style: Default,sans-serif,44," in ass_text
+    assert "Style: Default,sans-serif,47," in ass_text
     assert "&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000," in ass_text
-    assert ",3,1.5,5,48,48,0,1" in ass_text
+    assert ",4,1.5,5,48,48,0,1" in ass_text
 
 
 def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
@@ -281,7 +281,7 @@ def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
     assert "PlayResY: 1280" in ass_text
     assert "Style: Default,Pretendard GOV,64," in ass_text
     assert "&H0000CCFF,&H0000CCFF,&H00332211,&H80665544," in ass_text
-    assert ",3,1.5,2,72,72,160,1" in ass_text
+    assert ",4,1.5,2,72,72,160,1" in ass_text
 
 
 def test_start_burn_subtitles_fails_loudly_on_unknown_and_unsafe_font(
@@ -499,3 +499,60 @@ def test_list_subtitle_fonts_and_default_font_hint(
             )
 
     asyncio.run(run())
+
+
+def test_start_burn_subtitles_supports_css_viewport_units(
+    media_store: media.MediaStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    video_id = uuid.uuid4().hex
+    (media_store.media_dir / "videos" / f"{video_id}.mp4").write_bytes(b"mp4")
+    ass_written: list[str] = []
+
+    async def fake_run_process(*args: str) -> bytes:
+        if args[0] == "ffprobe":
+            return _SAMPLE_PROBE
+        if args[0] == "ffmpeg" and args[-1].endswith(".ass"):
+            await asyncio.to_thread(
+                pathlib.Path(args[-1]).write_text,
+                _SAMPLE_ASS,
+                encoding="utf-8",
+            )
+            return b""
+        if args[0] == "ffmpeg":
+            ass_path = pathlib.Path(args[-1]).with_name("subtitles.ass")
+            if ass_path.is_file():
+                ass_written.append(ass_path.read_text(encoding="utf-8"))
+            await asyncio.to_thread(
+                pathlib.Path(args[-1]).write_bytes,
+                b"burned-mp4",
+            )
+        return b""
+
+    monkeypatch.setattr(media, "run_process", fake_run_process)
+    mcp = _build_subtitles_mcp(media_store)
+
+    async def run() -> None:
+        async with media_store.jobs.running():
+            res = await _call_structured(
+                mcp,
+                "start_burn_subtitles",
+                {
+                    "video": video_id,
+                    "subtitles": _SAMPLE_SRT,
+                    "style": {
+                        "font_size": "6.5vmin",
+                        "horizontal_margin": "10vw",
+                        "vertical_margin": "5vmax",
+                    },
+                    "wait_seconds": 5.0,
+                },
+            )
+            assert res["status"] == "completed"
+
+    asyncio.run(run())
+    ass_text = ass_written[0]
+    assert "PlayResX: 720" in ass_text
+    assert "PlayResY: 1280" in ass_text
+    assert "Style: Default,sans-serif,47," in ass_text
+    assert ",4,1.5,5,72,72,64,1" in ass_text

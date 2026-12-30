@@ -27,7 +27,7 @@ _FONT_EXTENSIONS: Final[frozenset[str]] = frozenset({
 _UNSAFE_FONT_CHARS: Final[re.Pattern[str]] = re.compile(r"[\r\n,:;'\"\\={}]")
 _HEX_COLOR_PATTERN: Final[str] = r"^#[0-9a-fA-F]{6}$"
 _LENGTH_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"^\s*(\d+(?:\.\d+)?)\s*(%|px)?\s*$",
+    r"^\s*(\d+(?:\.\d+)?)\s*(%|px|vw|vh|vmin|vmax)?\s*$",
     re.IGNORECASE,
 )
 _SHADOW_ALPHA: Final[int] = 0x80
@@ -55,10 +55,10 @@ class SubtitleStyle(pydantic.BaseModel):
         ),
     )
     font_size: SubtitleLength = pydantic.Field(
-        default=44,
+        default="3.7vh",
         description=(
-            "Subtitle font size in pixels (int or '44px') or percentage of "
-            "video height (for example '5%')."
+            "Subtitle font size as pixels (int or '71px'), CSS viewport unit "
+            "('3.7vh', '6.5vmin', '5vw', '3vmax'), or '%' of video height."
         ),
     )
     color: str = pydantic.Field(
@@ -79,15 +79,16 @@ class SubtitleStyle(pydantic.BaseModel):
     vertical_margin: SubtitleLength = pydantic.Field(
         default=0,
         description=(
-            "Vertical margin in pixels (int or '180px') or percentage of "
-            "video height (for example '15%'). 0 keeps alignment=5 centered."
+            "Vertical margin as pixels (int or '180px'), CSS viewport unit "
+            "('15vh', '5vmin'), or '%' of video height. "
+            "0 keeps alignment=5 centered."
         ),
     )
     horizontal_margin: SubtitleLength = pydantic.Field(
         default=48,
         description=(
-            "Left and right margin in pixels (int or '48px') or percentage "
-            "of video width (for example '8%')."
+            "Left and right margin as pixels (int or '48px'), CSS viewport "
+            "unit ('8vw', '5vmin'), or '%' of video width."
         ),
     )
     bold: bool = pydantic.Field(
@@ -95,7 +96,7 @@ class SubtitleStyle(pydantic.BaseModel):
         description="Render subtitle text in bold.",
     )
     outline: float = pydantic.Field(
-        default=3.0,
+        default=4.0,
         ge=0.0,
         le=20.0,
         description="Outline thickness in video pixels for legibility.",
@@ -212,12 +213,16 @@ def _resolve_length(
     value: SubtitleLength,
     base_px: int,
     *,
+    play_res: tuple[int, int],
     bounds: tuple[int, int],
     field_name: str,
 ) -> int:
     min_px, max_px = bounds
+    width, height = play_res
     if isinstance(value, bool):
-        raise TypeError(f"{field_name} must be a pixel integer or '%' string.")
+        raise TypeError(
+            f"{field_name} must be a pixel integer or CSS length string.",
+        )
     if isinstance(value, int):
         resolved = value
     else:
@@ -225,12 +230,21 @@ def _resolve_length(
         if not match:
             raise ValueError(
                 f"Invalid {field_name} value '{value}'; use px int, 'Npx', "
-                "or 'N%'.",
+                "'Nvw', 'Nvh', 'Nvmin', 'Nvmax', or 'N%'.",
             )
         amount = float(match.group(1))
         unit = (match.group(2) or "px").lower()
+        unit_base = {
+            "vw": width,
+            "vh": height,
+            "vmin": min(width, height),
+            "vmax": max(width, height),
+            "%": base_px,
+        }.get(unit)
         resolved = (
-            round(base_px * (amount / 100.0)) if unit == "%" else round(amount)
+            round(unit_base * (amount / 100.0))
+            if unit_base is not None
+            else round(amount)
         )
     if not (min_px <= resolved <= max_px):
         raise ValueError(
@@ -258,18 +272,21 @@ def _build_ass_style_line(
     font_size = _resolve_length(
         style.font_size,
         height,
+        play_res=play_res,
         bounds=(8, 200),
         field_name="font_size",
     )
     vertical_margin = _resolve_length(
         style.vertical_margin,
         height,
+        play_res=play_res,
         bounds=(0, 800),
         field_name="vertical_margin",
     )
     horizontal_margin = _resolve_length(
         style.horizontal_margin,
         width,
+        play_res=play_res,
         bounds=(0, 400),
         field_name="horizontal_margin",
     )
