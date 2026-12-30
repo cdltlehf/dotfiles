@@ -174,7 +174,14 @@ class ClipOptions(pydantic.BaseModel):
         description="Output video frame rate.",
     )
     fit: FitMode = "contain"
-    motion: CameraMotion | None = None
+    motion: CameraMotion | None = pydantic.Field(
+        default=None,
+        description=(
+            "2D pan/zoom object (not a preset string) with optional fields: "
+            "start_scale/end_scale (1.0-3.0), start_x/start_y/end_x/end_y "
+            "(0.0-1.0), easing (linear, ease_in, ease_out, ease_in_out)."
+        ),
+    )
     background_color: str = pydantic.Field(
         default="#000000",
         pattern=r"^#[0-9a-fA-F]{6}$",
@@ -591,7 +598,17 @@ def _build_clip_tools(
             ),
         ] = _DEFAULT_FPS,
         fit: FitMode = "contain",
-        motion: CameraMotion | None = None,
+        motion: Annotated[
+            CameraMotion | None,
+            pydantic.Field(
+                description=(
+                    "2D pan/zoom object (not a preset string) with optional "
+                    "fields: start_scale/end_scale (1.0-3.0), "
+                    "start_x/start_y/end_x/end_y (0.0-1.0), easing "
+                    "(linear, ease_in, ease_out, ease_in_out)."
+                ),
+            ),
+        ] = None,
         background_color: Annotated[
             str,
             pydantic.Field(

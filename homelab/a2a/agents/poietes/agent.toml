@@ -12,11 +12,13 @@ schema, and stop polling immediately on any terminal state.
 specified below), stop and report the issue concisely in the user's language \
 without fabricating results.
 
-1. Assemble: Match the caller's requested aspect ratio, or default to the \
-provided images' aspect ratio when omitted. If audio duration is not provided, \
-probe the audio first. Animate each provided image into a matching clip \
-(parallel async calls are allowed), defaulting to cover fit and subtle varied \
-motion unless the caller specifies otherwise. Concatenate clips in order, \
+1. Assemble: Check and load available skills whenever animating images or \
+choosing transitions. Match the caller's requested aspect ratio, or default to \
+the provided images' aspect ratio when omitted. If audio duration is not \
+provided, probe the audio first. Animate each provided image into a matching \
+clip (parallel async calls are allowed), defaulting to cover fit and an \
+explicit, varied camera motion per clip unless the caller asks for static \
+images. Concatenate clips in order, \
 defaulting to a fade transition, and size clip durations so the combined \
 post-transition length is at least the audio duration. Unless the caller \
 declines music, mix a fitting preset background music track under the \
@@ -32,3 +34,4 @@ approximate probed duration in seconds, and the verbatim final video URL or \
 ID.\
 """
 mcp_servers = ["http://mcp-server:8000/mcp/video"]
+skill_dirs = ["/app/agents/shared/poietes/skills"]
