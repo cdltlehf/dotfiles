@@ -256,12 +256,13 @@ def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
                     "subtitles": _SAMPLE_SRT,
                     "style": {
                         "font": "Pretendard GOV",
-                        "font_size": 32,
+                        "font_size": "5%",
                         "color": "#FFCC00",
                         "outline_color": "#112233",
                         "shadow_color": "#445566",
                         "alignment": 2,
-                        "margin_v": 160,
+                        "margin_h": "10%",
+                        "margin_v": "12.5%",
                     },
                     "wait_seconds": 5.0,
                 },
@@ -278,9 +279,9 @@ def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
     ass_text = ass_written[0]
     assert "PlayResX: 720" in ass_text
     assert "PlayResY: 1280" in ass_text
-    assert "Style: Default,Pretendard GOV,32," in ass_text
+    assert "Style: Default,Pretendard GOV,64," in ass_text
     assert "&H0000CCFF,&H0000CCFF,&H00332211,&H80665544," in ass_text
-    assert ",3,1.5,2,48,48,160,1" in ass_text
+    assert ",3,1.5,2,72,72,160,1" in ass_text
 
 
 def test_start_burn_subtitles_fails_loudly_on_unknown_and_unsafe_font(

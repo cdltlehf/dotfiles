@@ -26,6 +26,10 @@ _FONT_EXTENSIONS: Final[frozenset[str]] = frozenset({
 })
 _UNSAFE_FONT_CHARS: Final[re.Pattern[str]] = re.compile(r"[\r\n,:;'\"\\={}]")
 _HEX_COLOR_PATTERN: Final[str] = r"^#[0-9a-fA-F]{6}$"
+_LENGTH_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"^\s*(\d+(?:\.\d+)?)\s*(%|px)?\s*$",
+    re.IGNORECASE,
+)
 _SHADOW_ALPHA: Final[int] = 0x80
 _WEBVTT_HEADER: Final[re.Pattern[str]] = re.compile(r"^WEBVTT(?:\s|$)")
 
@@ -35,6 +39,9 @@ _VIDEO_SOURCE_FIELD = pydantic.Field(
 _SUBTITLES_FIELD = pydantic.Field(
     description="Raw SRT or WebVTT subtitle text to burn into the video.",
 )
+
+
+type SubtitleLength = int | str
 
 
 class SubtitleStyle(pydantic.BaseModel):
@@ -47,11 +54,12 @@ class SubtitleStyle(pydantic.BaseModel):
             "Omit to use the server default font."
         ),
     )
-    font_size: int = pydantic.Field(
+    font_size: SubtitleLength = pydantic.Field(
         default=44,
-        ge=8,
-        le=200,
-        description="Subtitle font size in video pixels.",
+        description=(
+            "Subtitle font size in pixels (int or '44px') or percentage of "
+            "video height (for example '5%')."
+        ),
     )
     color: str = pydantic.Field(
         default="#FFFFFF",
@@ -68,20 +76,19 @@ class SubtitleStyle(pydantic.BaseModel):
         pattern=_HEX_COLOR_PATTERN,
         description="Subtitle drop shadow color as #RRGGBB hex (50% opacity).",
     )
-    margin_v: int = pydantic.Field(
+    margin_v: SubtitleLength = pydantic.Field(
         default=0,
-        ge=0,
-        le=800,
         description=(
-            "Vertical margin in video pixels (0 keeps alignment=5 centered; "
-            "increase when using top or bottom alignment)."
+            "Vertical margin in pixels (int or '180px') or percentage of "
+            "video height (for example '15%'). 0 keeps alignment=5 centered."
         ),
     )
-    margin_h: int = pydantic.Field(
+    margin_h: SubtitleLength = pydantic.Field(
         default=48,
-        ge=0,
-        le=400,
-        description="Left and right margin in video pixels.",
+        description=(
+            "Left and right margin in pixels (int or '48px') or percentage "
+            "of video width (for example '8%')."
+        ),
     )
     bold: bool = pydantic.Field(
         default=True,
@@ -201,6 +208,38 @@ async def _validate_font(
     return cleaned
 
 
+def _resolve_length(
+    value: SubtitleLength,
+    base_px: int,
+    *,
+    bounds: tuple[int, int],
+    field_name: str,
+) -> int:
+    min_px, max_px = bounds
+    if isinstance(value, bool):
+        raise TypeError(f"{field_name} must be a pixel integer or '%' string.")
+    if isinstance(value, int):
+        resolved = value
+    else:
+        match = _LENGTH_PATTERN.match(value)
+        if not match:
+            raise ValueError(
+                f"Invalid {field_name} value '{value}'; use px int, 'Npx', "
+                "or 'N%'.",
+            )
+        amount = float(match.group(1))
+        unit = (match.group(2) or "px").lower()
+        resolved = (
+            round(base_px * (amount / 100.0)) if unit == "%" else round(amount)
+        )
+    if not (min_px <= resolved <= max_px):
+        raise ValueError(
+            f"{field_name} resolved to {resolved}px, outside "
+            f"[{min_px}, {max_px}].",
+        )
+    return resolved
+
+
 def _hex_to_ass_color(value: str, *, alpha: int = 0) -> str:
     red = value[1:3]
     green = value[3:5]
@@ -208,18 +247,41 @@ def _hex_to_ass_color(value: str, *, alpha: int = 0) -> str:
     return f"&H{alpha:02X}{blue}{green}{red}".upper()
 
 
-def _build_ass_style_line(style: SubtitleStyle, font_name: str | None) -> str:
+def _build_ass_style_line(
+    style: SubtitleStyle,
+    font_name: str | None,
+    play_res: tuple[int, int],
+) -> str:
+    width, height = play_res
     family = font_name or "sans-serif"
     bold = -1 if style.bold else 0
+    font_size = _resolve_length(
+        style.font_size,
+        height,
+        bounds=(8, 200),
+        field_name="font_size",
+    )
+    margin_v = _resolve_length(
+        style.margin_v,
+        height,
+        bounds=(0, 800),
+        field_name="margin_v",
+    )
+    margin_h = _resolve_length(
+        style.margin_h,
+        width,
+        bounds=(0, 400),
+        field_name="margin_h",
+    )
     primary = _hex_to_ass_color(style.color)
     outline = _hex_to_ass_color(style.outline_color)
     shadow = _hex_to_ass_color(style.shadow_color, alpha=_SHADOW_ALPHA)
     return (
-        f"Style: Default,{family},{style.font_size},"
+        f"Style: Default,{family},{font_size},"
         f"{primary},{primary},{outline},{shadow},"
         f"{bold},0,0,0,100,100,0,0,1,"
         f"{style.outline:g},{style.shadow:g},{style.alignment},"
-        f"{style.margin_h},{style.margin_h},{style.margin_v},1"
+        f"{margin_h},{margin_h},{margin_v},1"
     )
 
 
@@ -230,7 +292,7 @@ def _patch_ass_document(
     font_name: str | None,
 ) -> str:
     width, height = play_res
-    style_line = _build_ass_style_line(style, font_name)
+    style_line = _build_ass_style_line(style, font_name, play_res)
     out: list[str] = []
     for line in ass_text.splitlines():
         if line.startswith(("PlayResX:", "PlayResY:", "WrapStyle:")):
