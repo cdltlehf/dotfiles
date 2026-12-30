@@ -1,6 +1,6 @@
 {
   "name": "mythos",
-  "description": "Short-form video planner and scriptwriter that researches current topics and drafts concise production briefs.",
+  "description": "Video planner and scriptwriter that researches current topics and drafts concise production briefs.",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
@@ -18,8 +18,8 @@
     {
       "id": "mythos",
       "name": "mythos",
-      "description": "Researches timely topics and produces verified scripts and scene briefs for short-form video production.",
-      "tags": ["mythos", "shorts", "planner", "script", "research", "analytics"]
+      "description": "Researches timely topics and produces verified scripts and scene briefs for video production.",
+      "tags": ["mythos", "video", "planner", "script", "research", "analytics"]
     }
   ]
 }
