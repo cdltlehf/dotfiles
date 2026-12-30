@@ -11,10 +11,11 @@ for modal in chat embeddings decisions tts; do
     name="$(basename "${d}")"
     main=""
     mmproj=""
+    draft=""
     for f in "${d}"/*.gguf; do
       [ -e "${f}" ] || continue
       case "$(basename "${f}")" in
-      draft.gguf) ;;
+      draft.gguf | mtp-*.gguf) draft="${f}" ;;
       mmproj*) mmproj="${f}" ;;
       *) [ -z "${main}" ] && main="${f}" ;;
       esac
@@ -24,8 +25,8 @@ for modal in chat embeddings decisions tts; do
     if [ -n "${mmproj}" ]; then
       printf 'mmproj = %s\n' "${mmproj}" >>"${preset}"
     fi
-    if [ -e "${d}/draft.gguf" ]; then
-      printf 'model-draft = %s/draft.gguf\n' "${d}" >>"${preset}"
+    if [ -n "${draft}" ]; then
+      printf 'model-draft = %s\n' "${draft}" >>"${preset}"
     fi
     case "${modal}" in
     embeddings)

@@ -8,7 +8,7 @@ import pathlib
 import sys
 
 BUNDLE_MODALS = ("chat", "embeddings", "decisions", "tts", "stt", "image")
-FLAT_IMAGE_MODALS = ("upscalers", "loras")
+FLAT_IMAGE_MODALS = ("upscalers", "loras", "background-removal")
 WEIGHT_SUFFIXES = (".gguf", ".bin", ".safetensors", ".onnx", ".pt", ".pth")
 MIN_QUOTED_LEN = 2
 
@@ -101,6 +101,15 @@ def collect_entries(
             if sidecar.is_file():
                 for entry in read_sidecar(sidecar, modal):
                     by_modal.setdefault(entry["modal"], []).append(entry)
+            elif (
+                candidate != root
+                and (root / ".sources.json").is_file()
+                and any(
+                    e.get("file", "").startswith(f"{candidate.name}/")
+                    for e in read_sidecar(root / ".sources.json", modal)
+                )
+            ):
+                continue
             elif has_weights(candidate):
                 unattributed.append(candidate)
 

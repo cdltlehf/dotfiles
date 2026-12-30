@@ -9,7 +9,7 @@ import pathlib
 import tomllib
 
 BUNDLE_MODALS = ("chat", "embeddings", "decisions", "tts", "stt", "image")
-FLAT_IMAGE_MODALS = ("upscalers", "loras")
+FLAT_IMAGE_MODALS = ("upscalers", "loras", "background-removal")
 WEIGHT_SUFFIXES = (".gguf", ".bin", ".safetensors", ".onnx", ".pt", ".pth")
 MIN_QUOTED_LEN = 2
 ENV_MODEL_MAP = {
@@ -139,6 +139,15 @@ def scan_live(
             sidecar = candidate / ".sources.json"
             if sidecar.is_file():
                 live.update(read_sidecar_keys(sidecar, modal))
+            elif (
+                candidate != root
+                and (root / ".sources.json").is_file()
+                and any(
+                    k[2].startswith(f"{candidate.name}/")
+                    for k in read_sidecar_keys(root / ".sources.json", modal)
+                )
+            ):
+                continue
             elif has_weights(candidate):
                 unattributed.append(candidate)
     return live, unattributed
