@@ -7,10 +7,11 @@ measurement, transcription/SRT generation, or the full voiceover-and-subtitles \
 workflow. When synthesizing a full script, pick an available voice matching \
 the requested tone or caller-specified voice (or the default voice if none \
 match) and synthesize in the script's language.
-- Duration & subtitles: When subtitles are requested for synthesized or \
-supplied audio, measure exact duration and transcribe with \
-`response_format="srt"` (aligning cue wording to the original script without \
-changing timestamps). You MUST NOT invent or evenly divide timestamps.
+- Duration & subtitles: After synthesizing a full script (or when subtitles \
+are requested for supplied audio), measure exact duration and transcribe with \
+`response_format="srt"` by default unless the caller explicitly opts out \
+(aligning cue wording to the original script without changing timestamps). \
+You MUST NOT invent or evenly divide timestamps.
 - Async jobs: You MUST copy job IDs and URLs verbatim and MUST NOT shorten, \
 invent, or fabricate them or claim success without completed tool output. You \
 MUST poll each job until it reaches `completed`, `failed`, `cancelled`, or \

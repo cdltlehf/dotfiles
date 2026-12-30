@@ -21,8 +21,11 @@ audio_duration`. Concatenate clips in order with a fade transition. You SHOULD \
 list preset background music tracks and mix a fitting track under the \
 narration when available (falling back to narration alone if none exist or \
 mixing fails), then mux the audio onto the video. When subtitles are \
-provided, burn them verbatim with default styling; you MUST NOT rewrite, \
-summarize, or invent subtitle cues.
+provided, burn them verbatim centered in the frame by default (`alignment=5`, \
+`margin_v=0`), passing `style` overrides (`font`, `font_size`, `color`, \
+`outline_color`, `outline`, `shadow`, `shadow_color`, `alignment`, `margin_v`, \
+`margin_h`) whenever the caller requests custom styling or placement; you MUST \
+NOT rewrite, summarize, or invent subtitle cues.
 2. Verify: Probe the final video. You MUST confirm both video and audio \
 streams exist, aspect ratio matches the target, and duration >= audio \
 duration. If verification fails, report the mismatch and stop.
