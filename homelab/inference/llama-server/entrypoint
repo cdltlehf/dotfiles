@@ -5,31 +5,45 @@ set -eu
 preset=/tmp/models.ini
 : >"${preset}"
 
-for d in /models/bundles/*; do
-  [ -d "${d}" ] || continue
-  name="$(basename "${d}")"
-  main=""
-  mmproj=""
-  for f in "${d}"/*.gguf; do
-    [ -e "${f}" ] || continue
-    case "$(basename "${f}")" in
-    draft.gguf) ;;
-    mmproj*) mmproj="${f}" ;;
-    *) [ -z "${main}" ] && main="${f}" ;;
+for modal in chat embeddings decisions tts; do
+  for d in "/models/${modal}/bundles/"*; do
+    [ -d "${d}" ] || continue
+    name="$(basename "${d}")"
+    main=""
+    mmproj=""
+    for f in "${d}"/*.gguf; do
+      [ -e "${f}" ] || continue
+      case "$(basename "${f}")" in
+      draft.gguf) ;;
+      mmproj*) mmproj="${f}" ;;
+      *) [ -z "${main}" ] && main="${f}" ;;
+      esac
+    done
+    [ -n "${main}" ] || continue
+    printf '[%s]\nmodel = %s\n' "${name}" "${main}" >>"${preset}"
+    if [ -n "${mmproj}" ]; then
+      printf 'mmproj = %s\n' "${mmproj}" >>"${preset}"
+    fi
+    if [ -e "${d}/draft.gguf" ]; then
+      printf 'model-draft = %s/draft.gguf\n' "${d}" >>"${preset}"
+    fi
+    case "${modal}" in
+    embeddings)
+      printf 'ctx-size = 2048\nubatch-size = 2048\nembedding = true\n' >>"${preset}"
+      ;;
+    decisions)
+      printf 'cache-ram = 0\n' >>"${preset}"
+      ;;
+    tts)
+      printf 'ctx-size = 4096\n' >>"${preset}"
+      ;;
+    *) ;;
     esac
+    if [ -f "${d}/llama.ini" ]; then
+      cat "${d}/llama.ini" >>"${preset}"
+      printf '\n' >>"${preset}"
+    fi
   done
-  [ -n "${main}" ] || continue
-  printf '[%s]\nmodel = %s\n' "${name}" "${main}" >>"${preset}"
-  if [ -n "${mmproj}" ]; then
-    printf 'mmproj = %s\n' "${mmproj}" >>"${preset}"
-  fi
-  if [ -e "${d}/draft.gguf" ]; then
-    printf 'model-draft = %s/draft.gguf\n' "${d}" >>"${preset}"
-  fi
-  if [ -f "${d}/llama.ini" ]; then
-    cat "${d}/llama.ini" >>"${preset}"
-    printf '\n' >>"${preset}"
-  fi
 done
 
 exec llama-server --models-preset "${preset}" "$@"

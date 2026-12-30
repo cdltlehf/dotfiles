@@ -8,60 +8,23 @@ services:
     restart: unless-stopped
     profiles:
       - chat
-    devices:
-      - /dev/dri:/dev/dri
-    environment:
-      - LLAMA_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
-    volumes:
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/chat:/models:ro
-    entrypoint: ["/usr/local/bin/entrypoint"]
-    command: [
-      "--host", "0.0.0.0",
-      "--metrics",
-      "--models-max", "1",
-      "--parallel", "1",
-      "--sleep-idle-seconds", "300",
-    ]
-
-  llama-embedding-server:
-    image: local/llama-server-krunkit:latest
-    container_name: llama-embedding-server
-    restart: unless-stopped
-    profiles:
       - embeddings
-    devices:
-      - /dev/dri:/dev/dri
-    environment:
-      - LLAMA_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
-    volumes:
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/embeddings:/models:ro
-    command: [
-      "--host", "0.0.0.0",
-      "--models-dir", "/models/bundles",
-      "--models-max", "1",
-      "--ctx-size", "2048",
-      "--ubatch-size", "2048",
-      "--sleep-idle-seconds", "300",
-      "--embeddings",
-    ]
-
-  llama-speech-server:
-    image: local/llama-server-krunkit:latest
-    container_name: llama-speech-server
-    restart: unless-stopped
-    profiles:
+      - decisions
       - tts
     devices:
       - /dev/dri:/dev/dri
     environment:
       - LLAMA_API_KEY=${SELFHOST_API_KEY:?SELFHOST_API_KEY is required}
     volumes:
-      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/tts:/models:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/chat:/models/chat:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/embeddings:/models/embeddings:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/decisions:/models/decisions:ro
+      - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/tts:/models/tts:ro
+    entrypoint: ["/usr/local/bin/entrypoint"]
     command: [
-      "--ctx-size", "4096",
       "--host", "0.0.0.0",
-      "--models-dir", "/models/bundles",
-      "--models-max", "1",
+      "--metrics",
+      "--models-max", "4",
       "--parallel", "1",
       "--sleep-idle-seconds", "300",
     ]

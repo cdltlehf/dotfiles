@@ -36,16 +36,13 @@ services:
       - ${SELFHOST_MCP_VOICES_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/voices}:/voices:ro
       - ${SELFHOST_MCP_BACKGROUND_MUSIC_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/mcp-server/background-music}:/background-music:ro
     depends_on:
-      llama-embedding-server:
+      llama-server:
         condition: service_started
         required: false
       sd-server:
         condition: service_started
         required: false
       whisper-server:
-        condition: service_started
-        required: false
-      llama-speech-server:
         condition: service_started
         required: false
       searxng:

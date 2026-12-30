@@ -97,18 +97,6 @@
 		reverse_proxy mcp-inspector:6274
 	}
 
-	handle /v1/embeddings* {
-		import allow-api-cors
-		import protect
-		reverse_proxy llama-embedding-server:9931
-	}
-
-	handle /v1/audio/speech {
-		import allow-api-cors
-		import protect
-		reverse_proxy llama-speech-server:9931
-	}
-
 	handle /v1/audio/transcriptions {
 		import allow-api-cors
 		import protect
