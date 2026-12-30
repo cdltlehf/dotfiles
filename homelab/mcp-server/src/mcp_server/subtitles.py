@@ -25,6 +25,8 @@ _FONT_EXTENSIONS: Final[frozenset[str]] = frozenset({
     ".woff2",
 })
 _UNSAFE_FONT_CHARS: Final[re.Pattern[str]] = re.compile(r"[\r\n,:;'\"\\={}]")
+_HEX_COLOR_PATTERN: Final[str] = r"^#[0-9a-fA-F]{6}$"
+_SHADOW_ALPHA: Final[int] = 0x80
 _WEBVTT_HEADER: Final[re.Pattern[str]] = re.compile(r"^WEBVTT(?:\s|$)")
 
 _VIDEO_SOURCE_FIELD = pydantic.Field(
@@ -36,7 +38,7 @@ _SUBTITLES_FIELD = pydantic.Field(
 
 
 class SubtitleStyle(pydantic.BaseModel):
-    """Styling options for burned-in subtitles with 9:16-safe defaults."""
+    """Styling options for burned-in subtitles (centered by default)."""
 
     font: str | None = pydantic.Field(
         default=None,
@@ -51,11 +53,29 @@ class SubtitleStyle(pydantic.BaseModel):
         le=200,
         description="Subtitle font size in video pixels.",
     )
+    color: str = pydantic.Field(
+        default="#FFFFFF",
+        pattern=_HEX_COLOR_PATTERN,
+        description="Subtitle text fill color as #RRGGBB hex.",
+    )
+    outline_color: str = pydantic.Field(
+        default="#000000",
+        pattern=_HEX_COLOR_PATTERN,
+        description="Subtitle outline color as #RRGGBB hex.",
+    )
+    shadow_color: str = pydantic.Field(
+        default="#000000",
+        pattern=_HEX_COLOR_PATTERN,
+        description="Subtitle drop shadow color as #RRGGBB hex (50% opacity).",
+    )
     margin_v: int = pydantic.Field(
-        default=180,
+        default=0,
         ge=0,
         le=800,
-        description="Vertical margin in video pixels (9:16 bottom safe zone).",
+        description=(
+            "Vertical margin in video pixels (0 keeps alignment=5 centered; "
+            "increase when using top or bottom alignment)."
+        ),
     )
     margin_h: int = pydantic.Field(
         default=48,
@@ -80,10 +100,13 @@ class SubtitleStyle(pydantic.BaseModel):
         description="Drop shadow distance in video pixels.",
     )
     alignment: int = pydantic.Field(
-        default=2,
+        default=5,
         ge=1,
         le=9,
-        description="ASS alignment (2 = bottom center, 5 = middle, 8 = top).",
+        description=(
+            "ASS numpad alignment (5 = middle center default, "
+            "2 = bottom center, 8 = top center)."
+        ),
     )
 
 
@@ -178,12 +201,22 @@ async def _validate_font(
     return cleaned
 
 
+def _hex_to_ass_color(value: str, *, alpha: int = 0) -> str:
+    red = value[1:3]
+    green = value[3:5]
+    blue = value[5:7]
+    return f"&H{alpha:02X}{blue}{green}{red}".upper()
+
+
 def _build_ass_style_line(style: SubtitleStyle, font_name: str | None) -> str:
     family = font_name or "sans-serif"
     bold = -1 if style.bold else 0
+    primary = _hex_to_ass_color(style.color)
+    outline = _hex_to_ass_color(style.outline_color)
+    shadow = _hex_to_ass_color(style.shadow_color, alpha=_SHADOW_ALPHA)
     return (
         f"Style: Default,{family},{style.font_size},"
-        "&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,"
+        f"{primary},{primary},{outline},{shadow},"
         f"{bold},0,0,0,100,100,0,0,1,"
         f"{style.outline:g},{style.shadow:g},{style.alignment},"
         f"{style.margin_h},{style.margin_h},{style.margin_v},1"
@@ -350,7 +383,11 @@ def build_tools(
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
-        """Burn SRT/VTT subtitles into a video; poll with get_job_result."""
+        """Burn SRT/VTT subtitles onto a video; defaults to centered white text.
+
+        Use `style` to customize font, size, text/outline/shadow colors,
+        thickness, alignment, and margins. Poll with get_job_result.
+        """
         resolved_style = style or SubtitleStyle()
         if resolved_style.font is None and default_font:
             resolved_style = resolved_style.model_copy(

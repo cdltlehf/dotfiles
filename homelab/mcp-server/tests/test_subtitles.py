@@ -191,7 +191,8 @@ def test_start_burn_subtitles_defaults_and_vtt_detection(
     assert "PlayResY: 1280" in ass_text
     assert "WrapStyle: 0" in ass_text
     assert "Style: Default,sans-serif,44," in ass_text
-    assert ",48,48,180,1" in ass_text
+    assert "&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000," in ass_text
+    assert ",3,1.5,5,48,48,0,1" in ass_text
 
 
 def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
@@ -256,6 +257,10 @@ def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
                     "style": {
                         "font": "Pretendard GOV",
                         "font_size": 32,
+                        "color": "#FFCC00",
+                        "outline_color": "#112233",
+                        "shadow_color": "#445566",
+                        "alignment": 2,
                         "margin_v": 160,
                     },
                     "wait_seconds": 5.0,
@@ -274,7 +279,8 @@ def test_start_burn_subtitles_includes_fontsdir_and_escapes_special_chars(
     assert "PlayResX: 720" in ass_text
     assert "PlayResY: 1280" in ass_text
     assert "Style: Default,Pretendard GOV,32," in ass_text
-    assert ",48,48,160,1" in ass_text
+    assert "&H0000CCFF,&H0000CCFF,&H00332211,&H80665544," in ass_text
+    assert ",3,1.5,2,48,48,160,1" in ass_text
 
 
 def test_start_burn_subtitles_fails_loudly_on_unknown_and_unsafe_font(

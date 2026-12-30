@@ -434,7 +434,7 @@ def _build_edit_tools(deps: _ImageDeps) -> tuple[tool.Tool, ...]:
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
-        """Start an async edit job; poll get_job_result or get_media."""
+        """Edit an image (supports optional mask/invert_mask inpainting)."""
         opts = ImageEditOptions(
             negative_prompt=negative_prompt,
             width=width,

@@ -488,7 +488,7 @@ def build_tools(
         wait_seconds: media.WaitSeconds = 0.0,
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
-        """Start an async transcription job; poll with get_job_result."""
+        """Transcribe audio ('srt' or 'vtt' for subtitles)."""
         work = _run_whisper(
             openai_client,
             store,
