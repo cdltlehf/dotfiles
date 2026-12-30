@@ -19,14 +19,7 @@
       "id": "techne",
       "name": "techne",
       "description": "Image prompt engineering, diverse art styles, iterative editing and masked inpainting, foreground/background cutout, and RGBA layer compositing.",
-      "tags": [
-        "techne",
-        "image",
-        "illustration",
-        "inpainting",
-        "cutout",
-        "composite"
-      ]
+      "tags": ["image", "illustration", "inpainting", "cutout", "composite"]
     }
   ]
 }

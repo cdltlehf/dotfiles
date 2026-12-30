@@ -19,7 +19,7 @@
       "id": "poietes",
       "name": "poietes",
       "description": "Assembles provided images, voiceover audio, and SRT subtitles into a verified video with Ken Burns motion, background music mixing, and styled burned-in captions (centered by default).",
-      "tags": ["poietes", "video", "assembly", "subtitles", "background-music"]
+      "tags": ["video", "assembly", "subtitles", "background-music"]
     }
   ]
 }

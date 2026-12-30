@@ -19,7 +19,7 @@
       "id": "kairos",
       "name": "kairos",
       "description": "Action-oriented assistant using declared research, web search, memory, and media tools.",
-      "tags": ["kairos", "assistant", "mcp"]
+      "tags": ["assistant", "mcp"]
     }
   ]
 }

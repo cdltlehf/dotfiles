@@ -19,7 +19,7 @@
       "id": "aoidos",
       "name": "aoidos",
       "description": "Synthesizes voiceover audio from a script using a fitting voice, measures duration, and produces timed SRT subtitles via transcription (also supports standalone duration and transcription requests).",
-      "tags": ["aoidos", "tts", "voiceover", "audio", "subtitles", "srt"]
+      "tags": ["tts", "voiceover", "audio", "subtitles", "srt"]
     }
   ]
 }
