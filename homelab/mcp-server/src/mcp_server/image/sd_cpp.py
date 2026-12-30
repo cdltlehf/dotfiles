@@ -22,7 +22,7 @@ class HiresOptions(pydantic.BaseModel):
             "size / scale and upscales back to target dimensions."
         ),
     )
-    hr_steps: int | None = pydantic.Field(
+    hires_steps: int | None = pydantic.Field(
         default=None,
         gt=0,
         le=50,
@@ -86,7 +86,7 @@ def _build_hires_payload(spec: HiresRequest) -> dict[str, pydantic.JsonValue]:
     }
     optional_fields: tuple[tuple[str, pydantic.JsonValue | None], ...] = (
         ("hr_scale", scale),
-        ("hr_steps", hires.hr_steps if hires is not None else None),
+        ("hr_steps", hires.hires_steps if hires is not None else None),
         (
             "denoising_strength",
             hires.denoising_strength if hires is not None else None,

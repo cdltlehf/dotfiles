@@ -76,14 +76,14 @@ class SubtitleStyle(pydantic.BaseModel):
         pattern=_HEX_COLOR_PATTERN,
         description="Subtitle drop shadow color as #RRGGBB hex (50% opacity).",
     )
-    margin_v: SubtitleLength = pydantic.Field(
+    vertical_margin: SubtitleLength = pydantic.Field(
         default=0,
         description=(
             "Vertical margin in pixels (int or '180px') or percentage of "
             "video height (for example '15%'). 0 keeps alignment=5 centered."
         ),
     )
-    margin_h: SubtitleLength = pydantic.Field(
+    horizontal_margin: SubtitleLength = pydantic.Field(
         default=48,
         description=(
             "Left and right margin in pixels (int or '48px') or percentage "
@@ -261,17 +261,17 @@ def _build_ass_style_line(
         bounds=(8, 200),
         field_name="font_size",
     )
-    margin_v = _resolve_length(
-        style.margin_v,
+    vertical_margin = _resolve_length(
+        style.vertical_margin,
         height,
         bounds=(0, 800),
-        field_name="margin_v",
+        field_name="vertical_margin",
     )
-    margin_h = _resolve_length(
-        style.margin_h,
+    horizontal_margin = _resolve_length(
+        style.horizontal_margin,
         width,
         bounds=(0, 400),
-        field_name="margin_h",
+        field_name="horizontal_margin",
     )
     primary = _hex_to_ass_color(style.color)
     outline = _hex_to_ass_color(style.outline_color)
@@ -281,7 +281,7 @@ def _build_ass_style_line(
         f"{primary},{primary},{outline},{shadow},"
         f"{bold},0,0,0,100,100,0,0,1,"
         f"{style.outline:g},{style.shadow:g},{style.alignment},"
-        f"{margin_h},{margin_h},{margin_v},1"
+        f"{horizontal_margin},{horizontal_margin},{vertical_margin},1"
     )
 
 
