@@ -54,7 +54,7 @@ def _make_server(
     for tool in memory_tools.build_tools(
         gateway,
         database_path=tmp_path / "memory.db",
-        embedding_model="embeddinggemma-2-UD-Q4_K_XL",
+        embedding_model="embed-test",
     ):
         server.add_tool(tool)
     return server, embedder

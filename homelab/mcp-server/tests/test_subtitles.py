@@ -11,9 +11,7 @@ from mcp import types as mcp_types
 from mcp.server import mcpserver
 import pytest
 
-from mcp_server import app
 from mcp_server import media
-from mcp_server import settings
 from mcp_server import subtitles
 
 _SAMPLE_SRT = """1
@@ -69,18 +67,6 @@ def media_store(tmp_path: pathlib.Path) -> media.MediaStore:
         public_url="",
         media_dir=tmp_path,
     )
-
-
-def test_create_mcp_registers_start_burn_subtitles(
-    tmp_path: pathlib.Path,
-) -> None:
-    mcp = app.create_mcp(settings.Settings(media_dir=tmp_path))
-
-    async def list_names() -> set[str]:
-        return {t.name for t in await mcp.list_tools()}
-
-    names = asyncio.run(list_names())
-    assert "start_burn_subtitles" in names
 
 
 def test_start_burn_subtitles_rejects_empty_text(

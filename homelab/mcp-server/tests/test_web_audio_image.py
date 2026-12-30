@@ -250,7 +250,7 @@ def test_audio_generate_speech(tmp_path: pathlib.Path) -> None:
         *speech.build_tools(
             _gateway_client(synthesize),
             store,
-            speech_model="qwen-tts",
+            speech_model="tts-test",
         ),
         *media.build_tools(store),
     ):
@@ -313,7 +313,7 @@ def test_speech_generation_chains_previous_reference(
         *speech.build_tools(
             _gateway_client(synthesize),
             store,
-            speech_model="qwen-tts",
+            speech_model="tts-test",
         ),
         *media.build_tools(store),
     ):

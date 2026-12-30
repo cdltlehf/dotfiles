@@ -1,14 +1,10 @@
 # SPDX-License-Identifier: Beerware
 """Unit tests for rule-based RGBA image compositing."""
 
-import asyncio
 import io
-import pathlib
 
 from PIL import Image as PilImage
 
-from mcp_server import app
-from mcp_server import settings
 from mcp_server.image import composite
 
 
@@ -44,16 +40,3 @@ def test_composite_places_foreground_and_handles_overflow() -> None:
     with PilImage.open(io.BytesIO(zoomed)) as img:
         assert img.size == (100, 100)
         assert img.getpixel((50, 95)) == (255, 0, 0, 255)
-
-
-def test_composite_tool_is_always_registered(tmp_path: pathlib.Path) -> None:
-    config = settings.Settings(
-        media_dir=tmp_path,
-        web_cache_dir=tmp_path / "cache",
-    )
-
-    async def tool_names() -> set[str]:
-        mcp = app.create_mcp(config)
-        return {item.name for item in await mcp.list_tools()}
-
-    assert "start_image_composite" in asyncio.run(tool_names())

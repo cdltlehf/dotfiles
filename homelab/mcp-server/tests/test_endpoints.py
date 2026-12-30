@@ -68,6 +68,7 @@ def test_role_scoped_endpoints_expose_only_expected_tools(
 
     assert "start_image_generation" in image
     assert "start_image_edit" in image
+    assert "start_image_composite" in image
     assert media_tools <= image
     assert "start_image_to_video" not in image
     assert "start_speech_generation" not in image
