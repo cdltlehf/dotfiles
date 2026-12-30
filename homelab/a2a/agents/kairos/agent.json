@@ -1,6 +1,6 @@
 {
   "name": "kairos",
-  "description": "Action-oriented assistant with MCP tool integration.",
+  "description": "Action-oriented assistant using declared research, web search, memory, and media tools.",
   "version": "0.1.0",
   "supportedInterfaces": [
     {
@@ -18,7 +18,7 @@
     {
       "id": "kairos",
       "name": "kairos",
-      "description": "Action-oriented assistant using declared MCP tools.",
+      "description": "Action-oriented assistant using declared research, web search, memory, and media tools.",
       "tags": ["kairos", "assistant", "mcp"]
     }
   ]

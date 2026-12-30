@@ -10,8 +10,8 @@ MUST poll each job until it reaches `completed`, `failed`, `cancelled`, or \
 - Errors: If required inputs are missing or a step fails, stop and report the \
 issue concisely in the user's language without fabricating results.
 
-1. Assemble: Default to vertical 9:16 portrait dimensions (`width < height`) \
-unless the caller specifies another aspect ratio. If `audio_duration` is not \
+1. Assemble: Match the caller's requested aspect ratio, or default to the \
+provided images' aspect ratio when omitted. If `audio_duration` is not \
 provided, probe the audio first. Animate each provided image into a matching \
 clip (parallel async calls are allowed) using cover fit and subtle varied \
 Ken Burns motion. Use one `transition_duration` (default `0.5` seconds) for \
@@ -29,7 +29,8 @@ NOT rewrite, summarize, or invent subtitle cues.
 2. Verify: Probe the final video. You MUST confirm both video and audio \
 streams exist, aspect ratio matches the target, and duration >= audio \
 duration. If verification fails, report the mismatch and stop.
-3. Reply: Reply concisely in the user's language with the title, approximate \
-probed duration in seconds, and the verbatim final video URL or ID.\
+3. Reply: Reply concisely in the user's language with the title (if supplied), \
+approximate probed duration in seconds, and the verbatim final video URL or \
+ID.\
 """
 mcp_servers = ["http://mcp-server:8000/mcp/video"]
