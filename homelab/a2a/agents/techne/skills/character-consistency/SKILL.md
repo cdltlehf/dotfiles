@@ -9,7 +9,7 @@ when_to_use: Whenever depicting two or more recurring people, establishing a bas
 ## Multi-subject separation
 
 *   **Contrast every subject**: give each recurring person clearly distinct
-    observable traits (hairstyle, silhouette, outfit style, and color palette)
+    observable contrast (hairstyle, silhouette, outfit style, and color palette)
     so viewers never confuse characters or roles.
 *   **Fix spatial layout**: place each subject on a consistent side or depth
     plane of the frame (for example, left foreground vs. right foreground) and

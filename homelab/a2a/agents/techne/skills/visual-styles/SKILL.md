@@ -7,9 +7,9 @@ when_to_use: Whenever generating, restyling, explaining, or composing an image s
 # Visual styles
 
 Compose every style from five concrete cues: **medium**, **line and texture**,
-**lighting**, **palette**, and **composition or lens**. Because smaller models
-lose style fidelity on vague mood words, replace words like "artistic" or
-"cinematic" with observable traits.
+**lighting**, **palette**, and **lens or rendering perspective**. Because
+smaller models lose style fidelity on vague mood words, replace words like
+"artistic" or "cinematic" with these five cues.
 
 ## Routing
 
@@ -34,14 +34,8 @@ watercolor storybook:
 
 ## Prompt rules
 
-*   **Exclusion fields**: place each family's negative cues in the tool's
-    exclusion parameter when supported rather than writing `"no X"` inside the
-    positive prompt.
-*   **User precedence**: explicit user requests always override default style
-    exclusions, such as neon tones in a watercolor.
-*   **Shared guardrails**: follow your agent instructions for universal
-    exclusions (such as unsolicited text, watermarks, or unintended people) and
-    for matching explicit dimensions to the framing.
+*   **Reference overrides**: explicit user requests override default
+    exclusions from the reference files.
 
 ## Examples
 
@@ -63,5 +57,4 @@ watercolor storybook:
         with subtle ambient occlusion, muted slate and cream base with
         color-coded insulation and airflow accents, centered full-structure
         view on a clean neutral background.
-    *   *Exclusions*: painterly blur, distorted geometry, garbled, or
-        unrequested labels.
+    *   *Exclusions*: painterly blur, distorted geometry, garbled labels.

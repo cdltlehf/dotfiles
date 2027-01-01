@@ -19,8 +19,8 @@ provides.
     dividing total audio duration evenly across clips.
 *   **Preserve full coverage**: account for transition overlap when sizing clip
     durations so the sum of clip durations covers `audio duration + total
-    transition overlap across all joins`, keeping the assembled video at least
-    as long as the audio.
+    transition overlap across all joins`, so joins do not shorten the
+    assembled video.
 
 ## Movement choices
 
