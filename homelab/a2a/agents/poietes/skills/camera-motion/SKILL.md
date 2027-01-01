@@ -1,15 +1,26 @@
 ---
 name: camera-motion
-description: Cinematography guidance for animating still scene images with varied Ken Burns camera movement and pacing-matched transitions.
-when_to_use: Whenever animating still images into video clips, choosing camera movement (zoom, pan, tilt, or drift), or selecting transitions between scenes. Skip for static-image requests or audio-only inspection.
+description: Cinematography guidance for animating still scene images with varied Ken Burns camera movement, beat-synced clip timing, and pacing-matched transitions.
+when_to_use: Whenever animating still images into video clips, sizing clip durations against narration or subtitles, choosing camera movement (zoom, pan, tilt, or drift), or selecting transitions between scenes. Skip for static-image requests or audio-only inspection.
 ---
 
-# Camera motion and transitions
+# Camera motion, timing, and transitions
 
 Animate still scene images with intentional, subtle camera movement rather
 than leaving them static, unless the caller explicitly requests static frames.
 Map each chosen movement to whatever camera-motion parameters your video tool
 provides.
+
+## Clip timing and beat alignment
+
+*   **Follow cue boundaries, not equal splits**: when timed subtitles or
+    scene-to-beat mappings are available, size each clip so scene changes land
+    on sentence, speaker-turn, or narrative-beat boundaries rather than
+    dividing total audio duration evenly across clips.
+*   **Preserve full coverage**: account for transition overlap when sizing clip
+    durations so the sum of clip durations covers `audio duration + total
+    transition overlap across all joins`, keeping the assembled video at least
+    as long as the audio.
 
 ## Movement choices
 
@@ -38,5 +49,3 @@ provides.
 *   Match transitions to pacing: soft fades or dissolves for continuity across
     related beats, directional slides or wipes for distinct topic/time shifts,
     and clean cuts only when requested or when fast pacing calls for it.
-*   Account for transition overlap when sizing clip durations so the assembled
-    video stays at least as long as the narration audio.

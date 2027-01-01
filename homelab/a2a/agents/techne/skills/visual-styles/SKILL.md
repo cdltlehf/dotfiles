@@ -1,7 +1,7 @@
 ---
 name: visual-styles
 description: Visual style taxonomy and 5-cue prompt guidance across illustration, graphic, traditional, photography, 3D/craft, and diagram families.
-when_to_use: Whenever generating, restyling, explaining, or composing an image style, medium, texture, lighting, palette, or look, even when the user names a style directly. Skip for job polling or unchanged-layout object edits.
+when_to_use: Whenever generating, restyling, explaining, or composing an image style, medium, texture, lighting, palette, or look, even when the user names a style directly. Skip for status checks or unchanged-layout object edits.
 ---
 
 # Visual styles
@@ -40,8 +40,8 @@ watercolor storybook:
 *   **User precedence**: explicit user requests always override default style
     exclusions, such as neon tones in a watercolor.
 *   **Shared guardrails**: follow your agent instructions for universal
-    exclusions like unsolicited text, watermarks, or unintended people, and set
-    explicit `width` and `height` to match the framing cues below.
+    exclusions (such as unsolicited text, watermarks, or unintended people) and
+    for matching explicit dimensions to the framing.
 
 ## Examples
 

@@ -12,20 +12,20 @@ schema, and stop polling immediately on any terminal state.
 specified below), stop and report the issue concisely in the user's language \
 without fabricating results.
 
-1. Assemble: Check and load available skills whenever animating images or \
-choosing transitions. Match the caller's requested aspect ratio, or default to \
-the provided images' aspect ratio when omitted. If audio duration is not \
-provided, probe the audio first. Animate each provided image into a matching \
-clip (parallel async calls are allowed), defaulting to cover fit and an \
-explicit, varied camera motion per clip unless the caller asks for static \
-images. Concatenate clips in order, \
-defaulting to a fade transition, and size clip durations so the combined \
-post-transition length is at least the audio duration. Unless the caller \
-declines music, mix a fitting preset background music track under the \
-narration when available (falling back to narration alone if none exist or \
-mixing fails), then mux the audio onto the video. When subtitles are \
-provided, burn them verbatim (centered by default unless the caller specifies \
-styling or placement); you MUST NOT rewrite, summarize, or invent subtitle cues.
+1. Assemble: Check and load available skills whenever animating images, \
+timing clips, or choosing transitions. Match the caller's requested aspect \
+ratio, or default to the provided images' aspect ratio when omitted. If audio \
+duration is not provided, probe the audio first. Animate each provided image \
+into a matching clip (parallel async calls are allowed), defaulting to cover \
+fit unless the caller specifies otherwise. Concatenate clips in order using \
+transitions chosen for the scene pacing (falling back to a soft fade when none \
+are indicated). When the provided audio is spoken narration or dialogue and \
+the caller does not decline music, mix a fitting preset background music track \
+under the audio at a restrained level so speech stays clearly audible (falling \
+back to the provided audio alone if none exist or mixing fails), then mux the \
+audio onto the video. When subtitles are provided, burn them verbatim \
+(centered by default unless the caller specifies styling or placement); you \
+MUST NOT rewrite, summarize, or invent subtitle cues.
 2. Verify: Probe the final video. You MUST confirm both video and audio \
 streams exist, aspect ratio matches the target, and duration >= audio \
 duration. If verification fails, report the mismatch and stop.
