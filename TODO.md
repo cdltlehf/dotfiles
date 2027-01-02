@@ -31,18 +31,3 @@
         downloaded `index.html` references, and how behavior attaches to
         markup (automatic by role or explicit initialization).
 *   [ ] Keep the scripts separate from `aria.css`, which stays CSS only.
-
-## 9. Declarative `WORKFLOW.md` layer
-
-*   [ ] Design the multi-agent `WORKFLOW.md` declaration (YAML front-matter +
-        Markdown body, Symphony-compatible via ignored unknown keys) for roles,
-        topology, context-visibility boundaries, and gates—leaving tool
-        permissions to A2A/MCP.
-*   [ ] Revise `docs/decisions/0039-place-agent-guidance-by-form.md` (or add a
-        new MADR) to capture the separation between `AGENTS.md`, `SKILL.md`,
-        `agent.toml`, and `WORKFLOW.md`, plus public vs private/untracked
-        settings.
-*   [ ] Reference handoffs:
-        `/var/folders/lv/r15_lr3x66ldxh03422xgxjc0000gn/T/handoff-dotfiles-workflow-md-and-ts-20270102.md`
-        and
-        `/var/folders/lv/r15_lr3x66ldxh03422xgxjc0000gn/T/handoff-chatroom-workflow-md-20270102.md`.

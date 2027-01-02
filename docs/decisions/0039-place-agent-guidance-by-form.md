@@ -1,11 +1,14 @@
 ---
 status: accepted
-date: 2026-12-23
+date: 2027-01-02
 ---
 
 # Place agent guidance by form
 
 ## Context and Problem Statement
+
+Previously, this decision covered only `AGENTS.md` and skills.
+It was revised on 2027-01-02 to add a declarative `WORKFLOW.md` layer after decoupling reusable A2A agents from downstream multi-agent workflows.
 
 Claude Code, Antigravity, Codex, and Pi load `AGENTS.md` into every session, but load a skill's body only when the model picks the skill.
 Codex lists only skill names, and model-picked skills can be missed: in [Vercel's evals](https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals), agents never invoked the skill in 56% of cases.
@@ -34,6 +37,10 @@ Chosen option: "Place guidance by form," because practitioners such as [Next.js]
 * When a skill differs from mainstream practice, the skill states the choice: first the tool's official documentation, then guides from large organizations, then common practice in widely used projects.
   Skills omit what their sources already say, and do not require agents to read the linked sources.
 * Skills link to official examples instead of copying them, and keep an example only when the official documentation lacks an easy-to-find equivalent.
+* Multi-agent orchestration rules that coordinate multiple agents or rooms live in a declarative `WORKFLOW.md` rather than in individual agent configs or skills.
+* `WORKFLOW.md` keeps its root front matter minimal and portable (`name`, `description`, and optional typed `inputs`) and keeps its Markdown body to shared participant instructions without magic control-flow headings such as `## Router`, following the disciplined scope of [Agent Skills](https://agentskills.io/specification.md).
+* Runtime-specific scheduling policies (such as turn modes, wake modes, loop bounds using `null` or omission rather than `0`, and separate router prompt files) live under a namespaced `extensions.<runtime>` block instead of root keys, rather than copying a single orchestrator's schema such as [OpenAI Symphony](https://github.com/openai/symphony/blob/main/SPEC.md) verbatim at the root.
+* Tool permissions and credentials stay in A2A/MCP configs and environment variables, never in `WORKFLOW.md`.
 
 Applying this split `pydantic-settings` from `pydantic`, and replaced `git-branching` with `git-setup`, `git-flow-next`, and `git-branch-cleanup`.
 
