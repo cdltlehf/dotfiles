@@ -20,7 +20,6 @@ services:
       - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/embeddings:/models/embeddings:ro
       - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/decisions:/models/decisions:ro
       - ${SELFHOST_MODELS_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/models}/tts:/models/tts:ro
-    entrypoint: ["/usr/local/bin/entrypoint"]
     command: [
       "--host", "0.0.0.0",
       "--metrics",

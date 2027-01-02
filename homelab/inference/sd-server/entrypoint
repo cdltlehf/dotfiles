@@ -20,6 +20,11 @@ for f in "${dir}"/*.safetensors "${dir}"/*.gguf; do
   esac
 done
 
+if [ -z "${main}" ]; then
+  echo "No .safetensors or .gguf model found in ${dir}" >&2
+  exit 1
+fi
+
 set -- \
   --vae-tiling \
   --vae-tile-size 512 \

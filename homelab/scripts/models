@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Beerware
+"""Manage homelab model downloads, manifests, and drift checks."""
+
+import argparse
+import json
+import os
+import pathlib
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - invokes fixed hf CLI without shell
+import sys
+import tomllib
+
+BUNDLE_MODALS = ("chat", "embeddings", "decisions", "tts", "stt", "image")
+FLAT_IMAGE_MODALS = ("upscalers", "loras", "background-removal")
+ALL_MODALS = (*BUNDLE_MODALS, *FLAT_IMAGE_MODALS)
+WEIGHT_SUFFIXES = (".gguf", ".bin", ".safetensors", ".onnx", ".pt", ".pth")
+MIN_QUOTED_LEN = 2
+ENV_MODEL_MAP = {
+    "SELFHOST_CHAT_MODEL": "chat",
+    "SELFHOST_EMBEDDINGS_MODEL": "embeddings",
+    "SELFHOST_TTS_MODEL": "tts",
+    "SELFHOST_STT_MODEL": "stt",
+    "SELFHOST_IMAGE_MODEL": "image",
+}
+
+EntryKey = tuple[str, str, str, str, str]
+
+
+def _read_dotenv_keys(keys: set[str]) -> dict[str, str]:
+    """Read static assignments from homelab/.env without executing it."""
+    dotenv = pathlib.Path(__file__).resolve().parent.parent / ".env"
+    values: dict[str, str] = {}
+    if not dotenv.is_file():
+        return values
+    for raw in dotenv.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name = name.strip()
+        if name not in keys:
+            continue
+        value = value.strip()
+        if "$(" in value or "`" in value:
+            continue
+        if (
+            len(value) >= MIN_QUOTED_LEN
+            and value[0] == value[-1]
+            and value[0] in "\"'"
+        ):
+            value = value[1:-1]
+        if value:
+            values[name] = value
+    return values
+
+
+def _resolve_env(key: str, dotenv_values: dict[str, str]) -> str:
+    """Resolve a variable with precedence: shell env > homelab/.env."""
+    return os.environ.get(key) or dotenv_values.get(key, "")
+
+
+def _resolve_models_dir(dotenv_values: dict[str, str]) -> pathlib.Path:
+    """Return models dir from shell env, homelab/.env, or XDG default."""
+    if raw := _resolve_env("SELFHOST_MODELS_DIR", dotenv_values):
+        return pathlib.Path(raw)
+    data_home = pathlib.Path(
+        os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local/share",
+    )
+    return data_home / "models"
+
+
+def _resolve_manifest(
+    cli_path: str,
+    dotenv_values: dict[str, str],
+) -> pathlib.Path:
+    """Return manifest path from CLI arg, shell env, .env, or XDG default."""
+    if raw := cli_path or _resolve_env("SELFHOST_MODELS_FILE", dotenv_values):
+        return pathlib.Path(raw)
+    config_home = pathlib.Path(
+        os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config",
+    )
+    return config_home / "homelab" / "models.toml"
+
+
+def _modal_root(models_dir: pathlib.Path, modal: str) -> pathlib.Path:
+    if modal in BUNDLE_MODALS:
+        return models_dir / modal / "bundles"
+    if modal in FLAT_IMAGE_MODALS:
+        return models_dir / "image" / modal
+    choices = ", ".join(ALL_MODALS)
+    raise SystemExit(
+        f"error: Invalid modal '{modal}'. Must be one of: {choices}",
+    )
+
+
+def _entry_key(modal: str, entry: dict[str, object]) -> EntryKey:
+    return (
+        modal,
+        str(entry.get("repo", "")),
+        str(entry.get("file", "")),
+        str(entry.get("pattern", "")),
+        str(entry.get("subdir", "")),
+    )
+
+
+def _format_entry(key: EntryKey) -> str:
+    modal, repo, file_name, pattern, subdir = key
+    parts = [f"[{modal}] repo={repo}"]
+    if file_name:
+        parts.append(f"file={file_name}")
+    if pattern:
+        parts.append(f"pattern={pattern}")
+    if subdir:
+        parts.append(f"subdir={subdir}")
+    return " ".join(parts)
+
+
+def _has_weights(directory: pathlib.Path) -> bool:
+    return any(
+        child.is_file() and child.suffix.lower() in WEIGHT_SUFFIXES
+        for child in directory.iterdir()
+    )
+
+
+def _read_sidecar(sidecar: pathlib.Path, modal: str) -> list[dict[str, str]]:
+    data = json.loads(sidecar.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return []
+    result: list[dict[str, str]] = []
+    for entry in data.values():
+        if isinstance(entry, dict) and entry.get("repo"):
+            normalized = {k: str(v) for k, v in entry.items() if v}
+            normalized.setdefault("modal", modal)
+            result.append(normalized)
+    return result
+
+
+def _collect_live(
+    models_dir: pathlib.Path,
+) -> tuple[dict[str, list[dict[str, str]]], list[pathlib.Path]]:
+    by_modal: dict[str, list[dict[str, str]]] = {}
+    unattributed: list[pathlib.Path] = []
+    for modal in ALL_MODALS:
+        root = _modal_root(models_dir, modal)
+        if not root.is_dir():
+            continue
+        root_sidecar = root / ".sources.json"
+        root_entries = (
+            _read_sidecar(root_sidecar, modal) if root_sidecar.is_file() else []
+        )
+        root_file_prefixes = tuple(
+            entry["file"] for entry in root_entries if entry.get("file")
+        )
+        candidates = [root, *(p for p in sorted(root.iterdir()) if p.is_dir())]
+        for candidate in candidates:
+            if candidate.name.startswith("."):
+                continue
+            sidecar = candidate / ".sources.json"
+            if sidecar.is_file():
+                entries = (
+                    root_entries
+                    if candidate == root
+                    else _read_sidecar(sidecar, modal)
+                )
+                for entry in entries:
+                    by_modal.setdefault(entry["modal"], []).append(entry)
+            elif candidate != root and any(
+                f.startswith(f"{candidate.name}/") for f in root_file_prefixes
+            ):
+                continue
+            elif _has_weights(candidate):
+                unattributed.append(candidate)
+
+    for entries in by_modal.values():
+        entries.sort(
+            key=lambda e: (
+                e.get("subdir", ""),
+                e.get("repo", ""),
+                e.get("file", ""),
+                e.get("pattern", ""),
+            ),
+        )
+    return by_modal, unattributed
+
+
+def _record_source(
+    dest: pathlib.Path,
+    modal: str,
+    spec: dict[str, str],
+) -> None:
+    sidecar = dest / ".sources.json"
+    entries: dict[str, dict[str, str]] = {}
+    if sidecar.is_file():
+        loaded = json.loads(sidecar.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            entries = loaded
+
+    entry: dict[str, str] = {"modal": modal, "repo": spec["repo"]}
+    for field in ("file", "pattern", "subdir"):
+        if val := spec.get(field):
+            entry[field] = val
+
+    key = json.dumps(entry, sort_keys=True, ensure_ascii=False)
+    entries[key] = entry
+
+    tmp = sidecar.with_suffix(".json.tmp")
+    tmp.write_text(
+        json.dumps(entries, indent=2, sort_keys=True, ensure_ascii=False)
+        + "\n",
+        encoding="utf-8",
+    )
+    tmp.replace(sidecar)
+
+
+def _download_one(
+    models_dir: pathlib.Path,
+    modal: str,
+    spec: dict[str, str],
+) -> None:
+    dest = _modal_root(models_dir, modal)
+    if subdir := spec.get("subdir"):
+        dest /= subdir
+    dest.mkdir(parents=True, exist_ok=True)
+
+    cmd = ["hf", "download", spec["repo"], "--local-dir", str(dest)]
+    if file_name := spec.get("file"):
+        cmd.append(file_name)
+    elif pattern := spec.get("pattern"):
+        cmd.extend(["--include", pattern])
+
+    subprocess.run(cmd, check=True)  # ruff: ignore[subprocess-without-shell-equals-true] - fixed hf CLI, shell=False
+    _record_source(dest, modal, spec)
+
+
+def _cmd_download(args: argparse.Namespace) -> int:
+    dotenv = _read_dotenv_keys({"SELFHOST_MODELS_DIR"})
+    models_dir = _resolve_models_dir(dotenv)
+    spec = {
+        "repo": args.repo,
+        "file": args.file,
+        "pattern": args.pattern,
+        "subdir": args.subdir,
+    }
+    _download_one(models_dir, args.modal, spec)
+    return 0
+
+
+def _cmd_sync(args: argparse.Namespace) -> int:
+    dotenv = _read_dotenv_keys({"SELFHOST_MODELS_DIR", "SELFHOST_MODELS_FILE"})
+    models_dir = _resolve_models_dir(dotenv)
+    manifest = _resolve_manifest(args.manifest, dotenv)
+    if not manifest.is_file():
+        print(f"error: Models manifest not found: {manifest}", file=sys.stderr)
+        return 1
+    with manifest.open("rb") as fh:
+        data = tomllib.load(fh)
+    for modal, value in data.items():
+        entries = value if isinstance(value, list) else [value]
+        for entry in entries:
+            if not isinstance(entry, dict) or not entry.get("repo"):
+                raise SystemExit(
+                    f"Invalid entry under [{modal}]: expected table with 'repo'",
+                )
+            spec = {k: str(v) for k, v in entry.items() if v}
+            _download_one(models_dir, modal, spec)
+    return 0
+
+
+def _cmd_dump(_args: argparse.Namespace) -> int:
+    dotenv = _read_dotenv_keys({"SELFHOST_MODELS_DIR"})
+    models_dir = _resolve_models_dir(dotenv)
+    by_modal, unattributed = _collect_live(models_dir)
+    for path in unattributed:
+        print(f"warning: unattributed model directory: {path}", file=sys.stderr)
+
+    blocks: list[str] = []
+    for modal in ALL_MODALS:
+        for entry in by_modal.get(modal, ()):
+            lines = [
+                f"[[{modal}]]",
+                f"repo = {json.dumps(entry['repo'], ensure_ascii=False)}",
+            ]
+            lines.extend(
+                f"{field} = {json.dumps(val, ensure_ascii=False)}"
+                for field in ("file", "pattern", "subdir")
+                if (val := entry.get(field))
+            )
+            blocks.append("\n".join(lines))
+
+    if blocks:
+        print("\n\n".join(blocks))
+    return 0
+
+
+def _load_manifest_keys(manifest: pathlib.Path) -> set[EntryKey]:
+    with manifest.open("rb") as fh:
+        data = tomllib.load(fh)
+    keys: set[EntryKey] = set()
+    for modal, value in data.items():
+        entries = value if isinstance(value, list) else [value]
+        for entry in entries:
+            if isinstance(entry, dict) and entry.get("repo"):
+                keys.add(_entry_key(modal, entry))
+    return keys
+
+
+def _cmd_diff(args: argparse.Namespace) -> int:
+    dotenv = _read_dotenv_keys(
+        {"SELFHOST_MODELS_DIR", "SELFHOST_MODELS_FILE", *ENV_MODEL_MAP},
+    )
+    models_dir = _resolve_models_dir(dotenv)
+    manifest = _resolve_manifest(args.manifest, dotenv)
+
+    drift = not manifest.is_file()
+    if drift:
+        print(f"missing manifest: {manifest}")
+        declared: set[EntryKey] = set()
+    else:
+        declared = _load_manifest_keys(manifest)
+
+    by_modal, unattributed = _collect_live(models_dir)
+    live = {
+        _entry_key(entry["modal"], entry)
+        for entries in by_modal.values()
+        for entry in entries
+    }
+
+    for key in sorted(declared - live):
+        print(f"missing: {_format_entry(key)}")
+        drift = True
+    for key in sorted(live - declared):
+        print(f"extra: {_format_entry(key)}")
+        drift = True
+    for path in unattributed:
+        print(f"unattributed: {path}")
+        drift = True
+
+    for env_key, modal in ENV_MODEL_MAP.items():
+        model_name = _resolve_env(env_key, dotenv)
+        if not model_name:
+            continue
+        bundle_path = models_dir / modal / "bundles" / model_name
+        if not bundle_path.is_dir():
+            print(
+                f"broken-ref: {env_key}={model_name} (missing: {bundle_path})",
+            )
+            drift = True
+
+    if not drift:
+        print("ok: models and active references are in sync")
+    return 1 if (args.check and drift) else 0
+
+
+def main() -> int:
+    """Dispatch model management subcommands."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_dl = sub.add_parser(
+        "download",
+        help="Download a model from Hugging Face.",
+    )
+    p_dl.add_argument("repo")
+    p_dl.add_argument("modal", nargs="?", default="chat")
+    p_dl.add_argument("--file", default="")
+    p_dl.add_argument("--pattern", default="")
+    p_dl.add_argument("--subdir", default="")
+    p_dl.set_defaults(func=_cmd_download)
+
+    p_sync = sub.add_parser(
+        "sync",
+        help="Download models from a TOML manifest.",
+    )
+    p_sync.add_argument("manifest", nargs="?", default="")
+    p_sync.set_defaults(func=_cmd_sync)
+
+    p_dump = sub.add_parser("dump", help="Emit TOML manifest from provenance.")
+    p_dump.set_defaults(func=_cmd_dump)
+
+    p_diff = sub.add_parser(
+        "diff",
+        help="Compare manifest, provenance, and env.",
+    )
+    p_diff.add_argument("manifest", nargs="?", default="")
+    p_diff.add_argument("--check", action="store_true")
+    p_diff.set_defaults(func=_cmd_diff)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

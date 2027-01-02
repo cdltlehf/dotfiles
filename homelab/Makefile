@@ -62,23 +62,23 @@ MODAL ?= chat
 
 .PHONY: models-download
 models-download: ## Download model from Hugging Face (REPO=... [MODAL=<capability>] [FILE=...])
-	@./scripts/models_download "$(REPO)" "$(MODAL)" "$(FILE)" "$(PATTERN)" "$(SUBDIR)"
+	@./scripts/models download "$(REPO)" "$(MODAL)" --file "$(FILE)" --pattern "$(PATTERN)" --subdir "$(SUBDIR)"
 
 .PHONY: models-sync
 models-sync: ## Download models listed in SELFHOST_MODELS_FILE (default: ~/.config/homelab/models.toml)
-	@./scripts/models_sync "$(SELFHOST_MODELS_FILE)"
+	@./scripts/models sync "$(SELFHOST_MODELS_FILE)"
 
 .PHONY: models-dump
 models-dump: ## Emit TOML manifest from recorded model provenance to stdout
-	@./scripts/models_dump
+	@./scripts/models dump
 
 .PHONY: models-diff
 models-diff: ## Report drift between manifest, live provenance, and active env refs
-	@./scripts/models_diff "$(SELFHOST_MODELS_FILE)"
+	@./scripts/models diff "$(SELFHOST_MODELS_FILE)"
 
 .PHONY: models-check
 models-check: ## Fail if manifest, live provenance, or active env refs drift
-	@./scripts/models_diff --check "$(SELFHOST_MODELS_FILE)"
+	@./scripts/models diff --check "$(SELFHOST_MODELS_FILE)"
 
 .PHONY: env-check
 env-check: ## Check homelab/.env.example matches compose.yaml SELFHOST_* vars

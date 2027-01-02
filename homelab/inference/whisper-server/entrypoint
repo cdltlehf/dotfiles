@@ -12,8 +12,13 @@ for f in "${dir}"/*.bin; do
   fi
 done
 
+if [ -z "${model}" ]; then
+  echo "No .bin model found in ${dir}" >&2
+  exit 1
+fi
+
 exec whisper-server \
-  --model "${model:-${dir}}" \
+  --model "${model}" \
   --convert \
   --language auto \
   --host 0.0.0.0 \
