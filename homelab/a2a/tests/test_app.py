@@ -1084,10 +1084,18 @@ def test_preload_skills_inlines_skill_body_without_frontmatter(
     llm: FakeLlm,
 ) -> None:
     agents_dir = tmp_path / "agents"
-    skill_dir = agents_dir / "demo" / "skills" / "sample"
-    skill_dir.mkdir(parents=True)
-    (skill_dir / "SKILL.md").write_text(
-        "---\nname: sample\ndescription: Sample skill.\n---\n\nAlways do X.\n",
+    skills_root = agents_dir / "demo" / "skills"
+    alpha_dir = skills_root / "alpha"
+    beta_dir = skills_root / "beta"
+    alpha_dir.mkdir(parents=True)
+    beta_dir.mkdir(parents=True)
+    (alpha_dir / "SKILL.md").write_text(
+        "---\r\nname: alpha\r\ndescription: Alpha skill.\r\n---\r\n\r\n"
+        "Always do X.\r\n",
+        encoding="utf-8",
+    )
+    (beta_dir / "SKILL.md").write_text(
+        "---\n---\n\nAlways do Y.\n",
         encoding="utf-8",
     )
     (agents_dir / "demo" / "agent.json").write_text(
@@ -1096,7 +1104,7 @@ def test_preload_skills_inlines_skill_body_without_frontmatter(
     )
     (agents_dir / "demo" / "agent.toml").write_text(
         f'instruction = "You are Demo."\n'
-        f'skill_dirs = ["{agents_dir / "demo" / "skills"}"]\n'
+        f'skill_dirs = ["{skills_root}"]\n'
         f"preload_skills = true\n",
         encoding="utf-8",
     )
@@ -1115,5 +1123,8 @@ def test_preload_skills_inlines_skill_body_without_frontmatter(
         assert _text(_send(client, "demo", "hello")) == "done"
 
     system_prompt = llm.requests[0][0]["content"]
+    assert "## Skill: alpha" in system_prompt
     assert "Always do X." in system_prompt
-    assert "description: Sample skill." not in system_prompt
+    assert "## Skill: beta" in system_prompt
+    assert "Always do Y." in system_prompt
+    assert "description: Alpha skill." not in system_prompt

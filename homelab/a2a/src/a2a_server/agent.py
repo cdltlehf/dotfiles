@@ -61,12 +61,18 @@ class AgentConfig(pydantic.BaseModel):
 
 
 def _strip_frontmatter(text: str) -> str:
-    if not text.startswith("---\n"):
-        return text.strip()
-    end = text.find("\n---\n", 4)
-    if end == -1:
-        return text.strip()
-    return text[end + 5 :].strip()
+    normalized = text.replace("\r\n", "\n")
+    if not normalized.startswith("---\n"):
+        return normalized.strip()
+    rest = normalized[4:]
+    if rest.startswith("---\n") or rest == "---":
+        return rest[4:].strip()
+    end = rest.find("\n---\n")
+    if end != -1:
+        return rest[end + 5 :].strip()
+    if rest.endswith("\n---"):
+        return ""
+    return normalized.strip()
 
 
 def _load_preloaded_skills(skill_dirs: tuple[str, ...]) -> str:
@@ -74,11 +80,13 @@ def _load_preloaded_skills(skill_dirs: tuple[str, ...]) -> str:
     for raw_dir in skill_dirs:
         root = pathlib.Path(raw_dir)
         if not root.is_dir():
+            _LOGGER.warning("Skill directory not found: %s", root)
             continue
         for skill_md in sorted(root.glob("*/SKILL.md")):
             body = _strip_frontmatter(skill_md.read_text(encoding="utf-8"))
             if body:
-                sections.append(body)
+                skill_name = skill_md.parent.name
+                sections.append(f"## Skill: {skill_name}\n\n{body}")
     return "\n\n".join(sections)
 
 
@@ -278,6 +286,8 @@ class Agent(agent_execution.AgentExecutor):
             _GuardTools(budget),
         ]
         if self._config.skill_dirs:
+            # Keep SkillsCapability mounted when preloading so bundled
+            # references, such as references/*.md, stay lazily readable.
             agent_capabilities.append(
                 pydantic_ai_skills.SkillsCapability(
                     directories=self._config.skill_dirs,
