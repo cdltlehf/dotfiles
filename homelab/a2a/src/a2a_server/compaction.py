@@ -268,8 +268,6 @@ class CompactHistory(capabilities.AbstractCapability[None]):
         ctx: pydantic_ai.RunContext[None],
         request_context: capabilities.ModelRequestContext,
     ) -> capabilities.ModelRequestContext:
-        if self._token_limit <= 0:
-            return request_context
         total = sum(
             estimate_message_tokens(msg) for msg in request_context.messages
         )
@@ -312,8 +310,6 @@ class CompactHistory(capabilities.AbstractCapability[None]):
             return None
 
         prompt = f"Conversation history to summarize:\n\n{transcript}"
-        if request.focus:
-            prompt = f"Focus: {request.focus}\n\n{prompt}"
 
         response = await request.conversation_request.model.request(
             [

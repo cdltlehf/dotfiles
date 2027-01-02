@@ -4,6 +4,7 @@
 import asyncio
 from collections.abc import AsyncIterable, Callable, Sequence
 import dataclasses
+import json
 import logging
 import mimetypes
 import pathlib
@@ -44,7 +45,6 @@ _ADK_THOUGHT_KEY: Final[str] = "adk_thought"
 _ADK_TYPE_KEY: Final[str] = "adk_type"
 _MAX_STEPS: Final[int] = 64
 _LOGGER: Final = logging.getLogger(__name__)
-_JSON: Final = pydantic.TypeAdapter(object)
 _MESSAGE_TOKENS: Final[int] = 4
 
 
@@ -282,6 +282,7 @@ class Agent(agent_execution.AgentExecutor):
         budget = max(1, self._settings.token_limit - overhead)
 
         agent_capabilities: list[capabilities.AbstractCapability[None]] = [
+            capabilities.RetryOnModelErrors(),
             compaction.CompactHistory(budget),
             _GuardTools(budget),
         ]
@@ -399,8 +400,8 @@ def _extract_resource_links(content: object) -> list[a2a_types.Part]:
             mime_type, _ = mimetypes.guess_type(filename)
             if mime_type:
                 parts.append(
-                    a2a_types.Part(
-                        url=item,
+                    proto_helpers.new_url_part(
+                        item,
                         media_type=mime_type,
                         filename=filename,
                     ),
@@ -470,7 +471,7 @@ class _GuardTools(capabilities.AbstractCapability[None]):
     ) -> Any:
         del ctx, call, tool_def, args
         text = (
-            _JSON.dump_json(result, fallback=str).decode()
+            json.dumps(result, default=str)
             if isinstance(result, dict | list) and not _has_media(result)
             else result
         )
@@ -488,7 +489,13 @@ class _GuardTools(capabilities.AbstractCapability[None]):
         args: Any,
         error: Exception,
     ) -> Any:
-        del ctx, call, tool_def, args
+        del ctx, tool_def, args
+        _LOGGER.warning(
+            "tool=%s failed with %s",
+            call.tool_name,
+            error,
+            exc_info=error,
+        )
         return f"Error: {error}"
 
 
