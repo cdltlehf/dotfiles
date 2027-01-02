@@ -9,6 +9,7 @@ import pathlib
 import tempfile
 import time
 from typing import Annotated, Final, Literal
+import uuid
 
 import httpx
 from mcp import types as mcp_types
@@ -260,7 +261,7 @@ def build_tools(
         ctx: mcpserver.Context[object] | None = None,
     ) -> Annotated[mcp_types.CallToolResult, media.JobStatus]:
         """Upload a video to YouTube (private by default)."""
-        job_id = media.allocate_artifact(store, "videos")[0]
+        job_id = uuid.uuid4().hex
         work = _upload_video(
             store,
             http_client,

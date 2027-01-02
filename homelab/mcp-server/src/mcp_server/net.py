@@ -51,7 +51,7 @@ def _check_public_host(hostname: str) -> str:
         raise ValueError(f"Could not resolve host: {hostname}") from error
     if not addr_info:
         raise ValueError(f"Could not resolve host: {hostname}")
-    first_ip: str | None = None
+    ips: list[str] = []
     for _, _, _, _, sockaddr in addr_info:
         match sockaddr:
             case (str() as raw_ip, *_):
@@ -60,11 +60,8 @@ def _check_public_host(hostname: str) -> str:
                 raise ValueError(f"Refusing non-IP address for {hostname}")
         if not ip.is_global:
             raise ValueError(f"Refusing non-public IP address: {ip}")
-        if first_ip is None:
-            first_ip = str(ip)
-    if first_ip is None:
-        raise ValueError(f"Could not resolve host: {hostname}")
-    return first_ip
+        ips.append(str(ip))
+    return ips[0]
 
 
 def _build_host_header(parsed: urllib.parse.SplitResult) -> str:

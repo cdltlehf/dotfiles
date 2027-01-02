@@ -408,8 +408,6 @@ async def _render_image_clip(
     spec: tuple[str, ClipOptions],
 ) -> None:
     image, options = spec
-    if (options.width is None) != (options.height is None):
-        raise ValueError("Both width and height must be provided together.")
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = pathlib.Path(tmpdir)
         image_path = await media.fetch_media_file(

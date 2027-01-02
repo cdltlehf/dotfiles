@@ -313,12 +313,6 @@ type JobId = Annotated[str, _JOB_ID_FIELD]
 type WaitSeconds = Annotated[float, _WAIT_SECONDS_FIELD]
 
 
-class MediaResult(pydantic.BaseModel):
-    """Represents a generated media file URL."""
-
-    url: str
-
-
 def wrap_resource_link(
     result: pydantic.BaseModel,
     uri: str | None,
@@ -356,18 +350,6 @@ def build_media_url(
         store.public_url,
     )
     return f"{base_url}/media/{kind}/{artifact_id}.{extension}"
-
-
-def build_artifact_result(
-    store: MediaStore,
-    ctx: object,
-    kind: MediaKind,
-    artifact_id: str,
-) -> mcp_types.CallToolResult:
-    """Build a CallToolResult with a MediaResult and resource link."""
-    _, mime_type = MEDIA_TYPES[kind]
-    uri = build_media_url(store, ctx, kind, artifact_id)
-    return wrap_resource_link(MediaResult(url=uri), uri, mime_type)
 
 
 def resolve_artifact_path(
@@ -757,7 +739,7 @@ async def submit_job(
     spec: JobSpec,
 ) -> mcp_types.CallToolResult:
     """Submit an async job and optionally wait up to ``spec.wait_seconds``."""
-    status = store.jobs.submit(
+    store.jobs.submit(
         spec.job_id,
         spec.kind,
         spec.work,
@@ -769,7 +751,7 @@ async def submit_job(
     )
     job = store.jobs.get(spec.job_id)
     if job is None:
-        return wrap_resource_link(status, None, "text/plain")
+        raise RuntimeError(f"Submitted job disappeared: {spec.job_id}")
     if spec.wait_seconds > 0:
         await job.settle(spec.wait_seconds)
     return await _probe_job_status(store, ctx, job)

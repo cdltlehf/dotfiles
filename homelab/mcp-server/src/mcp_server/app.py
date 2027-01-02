@@ -49,22 +49,18 @@ class _ToolGroups:
     shared_media: tuple[tool.Tool, ...]
 
     def all_tools(self) -> list[tool.Tool]:
-        seen: set[int] = set()
-        merged: list[tool.Tool] = []
-        for group in (
-            self.research,
-            self.audio,
-            self.image,
-            self.video,
-            self.memory,
-            self.shared_media,
-        ):
-            for fn in group:
-                key = id(fn)
-                if key not in seen:
-                    seen.add(key)
-                    merged.append(fn)
-        return merged
+        return list(
+            dict.fromkeys(
+                (
+                    *self.research,
+                    *self.audio,
+                    *self.image,
+                    *self.video,
+                    *self.memory,
+                    *self.shared_media,
+                ),
+            ),
+        )
 
     def endpoints(self) -> list[tuple[str, str, list[tool.Tool]]]:
         routes: list[tuple[str, str, list[tool.Tool]]] = [
