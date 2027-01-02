@@ -90,7 +90,16 @@ _TRANSITION_SECONDS_FIELD = pydantic.Field(
 
 
 class CameraMotion(pydantic.BaseModel):
-    """2D pan-and-zoom camera motion from start frame to end frame."""
+    """2D pan-and-zoom camera motion from start frame to end frame.
+
+    Examples:
+    - Push-in: {"start_scale": 1.0, "end_scale": 1.15, "easing": "ease_in_out"}
+    - Pull-out: {"start_scale": 1.15, "end_scale": 1.0, "easing": "ease_in_out"}
+    - Pan right: {"start_scale": 1.15, "end_scale": 1.15,
+      "start_x": 0.2, "end_x": 0.8}
+    - Tilt down: {"start_scale": 1.15, "end_scale": 1.15,
+      "start_y": 0.2, "end_y": 0.8}
+    """
 
     start_scale: float = pydantic.Field(
         default=1.0,

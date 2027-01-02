@@ -56,7 +56,30 @@ class AgentConfig(pydantic.BaseModel):
     instruction: str
     mcp_servers: tuple[str, ...] = ()
     skill_dirs: tuple[str, ...] = ()
+    preload_skills: bool = False
     extra_body: dict[str, pydantic.JsonValue] = {}
+
+
+def _strip_frontmatter(text: str) -> str:
+    if not text.startswith("---\n"):
+        return text.strip()
+    end = text.find("\n---\n", 4)
+    if end == -1:
+        return text.strip()
+    return text[end + 5 :].strip()
+
+
+def _load_preloaded_skills(skill_dirs: tuple[str, ...]) -> str:
+    sections: list[str] = []
+    for raw_dir in skill_dirs:
+        root = pathlib.Path(raw_dir)
+        if not root.is_dir():
+            continue
+        for skill_md in sorted(root.glob("*/SKILL.md")):
+            body = _strip_frontmatter(skill_md.read_text(encoding="utf-8"))
+            if body:
+                sections.append(body)
+    return "\n\n".join(sections)
 
 
 def _connect_mcp(url: str) -> pydantic_ai_mcp.MCPToolset[None]:
@@ -241,6 +264,10 @@ class Agent(agent_execution.AgentExecutor):
         instructions = (
             f"{self._config.instruction}\n\n{_SILENT_REPLY_INSTRUCTION}"
         )
+        if self._config.preload_skills and self._config.skill_dirs:
+            preloaded = _load_preloaded_skills(self._config.skill_dirs)
+            if preloaded:
+                instructions = f"{instructions}\n\n{preloaded}"
         overhead = (
             len(instructions) // compaction.CHARS_PER_TOKEN
         ) + _MESSAGE_TOKENS
@@ -255,6 +282,7 @@ class Agent(agent_execution.AgentExecutor):
                 pydantic_ai_skills.SkillsCapability(
                     directories=self._config.skill_dirs,
                     scripts=False,
+                    require_loaded=not self._config.preload_skills,
                 ),
             )
         return pydantic_ai.Agent(

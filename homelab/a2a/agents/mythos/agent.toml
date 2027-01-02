@@ -31,4 +31,5 @@ mcp_servers = [
   "http://mcp-server:8000/mcp/research",
   "http://mcp-server:8000/mcp/youtube/read",
 ]
+preload_skills = true
 skill_dirs = ["/app/agents/shared/mythos/skills"]

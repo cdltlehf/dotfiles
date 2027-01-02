@@ -35,4 +35,5 @@ failure or any non-completed terminal state, report the outcome concisely \
 without fabricating results.\
 """
 mcp_servers = ["http://mcp-server:8000/mcp/image"]
+preload_skills = true
 skill_dirs = ["/app/agents/shared/techne/skills"]

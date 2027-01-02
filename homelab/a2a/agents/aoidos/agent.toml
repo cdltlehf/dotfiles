@@ -27,4 +27,5 @@ and timed subtitles block when produced. Default to plain labels (`Voice(s)`, \
 `Audio`, `Duration`, `Subtitles`) unless the caller requests another format.\
 """
 mcp_servers = ["http://mcp-server:8000/mcp/audio"]
+preload_skills = true
 skill_dirs = ["/app/agents/shared/aoidos/skills"]

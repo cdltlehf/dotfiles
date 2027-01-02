@@ -31,4 +31,5 @@ approximate probed duration in seconds, and the verbatim final video URL or \
 ID.\
 """
 mcp_servers = ["http://mcp-server:8000/mcp/video"]
+preload_skills = true
 skill_dirs = ["/app/agents/shared/poietes/skills"]

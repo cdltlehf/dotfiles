@@ -1077,3 +1077,43 @@ def test_create_app_merges_and_overrides_multiple_agent_dirs(
         "Local beta.",
         "Local gamma.",
     ]
+
+
+def test_preload_skills_inlines_skill_body_without_frontmatter(
+    tmp_path: pathlib.Path,
+    llm: FakeLlm,
+) -> None:
+    agents_dir = tmp_path / "agents"
+    skill_dir = agents_dir / "demo" / "skills" / "sample"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: sample\ndescription: Sample skill.\n---\n\nAlways do X.\n",
+        encoding="utf-8",
+    )
+    (agents_dir / "demo" / "agent.json").write_text(
+        json.dumps({"name": "demo", "description": "Demo agent."}),
+        encoding="utf-8",
+    )
+    (agents_dir / "demo" / "agent.toml").write_text(
+        f'instruction = "You are Demo."\n'
+        f'skill_dirs = ["{agents_dir / "demo" / "skills"}"]\n'
+        f"preload_skills = true\n",
+        encoding="utf-8",
+    )
+
+    llm.replies.append({"content": "done"})
+    settings = agent.Settings(
+        llm=_openai_client(llm.handle),
+        model="fake",
+        token_limit=2000,
+        history_database_path=tmp_path / "history.db",
+    )
+
+    with testclient.TestClient(
+        app.create_app([agents_dir], settings, _PUBLIC_URL),
+    ) as client:
+        assert _text(_send(client, "demo", "hello")) == "done"
+
+    system_prompt = llm.requests[0][0]["content"]
+    assert "Always do X." in system_prompt
+    assert "description: Sample skill." not in system_prompt
