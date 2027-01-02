@@ -2,9 +2,9 @@
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
 "SHOULD", "SHOULD NOT", "RECOMMENDED", "NOT RECOMMENDED", "MAY", and
-"OPTIONAL" in this document are to be interpreted as described in
-[BCP 14][bcp-14] [RFC2119] [RFC8174] when, and only when, they appear in
-all capitals, as shown here.
+"OPTIONAL" in this document follow the interpretation in
+[RFC 8174][bcp-14] ([RFC2119] and [RFC8174]) when, and only
+when, they appear in all capitals, as shown here.
 
 Existing project conventions, configured tools, and more specific instruction
 files take precedence over this document.
@@ -37,7 +37,7 @@ files take precedence over this document.
     Command Language][posix-shell].
 *   New browser and Node-ecosystem code SHOULD use TypeScript instead of
     JavaScript. Projects SHOULD use `bun` as the runtime, package manager, and
-    bundler/transpiler, `tsc --noEmit` for type checking, and `biome` for
+    bundler and transpiler, `tsc --noEmit` for type checking, and `biome` for
     linting and formatting.
 
 ## File conventions
@@ -50,8 +50,8 @@ files take precedence over this document.
 
 ## Workflow
 
-*   Newly created files SHOULD start from the templates in `XDG_TEMPLATES_DIR`
-    ([xdg-user-dirs][xdg-user-dirs]) when it is set and contains a template
+*   Newly created files SHOULD start from the templates in `XDG_TEMPLATES_DIR`,
+    per [xdg-user-dirs][xdg-user-dirs], when it's set and contains a template
     with the same filename or extension.
 *   Agents SHOULD branch, commit, and merge by the project's branching model,
     such as [trunk-based development][trunk], [GitHub Flow][github-flow], or
@@ -68,14 +68,16 @@ files take precedence over this document.
 *   Agents SHOULD store reusable tools, open work, and decisions in the
     repository, following its existing locations, rather than in harness-only
     directories.
-*   `TODO.md` files MUST list only open work; agents MUST remove completed
+*   `TODO.md` files MUST list only open work. Agents MUST remove completed
     items and delete `TODO.md` files with no remaining list items.
-*   Projects MAY record decisions that are hard to reverse, would surprise a
-    reader without context, and came from a real trade-off in
-    `docs/decisions/` with [Markdown Architectural Decision Records
-    (MADR)][madr], keeping only the sections the decision needs. When a
-    decision changes, agents SHOULD revise its record in place and note the
-    previous decision and why it changed.
+*   Projects MAY record decisions in `docs/decisions/` with [Markdown
+    Architectural Decision Records (MADR)][madr] only when all three hold:
+    hard to reverse, surprising without context, and backed by a real
+    trade-off. Agents MUST NOT add records for personal preferences,
+    deferrals, upstream bug waits, or notes that fit in a comment, `TODO.md`,
+    or `README.md`, and SHOULD keep one decision per record with only the
+    sections it needs. When a decision changes, agents SHOULD revise its
+    record in place and delete dead-end or superseded history.
 *   Code and configuration SHOULD NOT cite decision record numbers.
 *   Decision records whose rationale depends on a third-party tool's current
     behavior or availability SHOULD specify revisit criteria.

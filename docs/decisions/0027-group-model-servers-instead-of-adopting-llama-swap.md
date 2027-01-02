@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-23
+date: 2027-01-02
 ---
 
 # Group model servers instead of adopting llama-swap
@@ -13,7 +13,7 @@ How should the homelab cover the role that llama-swap plays?
 
 ## Decision Drivers
 
-* Keep the stack proportional to the workloads it serves, without features that need disabling and watching.
+* Keep the stack proportional to the workloads it serves, without extra features that need disabling and watching.
 * Prefer components with a stable release history and a published image for the platform that the homelab images target: arm64 containers with Vulkan in a krunkit VM.
 * Keep one compose service per model server so that profiles, restarts, and logs stay per capability.
 
@@ -29,17 +29,20 @@ Chosen option: "Keep the model servers as compose services and group them in one
 * `homelab/inference/compose.yaml` includes the model server services: `llama-server`, `llama-embedding-server`, `llama-speech-server`, `whisper-server`, and `sd-server`.
 * Each server directory under `homelab/inference/` holds its `Containerfile`, `compose.yaml`, and, where needed, the `entrypoint` that its image copies.
 * `gateway` stays outside the group because it also routes `mcp-server`, `a2a`, and `searxng`.
+* Servers release idle memory only with their own flags: `llama-server` uses `--sleep-idle-seconds` set to 300 seconds, `sd-server` uses `--weight-residency-ttl` set to 300 seconds, and `whisper-server` has no idle release.
+* `/v1/audio/translations` isn't served as a second `whisper-server`. Clients send `translate=true` to `/v1/audio/transcriptions` instead, since OpenAI deprecated `/v1/audio/translations` and `whisper-1` for shutdown on 2027-02-26.
 
 ### Consequences
 
 * Good, because the stack gains no extra proxy hop, no image to build for an unsupported platform, and no release cadence to follow.
-* Good, because the bundle discovery of [ADR 0019](0019-organize-models-by-capability-bundles.md) stays in the server entrypoints.
-* Bad, because `whisper-server` and `sd-server` keep their models loaded, and nothing coordinates memory across model servers.
+* Good, because the bundle discovery of [decision record 0019](0019-organize-models-by-capability-bundles.md) stays in the server entrypoints.
+* Bad, because `whisper-server` keeps its model loaded, and nothing coordinates memory across model servers.
+* Bad, because OpenAI clients calling `/v1/audio/translations` get no translation service, and Whisper turbo models aren't trained to translate.
 * Bad, because `/v1/models` lists only chat models, and one API key grants every model.
 
 ### Confirmation
 
-`podman compose --profile '*' config` renders the same services before and after the move, apart from build contexts and entrypoint paths.
+`podman compose --profile '*' config` renders the same services before and after the move, differing only in build contexts and entrypoint paths.
 
 ## Pros and Cons of the Options
 
@@ -50,13 +53,14 @@ Chosen option: "Keep the model servers as compose services and group them in one
 * Bad, because it measures no memory: its capacity router relies on declared numbers.
 * Bad, because it publishes no arm64 Vulkan image, so the homelab would build its own.
 * Bad, because it would merge the model servers into one container and replace the bundle discovery with generated llama-swap configuration.
-* Bad, because most of its features, such as peers, the help agent, and its MCP endpoint, serve no homelab workload, and its API keys are off by default.
-* Bad, because it released five versions between 2026-11-26 and 2026-12-07 (v276 to v280).
+* Bad, because most of its features, such as peers, the help agent, and its Model Context Protocol endpoint, serve no homelab workload, and its API keys are off by default.
+* Bad, because it released five versions during 2026-11-26 to 2026-12-07, v276 to v280.
 
 ## More Information
 
 Revisit this decision when one of these holds:
 
-* Model servers of different types run out of memory together, as in [ADR 0017](0017-route-image-edits-to-sd-server.md).
+* Model servers of different types run out of memory together, as in [decision record 0017](0017-route-image-edits-to-sd-server.md).
 * A client needs API keys restricted to specific models.
-* llama-swap publishes an arm64 image with Vulkan.
+* Upstream llama-swap publishes an arm64 image with Vulkan.
+* Upstream whisper.cpp adds idle release or per-request model selection, or turbo transcription and translation are both needed at once.

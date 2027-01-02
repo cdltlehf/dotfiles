@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-12-23
+date: 2027-01-02
 ---
 
 # Offer three branching models
@@ -8,7 +8,7 @@ date: 2026-12-23
 ## Context and Problem Statement
 
 The templates previously followed git flow, with the `no-commit-to-branch` hook guarding `main` and `develop`.
-That changed because most projects from the templates are services delivered continuously with one version running, for which git flow's author advises "a much simpler workflow (like GitHub flow)" ([Note of reflection](https://nvie.com/posts/a-successful-git-branching-model/)).
+That changed because most projects from the templates are services delivered continuously with one version running, for which git flow's author advises "a much simpler workflow, like GitHub flow" per his [Note of reflection](https://nvie.com/posts/a-successful-git-branching-model/).
 Which branching model do the shared skills and templates assume?
 
 ## Considered Options
@@ -27,11 +27,10 @@ Chosen option: "Offer three models," because the fitting model depends on how a 
 | [GitHub Flow](https://docs.github.com/en/get-started/using-github/github-flow) | Not allowed: "Make a separate branch for each set of unrelated changes." | Pull request or local merge | `main` |
 | [git flow](https://nvie.com/posts/a-successful-git-branching-model/) | Only release and hotfix merges | `--no-ff` merge | `main` and `develop` |
 
-* The `git-setup` skill asks the user to choose a branching model, records it in `CONTRIBUTING.md`, and proposes hooks and server-side branch protection when direct commits on base branches are forbidden.
-* Tool-specific branch commands live in `git-flow-next` and cleanup lives in `git-branch-cleanup` (see [ADR 0039](0039-place-agent-guidance-by-form.md)).
+* The `git-setup` skill asks the user to choose a branching model, records it in `CONTRIBUTING.md`, and proposes hooks and server-side branch protection when the model forbids direct commits on base branches.
 * Where a source leaves a step open, the skill asks the user instead of picking one.
-* The skills cover branches only; version numbers and tags belong to the repository's release tooling.
-* The templates stay neutral on the branching model and omit `no-commit-to-branch` hooks or `.gitflow` files; a new project enables branch protection or runs `git flow init` when it adopts GitHub Flow or git flow.
+* The skills cover branches only. Version numbers and tags belong to the repository's release tooling.
+* The templates stay neutral on the branching model and omit `no-commit-to-branch` hooks or `.gitflow` files. A new project enables branch protection or runs `git flow init` when it adopts GitHub Flow or git flow.
 
 ### Consequences
 

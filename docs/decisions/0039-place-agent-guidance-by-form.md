@@ -7,47 +7,40 @@ date: 2027-01-02
 
 ## Context and Problem Statement
 
-Previously, this decision covered only `AGENTS.md` and skills, and an earlier revision drafted a custom `WORKFLOW.md` schema with `extensions.<runtime>`.
-It was revised on 2027-01-02 because a custom `WORKFLOW.md` still failed to make control flow portable across orchestrators and added avoidable specification debt.
-
 Claude Code, Antigravity, Codex, and Pi load `AGENTS.md` into every session, but load a skill's body only when the model picks the skill.
-Codex lists only skill names, and model-picked skills can be missed: in [Vercel's evals](https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals), agents never invoked the skill in 56% of cases.
+Codex lists only skill names, and agents can miss model-picked skills: in [Vercel's evals](https://vercel.com/blog/agents-md-outperforms-skills-in-our-agent-evals), agents never invoked the skill in 56% of cases.
 The `git-branching` skill mixed branching models with git-flow-next commands, cleanup, and setup, and the skills copied official examples and restated defaults.
 What belongs in `AGENTS.md`, what belongs in a skill, and what should a skill contain?
 
 ## Considered Options
 
 * Place guidance by domain: language- and tool-specific rules go to skills.
-* Place guidance by form: one-line rules stay in `AGENTS.md`, procedures and references go to skills.
+* Place guidance by form: one-line rules stay in `AGENTS.md`, and procedures and references go to skills.
 * Place guidance by size alone.
 
 ## Decision Outcome
 
-Chosen option: "Place guidance by form," because practitioners such as [Next.js](https://github.com/vercel/next.js/blob/canary/.agents/skills/README.md) keep one-line rules in the always-loaded file and use skills for procedures, references, and tool workflows, and moving a one-line rule into a skill only adds a step that can be missed.
+Chosen option: "Place guidance by form," because practitioners such as [Next.js](https://github.com/vercel/next.js/blob/canary/.agents/skills/README.md) keep one-line rules in the always-loaded file and use skills for procedures, references, and tool workflows, and moving a one-line rule into a skill only adds a step that agents can miss.
 
-* One-line rules and guardrails that apply across a project's tasks stay in `AGENTS.md`, even when they are language- or tool-specific.
-* Procedures, reference material, and tool guides go into skills; a tool guide may hold one-line rules for that tool.
+* One-line rules and guardrails that apply across a project's tasks stay in `AGENTS.md`, even when they're language- or tool-specific.
+* Procedures, reference material, and tool guides go into skills. A tool guide may hold one-line rules for that tool.
 * Each `AGENTS.md` stays within 200 lines, as [Claude Code](https://code.claude.com/docs/en/memory.md) recommends.
   Over that budget, the least general lines move out first.
-* A skill has one trigger, and does not mix a tool-neutral practice with one tool's commands; each tool gets its own skill, and the practice names it.
-* A skill is self-contained: it names other skills but does not rely on their content or on `AGENTS.md`, and it keeps its own confirmations before side effects.
-* Only the global `AGENTS.md`, which installs with the skills, names skills; project `AGENTS.md` files and templates don't, because they can't assume a skill is installed, so their rules stand alone.
+* A skill has one trigger, and doesn't mix a tool-neutral practice with one tool's commands. Each tool gets its own skill, and the practice names it.
+* A skill is self-contained: it names other skills but doesn't rely on their content or on `AGENTS.md`, and it keeps its own confirmations before side effects.
+* Only the global `AGENTS.md`, which installs with the skills, names skills. Project `AGENTS.md` files and templates don't, because they can't assume the user installed a skill, so their rules stand alone.
 * A rule names its standard with one line per document.
-  It names a part of the standard only when the standard offers levels or options, such as WCAG Level AA, or when it stresses a rule that no tool can enforce and agents often break, such as importing only modules in Python.
+  It names a part of the standard only when the standard offers levels or options, such as Web Content Accessibility Guidelines Level AA, or when it stresses a rule that no tool can enforce and agents often break, such as importing only modules in Python.
 * When a skill differs from mainstream practice, the skill states the choice: first the tool's official documentation, then guides from large organizations, then common practice in widely used projects.
-  Skills omit what their sources already say, and do not require agents to read the linked sources.
+  Skills omit what their sources already say, and don't require agents to read the linked sources.
 * Skills link to official examples instead of copying them, and keep an example only when the official documentation lacks an easy-to-find equivalent.
-* Do not invent a custom multi-orchestrator `WORKFLOW.md` schema.
-* Autonomous agent procedures stay in skills, while deterministic multi-step, parallel, or retryable workflows that need portability across runtimes use an existing open standard such as [Serverless Workflow](https://serverlessworkflow.io/) or, for API call sequences, [Arazzo](https://spec.openapis.org/arazzo/latest.html).
-* Runtime-specific group-chat scheduling and routing rules stay in that runtime's own configuration instead of a shared standard.
-* Tool permissions and credentials stay in A2A/MCP configs and environment variables.
 
 Applying this split `pydantic-settings` from `pydantic`, and replaced `git-branching` with `git-setup`, `git-flow-next`, and `git-branch-cleanup`.
 
 ### Consequences
 
 * Good, because each description names its task, and a tool change touches only that tool's skill.
-* Good, because rules that every session needs never depend on a skill being picked.
+* Good, because rules that every session needs never depend on skill selection.
 * Bad, because templates carry language-specific lines that some projects don't use.
 * Bad, because projects used without these skills get the rules but not the procedures.
 

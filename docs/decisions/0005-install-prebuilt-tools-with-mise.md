@@ -1,6 +1,6 @@
 ---
 status: accepted
-date: 2026-11-02
+date: 2027-01-02
 ---
 
 # Install prebuilt tools with mise
@@ -15,23 +15,24 @@ Which tool installs each package?
 ## Decision Drivers
 
 * The repository assumes as few tools as it can: `sh`, `curl` or `wget`, `git`, and `make`.
-* Linux machines are used often and without root.
+* Linux machines run often and without root.
 * An install fails fast instead of building from source.
 
 ## Considered Options
 
-* mise for prebuilt tools that both platforms use, Homebrew for the rest on macOS
+* Use mise for prebuilt tools that both platforms use, and Homebrew for the rest on macOS
 * Homebrew for all tools on macOS, mise only for runtimes
-* mise with a build tier for machines that have a compiler
+* Use mise with a build tier for machines that have a compiler
 
 ## Decision Outcome
 
-Chosen option: "mise for prebuilt tools that both platforms use, Homebrew for the rest on macOS," because it is the only option that installs the same tools on a Linux machine without root or a compiler.
+Chosen option: "mise for prebuilt tools that both platforms use, Homebrew for the rest on macOS," because it's the only option that installs the same tools on a Linux machine without root or a compiler.
 
-* mise installs a tool that both platforms use when a mise backend downloads it prebuilt.
-* mise does not use the `asdf` and `conda` backends: `disable_backends = ["asdf", "conda"]`.
+* Mise installs a tool that both platforms use when a mise backend downloads it prebuilt.
+* Mise doesn't use the `asdf` and `conda` backends: `disable_backends = ["asdf", "conda"]`.
 * Homebrew installs the other tools on macOS, such as apps, macOS-only tools, and tools without a prebuilt mise backend.
-* On Linux, the repository does not install the other tools. It links their configuration, which applies when the system provides them, such as Vim and Zsh.
+* On Linux, the repository doesn't install the other tools. It links their configuration, which applies when the system provides them, such as Vim and Zsh.
+* As a macOS exception, Homebrew installs `tmux` instead of `mise` because launching `tmux` via `mise` inside Ghostty ties the `tmux` server's process responsibility to the GUI app, stopping detached sessions when Ghostty quits.
 
 ### Consequences
 
@@ -63,6 +64,6 @@ A `config.build.toml` enables the `asdf` backend and adds Vim, and `MISE_ENV=bui
 
 ## More Information
 
-Revisit tool installations when mise backends offer prebuilt binaries for tools that currently require Homebrew, or when an existing prebuilt backend is deprecated.
+Revisit tool installations when mise backends offer prebuilt binaries for tools that require Homebrew, when an upstream drops an existing prebuilt backend, or when mise detaches macOS process responsibility from GUI terminals.
 Revisit the build tier when several tools need a build.
-The `conda` backend installed Vim without `libsodium` on macOS, as [jdx/mise#8336](https://github.com/jdx/mise/discussions/8336) reports.
+The `conda` backend installed Vim without `libsodium` on macOS, as [mise discussion #8336](https://github.com/jdx/mise/discussions/8336) reports.

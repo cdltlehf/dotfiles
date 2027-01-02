@@ -1,17 +1,16 @@
 ---
 status: accepted
-date: 2026-12-23
+date: 2027-01-02
 ---
 
 # Route image edits to sd-server
 
 ## Context and Problem Statement
 
-The endpoint-based capability naming that [ADR 0019](0019-organize-models-by-capability-bundles.md) has since replaced introduced a separate `image-edits` capability and `sd-edit-server` container to serve `/v1/images/edits` with dedicated instruction-editing models such as `qwen-image-edit-2511` and `flux-2-klein-4b`.
-On the machine where this was observed, a 24 GiB host with a 14.9 GiB Podman VM running `llama-server` and `sd-server`, loading a 13 GB editing pipeline alongside the other models fails Vulkan device allocation with `ErrorOutOfDeviceMemory`.
+Serving `/v1/images/edits` with a separate `sd-edit-server` container running dedicated instruction-editing models such as `qwen-image-edit-2511` or `flux-2-klein-4b` fails Vulkan allocation on a 24 GiB host with a 14.9 GiB Podman VM alongside `llama-server` and `sd-server` with `ErrorOutOfDeviceMemory`.
 Editing generated images through a different model family also shifts the art style away from the original image.
 
-How should `/v1/images/edits` be served without exceeding device memory or breaking art-style consistency?
+How should the homelab serve `/v1/images/edits` without exceeding device memory or breaking art-style consistency?
 
 ## Decision Drivers
 
@@ -21,9 +20,9 @@ How should `/v1/images/edits` be served without exceeding device memory or break
 
 ## Considered Options
 
-* Keep `sd-edit-server` with CPU offloading (`--offload-to-cpu`, `--clip-on-cpu`) for `qwen-image-edit-2511`.
-* Switch `sd-edit-server` to a smaller 5 GB editing model (`flux-2-klein-4b`).
-* Remove `sd-edit-server` and the `image-edits` capability, and route `/v1/images/edits` to `sd-server` (`img2img`).
+* Keep `sd-edit-server` with CPU offloading using `--offload-to-cpu` and `--clip-on-cpu` for `qwen-image-edit-2511`.
+* Switch `sd-edit-server` to a smaller 5 GB editing model such as `flux-2-klein-4b`.
+* Remove `sd-edit-server` and the `image-edits` capability, and route `/v1/images/edits` to `sd-server` via `img2img`.
 
 ## Decision Outcome
 
@@ -35,7 +34,7 @@ The `gateway` proxies both `/v1/images/generations` and `/v1/images/edits` to `s
 
 * Good, because removing `sd-edit-server` saves ~18 GB of disk space and avoids `ErrorOutOfDeviceMemory` in Vulkan.
 * Good, because `img2img` edits on `sd-server` match the art style of generated images.
-* Bad, because instruction-based edits (for example, adding or removing a specific object via natural language) are weaker than `qwen-image-edit-2511` and require full descriptive prompts with low denoising strength.
+* Bad, because instruction-based edits, such as adding or removing a specific object via natural language, are weaker than `qwen-image-edit-2511` and require full descriptive prompts with low denoising strength.
 
 ## More Information
 
