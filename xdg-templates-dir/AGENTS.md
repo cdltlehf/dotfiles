@@ -35,6 +35,10 @@ files take precedence over this document.
     Bash, such as minimal containers or initramfs. Scripts targeting `/bin/sh`
     MUST adhere to the [Portable Operating System Interface (POSIX) Shell
     Command Language][posix-shell].
+*   New browser and Node-ecosystem code SHOULD use TypeScript instead of
+    JavaScript. Projects SHOULD use `bun` as the runtime, package manager, and
+    bundler/transpiler, `tsc --noEmit` for type checking, and `biome` for
+    linting and formatting.
 
 ## File conventions
 
