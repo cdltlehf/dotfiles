@@ -908,6 +908,18 @@
     }
   }
 
+  @media (pointer: coarse) {
+    :where(
+      button,
+      input:is([type="button"], [type="submit"], [type="reset"]),
+      select,
+      [role="button"]
+    ) {
+      min-height: 44px;
+      min-width: 44px;
+    }
+  }
+
   select:not([multiple], [size]) {
     -webkit-appearance: none;
     appearance: none;
